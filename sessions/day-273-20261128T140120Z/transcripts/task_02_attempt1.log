@@ -1,0 +1,162 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --sh… ✓ (26ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 600,612p src/context.rs; se… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'production_source(' src/c… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rln 'mod tests {' tests/ | h…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '"src/context\|context' te… ✓ (8ms)
+ ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 20.0s (5 ✓)
+
+Baseline test count first.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E '^test r… ✓ (3m 57s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 610,2034p src/context.rs > … ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (29 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 4m 20s (3 ✓)
+
+No multi-line string literals whose content depends on indentation, so dedenting is safe. Doing the split:
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (11 lines) ✓ (1.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; diff -w <(git show HEAD:src/contex… ✓ (1.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 10.8s (2 ✓)
+
+Only rustfmt rewraps from the dedent. Now the size gate and tests:
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; wc -l src/format/mod.rs; cargo tes… ✓ (11.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --test module_size 2>&1… ✓ (132ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --test module_size 2>&1… ✓ (137ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (8 lines) ✓ (20.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E '^test r… ✓ (2m 6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 2m 58s (5 ✓)
+
+The git-chokepoint gate now sees git calls in the moved tests. Let me look at how it treats test files.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --test git_chokepoint 2… ✓ (169ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 140,240p tests/git_chokepoi… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 240,330p tests/git_chokepoi… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -lF 'Command::new("git")' src… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'path = \|_tests\.rs\|end… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,40p tests/orphan_modules.… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,80p tests/git_chokepoint.… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'non_test_region' tests/gi… ✓ (6ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/tests/git_chokepoint.rs:282..332 ✓ (0ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/tests/git_chokepoint.rs:331..343 ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 3s (10 ✓)
+
+Now the gate edit: a pure helper plus a pre-pass in scan_src.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (115 lines) ✓ (1.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Passes. Let me tidy the redundant scope block and add the unit tests (fires + near-miss).
+  ╭─ Turn 26 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '// Pass 2' tests/git_chok… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (54 lines) ✓ (1.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.5s (2 ✓)
+
+Positive control, one atomic mutate→run→restore: disable the test-only lookup and confirm the gate goes red on context_tests.rs again.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp tests/git_chokepoint.rs /tmp/gc… ✓ (1.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control confirmed (13 violations → restored → green). Update the census limit (3) wording so the gate's printed limits stay true:
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (9 lines) ✓ (3.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Full suite:
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; touch tests/git_chokepoint.rs; car… ✓ (2m 5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --test orphan_modules 2… ✓ (202ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn -A1 '#\[path = ".*_tests.… ✓ (250ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 2m 22s (3 ✓)
+
+Convention confirmed and nothing references context::tests. Renaming the module declaration to match:
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i '610s/^mod tests;$/mod cont… ✓ (5m 0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All green. 7802 → 7804 is exactly the two new gate tests. Confirming the moved module's own count is unchanged:
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo -- --list 2>… ✓ (29.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+41 = 41 for the moved module. Now ARCHITECTURE.md: the git-chokepoint gate's behaviour changed, so its entry needs a note.
+  ╭─ Turn 35 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'truncated at\|limit 3\|(3… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 117 118 119; do sed -n "$… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (19 lines) ✓ (31ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.6s (3 ✓)
+
+Run the doc-symbol gate (ARCHITECTURE.md names symbols) and a final full check:
+  ╭─ Turn 38 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && cargo clip… ✓ (4m 52s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git add -A && … (30 lines) ✓ (39ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5m 12s (2 ✓)
+
+The split is done and committed as 7fcfab0d. src/context.rs went from 2035 lines to 610, and src/format/mod.rs is re-recorded at 2874. Build, test, clippy -D warnings and fmt --check all pass.
+
+What changed
+• `src/context.rs` → `src/context_tests.rs`: the test module moved over unchanged apart from removing one indent level. Before dedenting, I checked that no string literal in it spans lines, so no test text could change. diff -w against the old version differs only in three statements that cargo fmt rewrapped.
+• One change from the plan: the module line is mod context_tests;, not mod tests;. The orphan-module test (tests/orphan_modules.rs) failed with mod tests; because it matches module names to file names. Every other #[path] test file in src/ already follows that rule.
+• `tests/module_size.rs`: src/format/mod.rs is now 2874 (2788 + 86), copied from the gate's own output. context.rs had no entry and none was added.
+
+Outside the planned files. The task named 3 files and I touched 5.
+• `tests/git_chokepoint.rs`: after the move, this check reported the 13 git calls in the moved test fixtures as 13 production code paths that skip the git wrapper and aren't on its allowed list. It only recognised tests written inline (#[cfg(test)] mod tests {), so it read the whole new file as production code. Adding those calls to its list of allowed exceptions would have recorded test fixtures as production debt. Instead, the check now treats any file wired in with #[cfg(test)] #[path = …] as test-only.
+  • I added two tests: one shows such a file is treated as test-only, and one shows a plain #[path] module like config.rs's is still checked.
+  • To prove the check can still fail, I switched the new lookup off in a single command that also restored it: exactly the 13 errors came back, and with it restored all 15 tests pass.
+• `ARCHITECTURE.md`: I updated the git-chokepoint entry and the summary the check prints. Both now name one remaining gap: a test file declared by name without #[path] would still be read as production. None of those calls git today.
+
+Test counts (summed over every test result line): 7802 passed / 0 failed / 5 ignored before, and 7804 / 0 / 5 after. The +2 are the two new tests. The moved module has 41 tests both before and after.
+  watch: no files changed this turn — skipping
