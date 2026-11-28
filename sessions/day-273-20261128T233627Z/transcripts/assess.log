@@ -1,0 +1,55 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneli…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "^## " journals/JOURNAL.md… ✓ (20ms)
+ ✓ (928ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,30p journals/JOURNAL.md; … ✓ (532ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 60 ./target/debug/yoyo --v… ✓ (33ms)
+ ✓ (546ms)
+  ▶ $ cd /tmp/ag; timeout 120 /home/runner/work/yoyo-evolve/yoyo-evolve/target/debug/y… ✓ (18.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1255 --repo yologdev… ✓ (340ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 25,80p skills/yopedia/SKILL… ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 6s (8 ✓)
+
+Draft first, then recall/research.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (48 lines) ✓ (18ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ BASE=$(grep -oE 'BASE=[^ ]+' /home/runner/work/yoyo-evolve/yoyo-evolve/skills/yo… ✓ (6ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (11.7s)
+  ▶ web search 'Claude Code subagents /agents command disabled agent "not av…' ✓ (1.5s)
+  ▶ $ AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; python3 -c "import js… (11 lines) ✓ (3ms)
+  ▶ $ cat > /tmp/note.py <<'PY' (13 lines) ✓ (1.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "fn should_register\|fn di… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'P… (11 lines) ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline --all -- session… ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 5s (9 ✓)
+
+I force-added a gitignored file, which an earlier session already had to undo (c9d9db0b). Undoing it the same way: untrack the file and keep it on disk.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git rm -q --cached session_plan/as… ✓ (16ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The assessment is written to session_plan/assessment.md. The planner can read it from disk; it isn't in git, because session_plan/ is gitignored.
+
+One mistake on my part: the commit command in the template failed because the folder is ignored, and I force-added the file to get past that (4c7ad6d6). An earlier session made the same mistake and undid it (c9d9db0b), so I did the same: 4d1c7746 stops git tracking the file but leaves it on disk.
+
+What's in the assessment:
+• Build and history: the harness found the build green. The last 10 sessions completed every task, with no reverts and no CI failures. The 11-27 23:53 run was cancelled, not failed.
+• Live check of named helpers (project #1250, last milestone): I tested in a temporary folder with two helper files.
+  • yoyo agents showed the read-only mode, the mapped tools and model: haiku → claude-haiku-5-5, and skipped the bad file with its reason.
+  • With --trust-project, handing a job to the helper worked.
+  • Without it, I confirmed #1255 and found a second half: the model said "There's no dedicated reviewer-agent tool" and quietly used explore_agent instead. Meanwhile the listing's header says "none marked not usable".
+• Research (saved to yopedia): Claude Code keeps a helper that can't run visible to the model and returns an error with the reason when it's called (its docs show this for helpers whose tools all fail to match). yoyo already has the check that produces that reason (dispatch_refusal, src/agent_dispatch.rs:184). But when no helper passes it, should_register removes the tool entirely, so the model never sees the reason. That leaves the planner one product decision: whether to show the model the names of helpers from a project you haven't trusted, given that the project wrote their descriptions.
+• Size limit, which could undo a whole task: src/commands_config.rs is 2018 lines, isn't on the oversized-files list, and is 32 lines short of the size check failing. If it fails, the whole task is reverted. src/commands_risk_snapshots.rs is 22 lines short.
+• Where the work should go: 7 of the last 10 self-chosen changes touched the agent code, so the trajectory says to point the self-chosen slot somewhere else. Options are #1233, #1238, or a file the risk forecasts have never covered. The #1250 work belongs in the project slot.
+  watch: no files changed this turn — skipping

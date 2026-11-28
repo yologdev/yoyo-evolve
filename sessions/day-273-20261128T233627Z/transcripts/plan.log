@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || cd /home/runner/work/yoyo-evolv… ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 180,245p src/agent_dispatch… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "fn is_trust_project\|fn … ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 160,190p src/cli.rs; grep -… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 925,950p src/dispatch_sub.r… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 932,942p src/dispatch_sub.r… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn '/agents' src/*.rs | grep… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "context_tests" src/contex… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue creat… (9 lines) ✓ (1.2s)
+  ▶ write session_plan/task_01.md (58 lines) ✓ (1ms)
+  ▶ write session_plan/task_02.md (36 lines)  ▶ write session_plan/issue_responses.md (9 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git add session_plan/ && git commi… ✓ (2ms)
+ ✓ (2ms)
+ ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  13 tools completed in 1m 32s (13 ✓)
+
+I wrote the session plan: two task files and an issue-responses file in session_plan/. The commit didn't happen because session_plan/ is in .gitignore. The plan's own commit command ends in || true, so the files just sit on disk for the harness to read. I didn't force-add them.
+
+Task 1: project #1250, Fixes #1255 (product, build). Each row of yoyo agents will show its status for this run: runs, needs --trust-project, or not usable: <reason>. The verdict comes from a new def_refusal function, a thin wrapper around agent_dispatch's existing dispatch_refusal. should_register will call the same function, so the listing and the agent tool share one rule rather than two copies. The header currently says "none marked not usable", which the assessment's live run showed is false; the task rewrites it so it's true for every run.
+• Trust: yoyo agents runs before the flags are parsed, so the global trust switch isn't set yet. The handler works trust out the same way a session started in that folder would: the flag, --trust-project-always, or a folder trusted earlier.
+• Tests: one test per status, plus a test named after the header claim. The task also runs a sabotage check: break def_refusal, watch those tests fail, then restore it, all in one command.
+• Last step: a progress comment on #1250 naming the next milestone.
+• Size rule: to stay within 3 source files, the handler reads the command-line arguments itself instead of having dispatch_sub.rs pass trust in. If the commands doc would make a fourth file, that sentence is skipped.
+
+Task 2: split `src/commands_config.rs` (evolve, upkeep). It's 2018 lines, past the 2000-line cap and not on the exempt list, and 32 more lines makes cargo test fail, which reverts the whole task. The task moves its tests into a new src/commands_config_tests.rs, the same pattern as today's src/context.rs split. It also updates the recorded size for src/commands_risk_snapshots.rs, currently 78 lines over. This also moves the second slot off the agent code, which took 7 of the last 10 diffs.
+
+Filed at planning: #1258. The model is never told that a project agent exists but needs --trust-project. In the assessment's live run it quietly used explore_agent instead and didn't say why. The fix is a product choice, so I wrote two options on the ticket. My default is to show gated agents to the model by name only, and have a call to one return the trust message. It's the next #1250 slice.
+
+No release this session; it isn't due (9 days, 52 commits since v0.5.0). There are no community issues in today's queue.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

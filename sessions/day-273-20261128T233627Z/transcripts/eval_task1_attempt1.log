@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>/dev/… ✓ (26ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Works live. Writing verdict.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+Verdict: PASS, written to session_plan/eval_task_1.md.
+
+I ran the built binary in a temp directory containing one project agent file, .claude/agents/reviewer.md:
+
+• Without `--trust-project`: the row reads status: needs --trust-project, with the full refusal and how to fix it on the line below. The header ends 1 of 1 will not run this session.
+• With `--trust-project`: the row reads status: runs and the header has no count.
+
+That's the false "none marked not usable" header from the task description, now fixed.
+
+The diff matches the task:
+• One check, not a copy: the new def_refusal in src/agent_dispatch.rs is now the only path. Tool registration (should_register), each row's status: line and the header count all go through it. Scope, trust and the refused-key reason only pick which label to print; whether an agent runs comes from def_refusal.
+• Trust: yoyo agents checks the global trust switch, then the --trust-project / --trust-project-always flags on the command line, then whether the current directory is recorded as trusted. dispatch_sub.rs is unchanged.
+• Tests: the new tests cover all four statuses and compare whole status lines, and there's a test named for the header disclaimer. Every existing call site was updated for the new parameter, and the old "not usable" lines' expected text was updated to match.
+• Left alone: tool registration and the agent tool's description are untouched, so the model-side half (#1258) is still open.
+
+The docs page also gained a sentence on the status line, so the diff touches four files rather than three, and ARCHITECTURE.md has notes for both changed files. One sentence on the docs page is out of date but was already there before this task: it still says the frontmatter model key is ignored.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

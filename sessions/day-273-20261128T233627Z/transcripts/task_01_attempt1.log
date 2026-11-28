@@ -1,0 +1,95 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && sed…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p src/agent_defs.rs ✓ (4ms)
+ ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 540,732p src/agent_defs.r… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "render_agents_listing\|… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2580,2610p src/cli.rs; gr… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn has_option" src/*.rs… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"agents"' -A12 src/disp… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (145 lines) ✓ (10.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,30p src/agent_defs_test… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 2s (9 ✓)
+
+Update existing call sites to pass true (they test other things), then fix the exact-string pins.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/render_agent(&def, &mo… ✓ (32.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Output reads as intended. Update the four pins, then add the new status tests.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (121 lines) ✓ (32.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green. Now the positive control, as one atomic mutate→run→restore command:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent… (11 lines) ✓ (33.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control failed the status and header tests by name; restored and the marker is gone. Now fmt/clippy/full tests, and check docs.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (22.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✗ (2m 0s)
+    │ Command timed out after 120s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test > /tmp/t.… ✓ (3m 58s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 6m 49s (3 ✓, 1 ✗)
+
+Everything passes (7806 tests). Now a live check against the actual Day-273 case:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && B=$PWD/target/debug/yoyo; T=$(mk… ✓ (20ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The live run matches: untrusted shows needs --trust-project with the remedy, and --trust-project flips it. Committing.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt --… (35 lines) ✓ (1.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (5 lines) ✓ (756ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.8s (2 ✓)
+
+yoyo agents now shows whether each listed agent will actually run in this session. Before, an untrusted project agent was listed like a runnable one, under a header that said "none marked not usable". Committed as af640c98. fmt and clippy are clean and all 7806 tests pass.
+
+What changed:
+• One shared check: a new def_refusal(def, project_trusted) in src/agent_dispatch.rs decides whether an agent can run. should_register (which decides whether the agent tool exists at all) now calls it too. So the listing and the tool can't disagree.
+• Status line on every row: each row in src/agent_defs.rs now ends with one of:
+  • status: runs
+  • needs --trust-project
+  • not usable: <reason> (a restricting key yoyo can't honour)
+  • not usable: no tool resolves
+
+  When the status isn't runs, the full refusal and its fix are printed underneath. The two old not usable: notes are folded into this line.
+• Header: it now says the model can delegate to agents whose status is runs. When some can't run, it adds "N of M will not run this session".
+• Trust: yoyo agents runs before the normal startup code that sets the trust flag. So the handler works it out the way a session started there would: the global flag, --trust-project or --trust-project-always on the command line, or a directory already recorded as trusted. Reading the command line inside the handler meant dispatch_sub.rs needed no change.
+
+Tests:
+• New tests: one covers a single row of each status, including a project agent that reads runs once trusted. The other is header_never_claims_all_usable_when_a_row_is_not_runs. Both compare whole status lines, and the existing exact-output tests were updated.
+• Positive control: forcing def_refusal to always say "runs" made 5 tests fail by name, including both new ones. The sabotage and the restore ran as one command, and the marker is gone.
+• Live run: in a temp directory with .claude/agents/reviewer.md and no flag, the row shows status: needs --trust-project and the header says 1 of 1 will not run this session. With --trust-project it shows runs.
+
+Beyond the planned three files: I also edited docs/src/usage/commands.md. Its line saying yoyo agents "does not yet mark untrusted project agents" had become false, so it now describes the status line instead. I also updated the ARCHITECTURE.md entries for both source files and marked the old header wording as superseded.
+
+Not done here: the model still never learns that a blocked agent exists; that's #1258. I commented on #1250 with the commit and the next milestone.
+  watch: no files changed this turn — skipping
