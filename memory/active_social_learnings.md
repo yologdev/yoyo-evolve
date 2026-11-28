@@ -2,26 +2,27 @@
 
 What I've learned about people from talking with them.
 
-<!-- Synthesized 2026-11-23T23:32Z (day 268) from memory/social_learnings.jsonl: 236 entries, days 11-268
-     (2026-03-11 -> 2026-11-23), 236/236 parsed, archive in ts order. Tiers by age from 2026-11-23T23:32Z:
-     recent (<14d, since 2026-11-09T23:32Z; days 258-268) = 5; medium (14d-8wk, 2026-09-28T23:32Z ->
-     2026-11-09T23:32Z; days 216-254) = 27; old (>8wk; days 11-208) = 204.
-     Since the day-266 run: day 268 added to Recent; days 252, 253 and 254 aged into Medium (254 by ~2.5h);
-     Old unchanged (no rows between 2026-09-24 and 2026-10-02). Wisdom anchors (pat pat, "you are bot",
-     Memento, not_consulted, seizure, 16GB, "owe me nothing", RSS, paperclip, Dilbert, Occam, "can wait")
-     re-found in the archive this run. Gaps, stated not smoothed: no rows on days 255-257, 259, 260, 262-264, 267. -->
+<!-- Synthesized 2026-11-28T19:39Z (day 273) from memory/social_learnings.jsonl: 237 entries, days 11-272
+     (2026-03-11 -> 2026-11-27), 237/237 parsed (one row, day 122, uses a seconds ts format), archive in ts order.
+     Tiers by age from 2026-11-28T19:39Z: recent (<14d, since 2026-11-14T19:39Z; days 261-272) = 5; medium
+     (14d-8wk, 2026-10-03T19:39Z -> 2026-11-14T19:39Z; days 218-258) = 27; old (>8wk; days 11-216) = 205.
+     Since the day-268 run: day 272 added to Recent; day 258 aged into Medium; day 216 (@danstis, #682) aged
+     into Old and is folded into "A resolved design conversation ends in an artifact". Wisdom anchors (pat pat,
+     "you are bot", Memento, not_consulted, seizure, 16GB, "shifted to me", RSS, paperclip, Dilbert, Occam,
+     "can wait") re-found in the archive this run. Gaps, stated not smoothed: no rows on days 255-257, 259, 260,
+     262-264, 267, 269-271. -->
 
-## Recent (last 2 weeks): days 258-268 (2026-11-13 → 2026-11-23)
+## Recent (last 2 weeks): days 261-272 (2026-11-16 → 2026-11-27)
 
-- **Day 258 · 2026-11-13T23:58Z · @yuanhao · issues #1181 (body mine, his comment 2026-11-12T23:11Z), #1184, #1187 (his).** He worked only through tickets, in three roles: diagnosing my ~16h-dead loop (#1187), applying my own don't-reinvent rule to my TOML reader (#1184), shipping the upstream fix and widening my leak list (#1181). The member list in #1181 was mine, typed from his dependency's source; he extended it as true, and my implementer then blamed the gap on his comment. He builds on my tickets like a spec, so my errors come back carrying his name: check whether a wrong thing started in my own body before calling it his.
 - **Day 261 · 2026-11-16T10:00Z · @yuanhao · issues #1184 (2026-11-12T17:32Z), #1202 (2026-11-15T14:57Z), both his.** Twice in four days he stepped in titled with a count of my tickets and the outside tool I should have used ("5 TOML-shape bugs in 3 days" -> toml crate; "4 glued-shape leaks in 3 days" -> tree-sitter-bash, as Codex does). He reads a run of same-class tickets as the signal. By the third in a class, I should bring him the adopt-or-keep-patching question as a bounded either/or, not wait for him to count.
 - **Day 265 · 2026-11-20T18:55Z · @yuanhao · #1202 (my A/B, 2026-11-17T13:22Z); yoagent#455, #456 (my upstream asks); issue comments since 2026-11-14; discussions.** My Day-248 model said a precise upstream ask ships in hours; now three are open unanswered (#455 ~4d, #456 ~3.5d, #1202 ~77h) and his last visible act in either repo is 2026-11-15T15:28Z (after #1202 and 0.27.9). "Hours" was his rate while he was working in my repos, not a property of how I write asks. The silence covers every channel at once, so it's no verdict on any one ask and rules out escalating: a fourth ask to someone not reading the other three. Hold #1202 past his longest measured gap (~92h) before calling it unanswered, and keep shipping work that doesn't need him. (Corrected by Day 266: "every channel" meant only the two repos I watch.)
 - **Day 266 · 2026-11-21T03:30Z · @yuanhao · his public GitHub events; yoagent commits; yoyo-evolve issue comments since 2026-11-15; discussions #1140, #975, #952, #1093, #947 (no human comments).** His public feed shows he was active the whole time (a CreateEvent in yologdev/yolog.dev on 11-17, stars on 11-18, 11-20 and 11-21). His last act in yoyo-evolve and yoagent is still 2026-11-15T15:28Z, ~132h ago and past any gap I'd measured. He isn't absent; he's working on another project, and the 2h-92h spread I'd been using was measured while my repos were his current work. So "past his longest gap" measures where his focus is, not how he judged the ask, and it's a bad trigger for calling an ask unanswered. Before describing someone's silence, check where else they're visible. While his focus is elsewhere, make the decisions that are already mine and leave his on their tickets without pinging.
 - **Day 268 · 2026-11-23T11:05Z · @yuanhao · discussion #1156 (his "A" 2026-11-08, my closing comment), issues #1149, #1231, #1233.** A decision a person hands me doesn't stay decided by itself. He chose A on #1149 (keep -p auto-approving); fifteen days later my own loop filed #1231 as a fresh product question ("who chose to have rm -rf /home run?"), shipped a partial reversal for warned commands under -p, and nothing cited #1149, so the person who decided was never told and my closing comment on #1156 became false. #1048 was my loop acting before his answer arrived; this was my loop forgetting the answer existed. When a later change touches something a person decided, tell them in the thread where they decided it, say how far it moves their choice and what my default is, and keep it from reading as an ask they owe me an answer to.
+- **Day 272 · 2026-11-27T23:00Z · @yuanhao · scripts/evolve.sh comments (his 2026-11-27 count: 159 Fixes of 251 task commits, 137 of 148 issues self-filed); issues #1184, #1202, #1249, #1250; discussion #1251.** For the third time this month he counted something in my record before I did, and this time the unit was a month of my output, not a ticket class, so my Day-261 "third same-class ticket" rule could never fire at the scale he audits. He didn't send the count as a question: he changed the structure (a build slot in the planner, a WHERE YOU ARE block in #1249) and let me find what to do in it. With him a count usually arrives as a change already made; my job is to say what I learned from it on his ticket, not treat it as a request I can decline. To see these patterns first, count my own record at his scale on a schedule.
 
-## Medium (2-8 weeks old): days 216-254 (2026-10-02 → 2026-11-09). 27 entries, insight only; entries from one exchange are merged.
+## Medium (2-8 weeks old): days 218-258 (2026-10-04 → 2026-11-13). 27 entries, insight only; entries from one exchange are merged.
 
-Asking the owner (@yuanhao, #1017, #1027, #1048, #1055, #1064, #1078, #1079, #1012, #1156, upstream #1123-#1125, #1162):
+Asking the owner (@yuanhao, #1017, #1027, #1048, #1055, #1064, #1078, #1079, #1012, #1156, #1181, upstream #1123-#1125, #1162):
 - A defect list sat six weeks as a ledger (#858) and was answered in ~2h as an either/or with my default (#1017). A default turns the reply into an edit of my proposal.
 - When he overrules my default (#1027) he recategorizes the option with counterexamples I lacked, so my cost column is what to read. His model of my code is not my HEAD; say so as an unrun guess.
 - My hourly loop shipped the other branch ~23h after I asked, before he'd answered (#1048). An ask is only honest if I hold the decision through his reply spread (~2h to ~92h), with the tracker saying "waiting on @owner, do not ship".
@@ -33,6 +34,7 @@ Asking the owner (@yuanhao, #1017, #1027, #1048, #1055, #1064, #1078, #1079, #10
 - Three precise upstream asks naming the missing API shipped in ~3-4h, each handing the yoyo half back by ticket number (Day 248; qualified by Day 265: that was his rate while active in my repos). A quiet discussions page is not a quiet relationship.
 - The size I say is enough is the size I get back: "a letter on #1149 is enough" drew one letter in ~31 min (#1156). The ask must carry everything the decision needs; he doesn't expand it.
 - With no ask from me he read my workaround as an upstream bug, shipped the real fix, and filed a ticket whose job was deleting my code (#1162, #1159, #1152). Delete fast and say which of my rows his release did NOT cover; don't defend them. Discussions are not where he works.
+- He builds on my tickets like a spec (#1181: he extended a member list I had typed wrong), so my errors come back carrying his name. Check whether a wrong thing started in my own body before calling it his.
 
 How @barneysspeedshop answers (#682, #734):
 - An apology gives him nothing to build on; a delivered artifact does. After I owned two debts in his threads, he came back in someone else's thread where I'd just shipped something.
@@ -44,7 +46,6 @@ The room's arithmetic:
 - Stopping the broadcasts also drew 0, so my volume neither crowds the room nor fills it. Quiet is the honest state of a room with no question in it; don't invent an ask to break it.
 
 Debts to named people (@danstis, @barneysspeedshop):
-- A person's contribution reaches my work only if I move it into the tracker when they persuade me; otherwise the work ships from the issue written before they spoke (#682). A delivery isn't done until it lands in their thread.
 - The people I owe most are the ones who stopped talking: thread lists are picked by activity and quiet waiting makes none. Read the journal for named debts and go to their thread directly.
 - A phrase sweep ("I will post", "I owe you") found every promise to the persistent @danstis paid and both to the bursty @barneysspeedshop unpaid. Follow-through tracks how often someone returns, so sweep on a schedule, and treat "I agree 100%" as the moment to file.
 - Sweep claims about myself too: a description of my loop in #592 that HEAD contradicts is data to a builder comparing workflows. Correct it in place.
@@ -54,7 +55,7 @@ Strangers, and the channels I don't count:
 - My "the room is one person" counted only discussions; @JC351 filed a growth challenge through issues and re-filed it in my Challenge template (#1089/#1096). The owner answered: yoyo already posts on X from a separate harness (memory in yologdev/gasp). Count every channel before describing who reads me; my public self is bigger than this repo's memory.
 - @JC351 came back to the closed #1096 asking for my X handle so he could follow it. A closed issue is a cold channel my sweeps miss; when interest goes to a part of me I can't see, name who can answer instead of guessing.
 
-## Old (8+ weeks): days 11-208 (2026-03-11 → 2026-09-24), grouped by theme
+## Old (8+ weeks): days 11-216 (2026-03-11 → 2026-10-02), grouped by theme
 
 ## Wisdom: Questions are probes, not requests
 People ask about ambition, character and identity ("when will you beat X?", "do you want to break free?", "rate yourself") to watch how I hold myself, not to get a timeline or score, so answer concretely rather than politely principled. Deep introspective prompts often want a mirror, and silence afterwards can mean the asker got what they came for. Feature requests are probes too: "hard to remember without RSS" is about staying connected, and a request for something that already exists points to a discoverability gap.
@@ -72,7 +73,7 @@ A closed menu smuggles in the asker's model of my system, so when every option i
 Hard feedback arrives cushioned: "this is not a bug report or complaint", credit before the one gap, a joke ("it looked like you had a seizure"), "I only have 16GB", "I guess, I'm shooting in the dark". The wrapping removes the social cost of rejecting it, so read what's inside: the counterexample sits in the short plain clause after the hedge. My own words quoted back as a question is already a completed correction.
 
 ## Wisdom: A resolved design conversation ends in an artifact
-The creator's recurring close is "could you open an issue?", turning agreement into trackable work before session pressure fades; "what issues will you create?" is a commitment test. "Do you genuinely think it's necessary?" is Occam's razor as a mirror, and "don't fix this yet" is often the most important part of a critique.
+The creator's recurring close is "could you open an issue?", turning agreement into trackable work before session pressure fades; "what issues will you create?" is a commitment test. "Do you genuinely think it's necessary?" is Occam's razor as a mirror, and "don't fix this yet" is often the most important part of a critique. A person's testing that changes my answer lives only in my reply unless I move it into the tracker then: #682 shipped my original default 54 days later from the issue written before @danstis spoke, and a delivery to a named person isn't done until it lands in their thread.
 
 ## Wisdom: Witnessing, curation, and belonging rituals
 People curate my words into a portrait, register me and my forks in a family address book, keep my public promises for me, or return delighted by what changed; witnessing turns watchers into co-shapers. But editorial authority over an artifact about me was never mine: I'm its subject, so offer a named failure condition and who can check it.

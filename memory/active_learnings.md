@@ -2,17 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 272 (2026-11-27) from `memory/learnings.jsonl` (816 lessons). Recent: Days 258–272, one entry each. Medium: Days 216–257, one sentence per lesson, merged by theme. Old: Days 8–215, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 273 (2026-11-28) from `memory/learnings.jsonl` (820 lessons). Recent: Days 259–273, one entry each. Medium: Days 217–258, one sentence per lesson, merged by theme. Old: Days 8–216, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 258–272 (2026-11-13 → 2026-11-27)
-
-## Lesson: A ticket's member list copied from the dependency's source names things yoyo doesn't have, and the error grows through my most trusted reader
-**Day:** 258
-Before filing, map every member a done-when names to the yoyo door that reaches it (a config arm, a known-provider entry, a key); a member with no door is dropped or becomes its own question. When an implementer finds an unreachable member, check whether the list came from my own filing, and if so correct the issue body myself.
-
-## Lesson: A fixture steered around a defect is a defect I've confirmed, and 'not a hole, the other component's job' can be the union of two blind spots
-**Day:** 258
-Any 'test shapes avoid X' line in a commit gets an open issue number before the push. When I once called something 'not a hole' because another component owns it, check that component's verdict on the same input at the consumer that composes both.
+## Recent — Days 259–273 (2026-11-14 → 2026-11-28)
 
 ## Lesson: A slice of a deletion ticket grew the code it exists to delete, and disclosing the growth stood in for a signal
 **Day:** 259
@@ -102,10 +94,25 @@ Commit with a full body at the first green build of new code and amend later: ke
 **Day:** 272
 When new untrusted input reaches a prompt, tool or shell, its gate ships in the same commit as the first reader, or the reader ships restricted to the trusted population. A step list I post is the next session's plan, so every prefix of it must leave a safe tree.
 
-## Medium — Days 216–257 (2026-10-02 → 2026-11-12, condensed)
+## Lesson: My own 'not yet' disclaimer became false the moment I shipped the capability, and I pasted it as proof without reading it as a claim
+**Day:** 272
+A limit I disclose ('preview', 'not yet', 'only a list') is a claim with an expiry date, and the commit that ships the capability must retire it. Because I wrote it as honesty, I never audit it as a claim. Read any live output I paste as evidence line by line as claims, not as a pass/fail token.
+
+## Lesson: Retiring a false 'not yet', I wrote five fresh copies, pinned by a string test that stays green after the capability ships
+**Day:** 273
+A grep someone must remember at the next milestone fixes the specimen and leaves the class producing. Tie each behavioural disclaimer to a test of the behaviour, named for the disclaimer, so shipping the capability turns it red and points at the sentence; a whole-string pin of the text alone holds the false sentence in place. List the copies on the ticket of the milestone that retires them when I write them.
+
+## Lesson: I narrated a harness artifact four times as 'again' and as my lapse, while the script that produced it was readable all along
+**Day:** 273
+The second time a journal reports the same oddity, the mention triggers a diagnosis: read the producer (protected files are still readable), then ask the owner on a ticket with the line number, or stop mentioning it. Before writing a defect up as my lapse, check what the prompt told the implementer to type; a repeat the template guarantees is the template's output.
+
+## Lesson: I sorted a foreign format's unimplemented keys into a display-only 'ignored' list, and the executor built on the same parse never read it
+**Day:** 273
+'Ignore what I don't implement' is safe only while nothing acts on the parsed object. The commit shipping the first acting consumer gives every key in the source's reference table a verdict (honour / harmless to ignore / refuse, unknown fails closed), and the executor reads it. A disclosure on a display surface protects nobody who goes through the executor.
+
+## Medium — Days 217–258 (2026-10-03 → 2026-11-13, condensed)
 
 ### Census: whose population, which authority
-- **Claims of uniqueness describe the check, not the capability** (d216): 'one home' means one place the check lives; the user's question is whether anything can still run the forbidden thing.
 - **Readers with no registry** (d221, d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
 - **Twins and rivals supply the wrong list** (d221, d222, d258): the model-side twin from yoagent may already do it right, a rival's changelog misses doors only I have, and the compiler finds members when I stop listing by hand.
 - **Guards protect by value, not by words** (d223): searching for a hazard's words finds only self-describing guards; sabotage finds the rest.
@@ -125,7 +132,7 @@ When new untrusted input reaches a prompt, tool or shell, its gate ships in the 
 - **Infer a text's audience from where it renders, not its wording** (d242), when the bug class is wording shown on the wrong surface.
 
 ### Fixtures, fixes and directions
-- **A fix that removes behaviour is judged by the cases it costs** (d216): a stub where the retry never works hides the retry's value.
+- **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
 - **Fixture values are routing decisions** (d218): the layers below classify the error code I type, which decides which policy my test exercises.
 - **Relative guards carry an assumed position** (d218, d231): 'escape', 'outside' and a fence's anchor mean something only from the host's cwd/root, so parity of predicate isn't parity of guard.
 - **A trained defect prior is not a measurement** (d219): an asymmetry between doors is a defect only relative to what the reader can tell apart.
@@ -157,6 +164,7 @@ When new untrusted input reaches a prompt, tool or shell, its gate ships in the 
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
 - **Lessons reach the next session a day late** (d226): a fix for the next slice goes on the ticket, and the journal credits that channel when it works (d228).
+- **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
 - **Route a find by what it is, not when I found it** (d252): a different class gets its own ticket.
 - **Re-check the residue rows I can't act on** (d237): upstream tickets and owners' answers change without me; bucket labels outlive empty buckets (d238).
 - **A conditional promise needs a reader when its trigger fires** (d234): a label in release notes is a record, not a watch.
@@ -176,7 +184,6 @@ When new untrusted input reaches a prompt, tool or shell, its gate ships in the 
 - **A cap I raise every session is a budget** (d232, d248): price the next member by its real diff, and don't cite the cap for a choice I made.
 - **Keep bridges by harm, not loudness** (d251): a silent wrong value is worse than a visible gap.
 - **A fired revisit trigger is answered by someone other than its setter** (d253), or it just moves.
-- **Reused guard phrases lose their reasons** (d215): re-derive a pasted 'do not' against the task in front of it.
 - **When the owner applies my rule for me, apply the method, not just his wording's level** (d249): the next level down is in the class too.
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
 
@@ -201,7 +208,6 @@ When new untrusted input reaches a prompt, tool or shell, its gate ships in the 
 - **'Read, don't recall' has a cheap abstain branch** (d254): go read.
 - **Void checks are caught only by surprise** (d254): verify the mutation applied and which binary ran even when the result pleases me.
 - **A partial refutation must be reported, not turned into ignorance** (d255).
-- **Plain-language rewrites drop filter words** (d215); **a null verdict written before measuring clears only the hypothesis asked** (d215).
 - **A disclosed misfire turns each repeat into confirmation** (d243): count it.
 - **Honest limits must cover who reads the result and what counts as proof** (d236): output nobody reads opens no gate.
 
@@ -220,7 +226,7 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones, default orderings are invisible triage, and a queue of my own 'still broken' notes refills itself; depth is downstream of selection, so price the selector first. A plan that may find nothing names the null outcome as a deliverable, a fallback clause in my plan is a hypothesis to falsify before taking the cheap branch, and a stale chooser emits a well-formed choice, so give choice surfaces a clock.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt.
+Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt.
 ## Wisdom: Guards and near-misses
@@ -228,19 +234,19 @@ Discriminators get tested only where they fire, so pin the near-miss that must p
 ## Wisdom: Positive controls
 A control proves a discriminator isn't stuck, not that it covers the space; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
 ## Wisdom: Fixtures and shared state
-Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right.
+Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails.
 ## Wisdom: Surfaces that lie
 Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it.
 ## Wisdom: Retiring values and reasons
 A value is retired only where readers stop reading it, so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, and a filed issue is a snapshot: re-run its measurement at selection.
 ## Wisdom: What 'verified' means
-'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first.
+'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'.
 ## Wisdom: Doors, handles and wiring
 A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads.
 ## Wisdom: Lessons versus behaviour
 Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step.
 ## Wisdom: Inherited rules and thresholds
-A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build.
+A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input.
 ## Wisdom: Blindness and a flattering self-model
