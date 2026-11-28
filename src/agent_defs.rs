@@ -564,8 +564,26 @@ pub struct RunModels {
     pub sub_agent_model: Option<String>,
 }
 
-/// One listing line block for a loaded agent.
-pub fn render_agent(def: &AgentDef, models: &RunModels) -> String {
+/// The `status:` label for a def whose verdict is `refusal` (#1255). The
+/// runs/doesn't-run verdict is `refusal` itself, from
+/// [`crate::agent_dispatch::def_refusal`]; scope, trust and `def.refusal` are
+/// read only to name the class, in the order `dispatch_refusal` checks them.
+fn status_label(def: &AgentDef, refusal: Option<&str>, project_trusted: bool) -> String {
+    match refusal {
+        None => "runs".to_string(),
+        Some(_) if def.scope == AgentScope::Project && !project_trusted => {
+            "needs --trust-project".to_string()
+        }
+        Some(_) => match &def.refusal {
+            Some(reason) => format!("not usable: {reason}"),
+            None => "not usable: no tool resolves".to_string(),
+        },
+    }
+}
+
+/// One listing line block for a loaded agent. `project_trusted` is whether a
+/// session started here would trust the project (see [`handle_agents_command`]).
+pub fn render_agent(def: &AgentDef, models: &RunModels, project_trusted: bool) -> String {
     let mut s = format!(
         "  {}  [{}] {}\n    {}\n",
         def.name,
@@ -573,6 +591,14 @@ pub fn render_agent(def: &AgentDef, models: &RunModels) -> String {
         def.path.display(),
         def.description.trim()
     );
+    let refusal = crate::agent_dispatch::def_refusal(def, project_trusted);
+    s.push_str(&format!(
+        "    status: {}\n",
+        status_label(def, refusal.as_deref(), project_trusted)
+    ));
+    if let Some(text) = &refusal {
+        s.push_str(&format!("      {text}\n"));
+    }
     let join = |v: &[String]| {
         if v.is_empty() {
             "(none listed)".to_string()
@@ -585,9 +611,6 @@ pub fn render_agent(def: &AgentDef, models: &RunModels) -> String {
     // tool set, not the raw strings: `tools: Read` printed verbatim read as if
     // yoyo understood it.
     let mut tool_notes = Vec::new();
-    if let Some(reason) = &def.refusal {
-        tool_notes.push(format!("not usable: {reason}"));
-    }
     if def.read_only {
         details.push("permission: plan (read-only)".to_string());
     }
@@ -618,12 +641,6 @@ pub fn render_agent(def: &AgentDef, models: &RunModels) -> String {
         for entry in &r.whole_tool_removals {
             tool_notes.push(format!(
                 "note: disallowedTools {entry} removes the whole tool (yoyo has no per-command rule for sub-agents)"
-            ));
-        }
-        if !r.usable {
-            tool_notes.push(format!(
-                "not usable: none of tools [{}] resolves to a yoyo sub-agent tool",
-                def.tools.as_deref().unwrap_or(&[]).join(", ")
             ));
         }
     }
@@ -666,7 +683,7 @@ pub fn render_skipped(skip: &Skipped) -> String {
 }
 
 /// The whole `yoyo agents` output.
-pub fn render_agents_listing(d: &Discovery, models: &RunModels) -> String {
+pub fn render_agents_listing(d: &Discovery, models: &RunModels, project_trusted: bool) -> String {
     let mut s = String::new();
     let looked_in = |s: &mut String| {
         s.push_str(&format!(
@@ -687,13 +704,29 @@ pub fn render_agents_listing(d: &Discovery, models: &RunModels) -> String {
         looked_in(&mut s);
         return s;
     }
-    s.push_str("Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none marked not usable)\n");
+    // True for every run (#1255): the old header ended "none marked not
+    // usable", which was false whenever a project agent sat untrusted.
+    let not_running = d
+        .agents
+        .iter()
+        .filter(|a| crate::agent_dispatch::def_refusal(a, project_trusted).is_some())
+        .count();
+    s.push_str(
+        "Named sub-agents (the model can delegate, with the agent tool, to those whose status is `runs`",
+    );
+    if not_running > 0 {
+        s.push_str(&format!(
+            "; {not_running} of {} will not run this session",
+            d.agents.len()
+        ));
+    }
+    s.push_str(")\n");
     if d.agents.is_empty() {
         s.push_str("\nNo valid agent files.\n");
     } else {
         s.push('\n');
         for def in &d.agents {
-            s.push_str(&render_agent(def, models));
+            s.push_str(&render_agent(def, models, project_trusted));
         }
     }
     if !d.shadowed.is_empty() {
@@ -719,12 +752,22 @@ pub fn render_agents_listing(d: &Discovery, models: &RunModels) -> String {
 }
 
 /// `yoyo agents`: list what was found from the cwd up to the repo root, and
-/// under the home dir.
+/// under the home dir, each with its status for a session started here.
+///
+/// Trust is computed the way `parse_args` would decide it (a
+/// `--trust-project`/`--trust-project-always` flag, or the cwd recorded as
+/// trusted): `yoyo agents` is dispatched before `parse_args` runs, so the
+/// process-wide switch alone is not yet set. argv is read here so the
+/// dispatcher needs no change.
 pub fn handle_agents_command(models: &RunModels) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = crate::config::home_dir();
     let d = discover_agent_defs(&cwd, home.as_deref());
-    print!("{}", render_agents_listing(&d, models));
+    let args: Vec<String> = std::env::args().collect();
+    let trusted = crate::cli::is_trust_project()
+        || crate::cli_config::has_option(&args, &["--trust-project", "--trust-project-always"])
+        || crate::config_paths::dir_is_trusted(&cwd);
+    print!("{}", render_agents_listing(&d, models, trusted));
 }
 
 #[cfg(test)]

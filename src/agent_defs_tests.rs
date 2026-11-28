@@ -265,7 +265,7 @@ fn restricting_keys_yoyo_does_not_honour_are_refused_by_name() {
             "{extra:?} also listed as ignored: {:?}",
             def.ignored_keys
         );
-        let row = render_agent(&def, &models());
+        let row = render_agent(&def, &models(), true);
         assert!(row.contains(&format!("not usable: {reason}")), "{row}");
     }
     // Near-misses that must still load: loosening modes and an empty hooks map.
@@ -312,7 +312,7 @@ fn every_claude_code_frontmatter_key_has_a_verdict() {
 #[test]
 fn plan_row_says_read_only() {
     let def = parse("---\nname: planner\ndescription: d\npermissionMode: plan\n---\n").unwrap();
-    let row = render_agent(&def, &models());
+    let row = render_agent(&def, &models(), true);
     assert!(row.contains("permission: plan (read-only)"), "{row}");
     assert!(!row.contains("ignored keys"), "{row}");
 }
@@ -335,8 +335,8 @@ fn render_pins_a_whole_valid_entry_and_a_whole_skipped_line() {
     )
     .unwrap();
     assert_eq!(
-        render_agent(&def, &models()),
-        "  code-reviewer  [project] /proj/.claude/agents/code-reviewer.md\n    Reviews diffs\n    tools: read_file, search · model: sonnet → claude-sonnet-main-test · maxTurns: 5\n    ignored keys: color\n"
+        render_agent(&def, &models(), true),
+        "  code-reviewer  [project] /proj/.claude/agents/code-reviewer.md\n    Reviews diffs\n    status: runs\n    tools: read_file, search · model: sonnet → claude-sonnet-main-test · maxTurns: 5\n    ignored keys: color\n"
     );
     let skip = Skipped {
         path: p("/proj/.claude/agents/broken.md"),
@@ -427,9 +427,9 @@ fn project_beats_user_and_yoyo_beats_claude() {
     );
     assert_eq!(d.searched.len(), 4);
 
-    let listing = render_agents_listing(&d, &models());
+    let listing = render_agents_listing(&d, &models(), true);
     assert!(listing.starts_with(
-        "Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none marked not usable)\n"
+        "Named sub-agents (the model can delegate, with the agent tool, to those whose status is `runs`)\n"
     ));
     assert!(listing.contains(&format!(
         "  rev  {}  shadowed by {}\n",
@@ -450,9 +450,9 @@ fn nothing_found_names_all_four_dirs() {
         home.path().join(".yoyo/agents").display(),
         home.path().join(".claude/agents").display(),
     );
-    assert_eq!(render_agents_listing(&d, &models()), want);
+    assert_eq!(render_agents_listing(&d, &models(), true), want);
     let no_home = discover_agent_defs(proj.path(), None);
-    assert!(render_agents_listing(&no_home, &models())
+    assert!(render_agents_listing(&no_home, &models(), true)
         .ends_with("  (no home directory: ~/.yoyo/agents and ~/.claude/agents not searched)\n"));
 }
 
@@ -508,7 +508,7 @@ fn walk_up_finds_a_repo_root_agent_from_a_subfolder() {
     want.push(home.path().join(".yoyo/agents"));
     want.push(home.path().join(".claude/agents"));
     assert_eq!(d.searched, want);
-    assert!(!render_agents_listing(&d, &models()).contains("parent directories not searched"));
+    assert!(!render_agents_listing(&d, &models(), true).contains("parent directories not searched"));
 }
 
 #[test]
@@ -530,11 +530,13 @@ fn walk_up_closest_directory_wins_and_the_root_is_shadowed() {
             .collect::<Vec<_>>(),
         vec![(far.clone(), near.clone())]
     );
-    assert!(render_agents_listing(&d, &models()).contains(&format!(
-        "  rev  {}  shadowed by {}\n",
-        far.display(),
-        near.display()
-    )));
+    assert!(
+        render_agents_listing(&d, &models(), true).contains(&format!(
+            "  rev  {}  shadowed by {}\n",
+            far.display(),
+            near.display()
+        ))
+    );
 }
 
 #[test]
@@ -587,7 +589,7 @@ fn a_home_inside_the_walk_stays_user_scope_and_is_listed_once() {
 /// The `model:` part of a rendered row for `model: {m}` under `models`.
 fn model_row(m: &str, models: &RunModels) -> String {
     let def = parse(&format!("---\nname: a\ndescription: d\nmodel: {m}\n---\n")).unwrap();
-    let out = render_agent(&def, models);
+    let out = render_agent(&def, models, true);
     out.lines()
         .find_map(|l| l.trim().strip_prefix("model: ").map(str::to_string))
         .unwrap_or_else(|| panic!("no model row in {out:?}"))
@@ -643,8 +645,8 @@ fn render_shows_resolved_tools_unresolved_entries_and_whole_tool_removal() {
     )
     .unwrap();
     assert_eq!(
-        render_agent(&def, &models()),
-        "  r  [project] /proj/.claude/agents/r.md\n    d\n    tools: read_file · disallowedTools: Bash(git push *)\n    unresolved: WebFetch (no yoyo tool), Bash (bash removed by disallowedTools)\n    note: disallowedTools Bash(git push *) removes the whole tool (yoyo has no per-command rule for sub-agents)\n"
+        render_agent(&def, &models(), true),
+        "  r  [project] /proj/.claude/agents/r.md\n    d\n    status: runs\n    tools: read_file · disallowedTools: Bash(git push *)\n    unresolved: WebFetch (no yoyo tool), Bash (bash removed by disallowedTools)\n    note: disallowedTools Bash(git push *) removes the whole tool (yoyo has no per-command rule for sub-agents)\n"
     );
 }
 
@@ -657,8 +659,8 @@ fn render_marks_an_agent_whose_tools_resolve_to_nothing_as_not_usable() {
     )
     .unwrap();
     assert_eq!(
-        render_agent(&def, &models()),
-        "  r  [project] /proj/.claude/agents/r.md\n    d\n    unresolved: WebFetch (no yoyo tool), Task (nested delegation not supported yet)\n    not usable: none of tools [WebFetch, Task] resolves to a yoyo sub-agent tool\n"
+        render_agent(&def, &models(), true),
+        "  r  [project] /proj/.claude/agents/r.md\n    d\n    status: not usable: no tool resolves\n      Agent 'r' (/proj/.claude/agents/r.md) was not run: none of its `tools` entries is a tool a yoyo sub-agent has: WebFetch (no yoyo tool), Task (nested delegation not supported yet). Fix the `tools` line in that file.\n    unresolved: WebFetch (no yoyo tool), Task (nested delegation not supported yet)\n"
     );
 }
 
@@ -771,10 +773,125 @@ fn same_name_in_two_subfolders_of_one_dir_has_a_sorted_winner_and_a_shadowed_los
             .map(|s| (s.def.path.as_path(), s.by.as_path()))
             .collect();
         assert_eq!(shadowed, vec![(loser.as_path(), winner.as_path())]);
-        assert!(render_agents_listing(&d, &models()).contains(&format!(
-            "  rev  {}  shadowed by {}\n",
-            loser.display(),
-            winner.display()
-        )));
+        assert!(
+            render_agents_listing(&d, &models(), true).contains(&format!(
+                "  rev  {}  shadowed by {}\n",
+                loser.display(),
+                winner.display()
+            ))
+        );
     }
+}
+
+/// One whole `status:` block (the line and, when refused, the full refusal
+/// text under it) cut out of a rendered row.
+fn status_block(row: &str) -> String {
+    let start = row
+        .find("    status: ")
+        .unwrap_or_else(|| panic!("no status line in {row:?}"));
+    let rest = &row[start..];
+    let mut out = String::new();
+    for (i, line) in rest.lines().enumerate() {
+        if i > 0 && !line.starts_with("      ") {
+            break;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn status_line_is_the_agent_tools_verdict_for_each_class() {
+    // User scope: runs whether or not the project is trusted.
+    let user = parse_agent_file(
+        "---\nname: u\ndescription: d\n---\n",
+        &p("/home/me/.claude/agents/u.md"),
+        AgentScope::User,
+    )
+    .unwrap();
+    for trusted in [false, true] {
+        assert_eq!(
+            status_block(&render_agent(&user, &models(), trusted)),
+            "    status: runs\n"
+        );
+    }
+    // Project scope: gated on trust, and runs once trusted.
+    let proj = parse_agent_file(
+        "---\nname: reviewer\ndescription: d\n---\n",
+        &p("/proj/.claude/agents/reviewer.md"),
+        AgentScope::Project,
+    )
+    .unwrap();
+    let gate = crate::agent_dispatch::def_refusal(&proj, false).unwrap();
+    assert_eq!(
+        status_block(&render_agent(&proj, &models(), false)),
+        format!("    status: needs --trust-project\n      {gate}\n")
+    );
+    assert!(gate.contains("--trust-project"), "{gate}");
+    assert_eq!(
+        status_block(&render_agent(&proj, &models(), true)),
+        "    status: runs\n"
+    );
+    // A refused key: not usable, naming the key, even when trusted.
+    let dont_ask = parse_agent_file(
+        "---\nname: da\ndescription: d\npermissionMode: dontAsk\n---\n",
+        &p("/home/me/.claude/agents/da.md"),
+        AgentScope::User,
+    )
+    .unwrap();
+    let reason = dont_ask.refusal.clone().unwrap();
+    let text = crate::agent_dispatch::def_refusal(&dont_ask, true).unwrap();
+    assert_eq!(
+        status_block(&render_agent(&dont_ask, &models(), true)),
+        format!("    status: not usable: {reason}\n      {text}\n")
+    );
+    // tools that resolve to nothing.
+    let none = parse_agent_file(
+        "---\nname: n\ndescription: d\ntools: Nonexistent\n---\n",
+        &p("/home/me/.claude/agents/n.md"),
+        AgentScope::User,
+    )
+    .unwrap();
+    let text = crate::agent_dispatch::def_refusal(&none, true).unwrap();
+    assert_eq!(
+        status_block(&render_agent(&none, &models(), true)),
+        format!("    status: not usable: no tool resolves\n      {text}\n")
+    );
+}
+
+#[test]
+fn header_never_claims_all_usable_when_a_row_is_not_runs() {
+    // The Day-273 live case: a project agent, no --trust-project.
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        proj.path(),
+        ".claude/agents/reviewer.md",
+        &agent("reviewer", "d"),
+    );
+    write(home.path(), ".claude/agents/solo.md", &agent("solo", "d"));
+    let d = discover_agent_defs(proj.path(), Some(home.path()));
+    assert_eq!(d.agents.len(), 2);
+    let untrusted = render_agents_listing(&d, &models(), false);
+    let header = untrusted.lines().next().unwrap();
+    assert_eq!(
+        header,
+        "Named sub-agents (the model can delegate, with the agent tool, to those whose status is `runs`; 1 of 2 will not run this session)"
+    );
+    assert!(!untrusted.contains("none marked not usable"), "{untrusted}");
+    assert!(
+        untrusted.contains("    status: needs --trust-project\n"),
+        "{untrusted}"
+    );
+    let trusted = render_agents_listing(&d, &models(), true);
+    assert_eq!(
+        trusted.lines().next().unwrap(),
+        "Named sub-agents (the model can delegate, with the agent tool, to those whose status is `runs`)"
+    );
+    assert_eq!(
+        trusted.matches("    status: runs\n").count(),
+        2,
+        "{trusted}"
+    );
 }

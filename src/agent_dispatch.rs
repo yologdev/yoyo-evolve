@@ -230,10 +230,18 @@ fn resolution_for(def: &AgentDef) -> ToolResolution {
     resolve_def_tools(def, &child_tool_names())
 }
 
+/// Why `def` will not run this session, or `None` when the `agent` tool
+/// would run it: [`dispatch_refusal`] over the def's real tool resolution.
+/// The one predicate both tool registration and `yoyo agents`' status line
+/// read (#1255), so the listing cannot call runnable what the tool refuses.
+pub(crate) fn def_refusal(def: &AgentDef, project_trusted: bool) -> Option<String> {
+    dispatch_refusal(def, &resolution_for(def), project_trusted)
+}
+
 /// Should the `agent` tool be registered at all? Only when something can run.
 pub(crate) fn should_register(defs: &[AgentDef], project_trusted: bool) -> bool {
     defs.iter()
-        .any(|d| dispatch_refusal(d, &resolution_for(d), project_trusted).is_none())
+        .any(|d| def_refusal(d, project_trusted).is_none())
 }
 
 /// Cut `s` to at most `max` bytes at a char boundary (never mid-character).
