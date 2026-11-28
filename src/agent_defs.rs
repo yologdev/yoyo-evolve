@@ -23,8 +23,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The frontmatter keys yoyo reads. Anything else is kept and reported as an
-/// ignored key, so a user sees what yoyo does not act on.
+/// The frontmatter keys yoyo reads and acts on. `permissionMode` is acted on
+/// only for `plan` (see [`permission_mode_verdict`]).
 const KNOWN_KEYS: &[&str] = &[
     "name",
     "description",
@@ -33,6 +33,172 @@ const KNOWN_KEYS: &[&str] = &[
     "model",
     "maxTurns",
 ];
+
+/// Every key in Claude Code's frontmatter table
+/// (<https://code.claude.com/docs/en/sub-agents>, read Day 273), each with one
+/// verdict in [`key_verdict`] (#1256). A key outside this list is not
+/// Claude Code's either and is ignored, as Claude Code ignores it.
+const CLAUDE_CODE_KEYS: &[&str] = &[
+    "name",
+    "description",
+    "tools",
+    "disallowedTools",
+    "model",
+    "permissionMode",
+    "maxTurns",
+    "autoCompactWindow",
+    "skills",
+    "mcpServers",
+    "hooks",
+    "memory",
+    "background",
+    "omitClaudeMd",
+    "effort",
+    "isolation",
+    "color",
+    "initialPrompt",
+    "experimental",
+];
+
+/// What yoyo does with one frontmatter key (#1256).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum KeyVerdict {
+    /// Read and acted on (`KNOWN_KEYS`).
+    Honoured,
+    /// `permissionMode: plan`: honoured as a read-only child.
+    ReadOnly,
+    /// Not acted on, and the child is no looser than the file asks without
+    /// it (or the key is not Claude Code's at all): listed as ignored.
+    Ignored,
+    /// The key restricts the child and yoyo cannot honour it: running the
+    /// agent without it would be looser than the file asks, so the
+    /// definition is not dispatchable. The reason names the key.
+    Refused(String),
+}
+
+/// `permissionMode`'s verdict. Only `plan` restricts in a way yoyo can
+/// honour. `default`/`manual` (prompt), `acceptEdits`, `auto` and
+/// `bypassPermissions` are ignored: a yoyo child already runs under the
+/// parent's permission rules (deny lists, directory restrictions, the
+/// confirm prompt on bash), so ignoring a value that would *loosen* that
+/// fails safe. `dontAsk` (auto-deny) would tighten it and is not implemented,
+/// and an unknown value fails closed: yoyo will not guess how much it limits.
+fn permission_mode_verdict(value: &serde_yaml_ng::Value) -> KeyVerdict {
+    match value {
+        serde_yaml_ng::Value::String(mode) => match mode.trim() {
+            "plan" => KeyVerdict::ReadOnly,
+            "default" | "manual" | "acceptEdits" | "auto" | "bypassPermissions" => {
+                KeyVerdict::Ignored
+            }
+            "dontAsk" => KeyVerdict::Refused(
+                "`permissionMode: dontAsk` auto-denies every call that would prompt, which yoyo's \
+                 sub-agents do not implement"
+                    .to_string(),
+            ),
+            other => KeyVerdict::Refused(format!(
+                "`permissionMode: {other}` is not a mode yoyo knows (Claude Code's are default, \
+                 manual, acceptEdits, auto, dontAsk, bypassPermissions and plan), so yoyo will not \
+                 guess how much it restricts"
+            )),
+        },
+        _ => KeyVerdict::Refused(
+            "`permissionMode` is not a string, so yoyo cannot tell how much it restricts"
+                .to_string(),
+        ),
+    }
+}
+
+/// One verdict per key (#1256): see [`KeyVerdict`].
+fn key_verdict(key: &str, value: &serde_yaml_ng::Value) -> KeyVerdict {
+    use serde_yaml_ng::Value;
+    let empty = match value {
+        Value::Null => true,
+        Value::Mapping(m) => m.is_empty(),
+        Value::Sequence(v) => v.is_empty(),
+        _ => false,
+    };
+    match key {
+        k if KNOWN_KEYS.contains(&k) => KeyVerdict::Honoured,
+        "permissionMode" => permission_mode_verdict(value),
+        // A hook the author wrote (e.g. a `PreToolUse` validator on Bash)
+        // would be dropped while the tool it guards runs.
+        "hooks" if !empty => KeyVerdict::Refused(
+            "`hooks` is set, and yoyo does not run an agent file's hooks, so a validator it \
+             defines would be dropped while the agent's tools run"
+                .to_string(),
+        ),
+        "isolation" if !empty => KeyVerdict::Refused(format!(
+            "`isolation: {}` asks for a separate git worktree, which yoyo does not implement, so \
+             the agent would work in your real tree",
+            serde_yaml_ng::to_string(value)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|_| "?".to_string())
+        )),
+        // Everything else in Claude Code's table (`color`, `effort`,
+        // `background`, `skills`, `memory`, `omitClaudeMd`, `initialPrompt`,
+        // `autoCompactWindow`, `experimental`, an empty `hooks`/`isolation`,
+        // and `mcpServers` — a missing capability, not a missing guard).
+        k if CLAUDE_CODE_KEYS.contains(&k) => KeyVerdict::Ignored,
+        // Not Claude Code's key either: Claude Code ignores it too.
+        _ => KeyVerdict::Ignored,
+    }
+}
+
+/// The tools a plan-mode (read-only) child loses: the write tools
+/// `explore_agent` drops (`tools::READ_ONLY_CHILD_REMOVED_TOOLS`, read, not
+/// copied) plus `bash`. Claude Code's plan mode is read-only exploration;
+/// explore_agent keeps bash ("a narrowing, not a sandbox"), but a child yoyo
+/// cannot ask about a command in cannot tell a read-only command from a
+/// writing one, so plan fails closed and drops bash too.
+fn plan_mode_removed_tools() -> Vec<String> {
+    crate::tools::read_only_child_disallowed(&["bash".to_string()])
+}
+
+/// A definition's tool fields resolved against `available` (the real child
+/// set in production, `agent_tool_names::child_tool_names`), with
+/// `permissionMode: plan` applied as an intersection: it can only remove.
+/// The one resolution both the `yoyo agents` row and the `agent` tool read.
+pub fn resolve_def_tools(
+    def: &AgentDef,
+    available: &[&str],
+) -> crate::agent_tool_names::ToolResolution {
+    let mut r = crate::agent_tool_names::resolve_agent_tools(
+        def.tools.as_deref(),
+        def.disallowed_tools.as_deref().unwrap_or(&[]),
+        available,
+    );
+    if def.read_only {
+        let removed = plan_mode_removed_tools();
+        let explicit = def.tools.as_deref().unwrap_or(&[]);
+        let before = std::mem::take(&mut r.resolved);
+        for name in before {
+            if !removed.contains(&name) {
+                r.resolved.push(name);
+                continue;
+            }
+            // Name the entry as written when the file listed it.
+            for entry in explicit.iter().filter(|e| {
+                crate::agent_tool_names::resolve_agent_tools(
+                    Some(std::slice::from_ref(*e)),
+                    &[],
+                    available,
+                )
+                .resolved
+                .contains(&name)
+            }) {
+                r.unresolved.push(crate::agent_tool_names::Unresolved {
+                    field: "tools",
+                    entry: entry.clone(),
+                    reason: format!("{name} removed by permissionMode: plan (read-only)"),
+                });
+            }
+        }
+        if def.tools.is_some() {
+            r.usable = !r.resolved.is_empty();
+        }
+    }
+    r
+}
 
 /// Longest `name` accepted.
 const MAX_NAME_CHARS: usize = 256;
@@ -63,7 +229,14 @@ pub struct AgentDef {
     pub body: String,
     pub path: PathBuf,
     pub scope: AgentScope,
+    /// Keys yoyo does not act on and may safely ignore (shown as ignored).
     pub ignored_keys: Vec<String>,
+    /// `permissionMode: plan`: the child gets no write tool and no bash
+    /// ([`resolve_def_tools`]).
+    pub read_only: bool,
+    /// Set when a restricting key yoyo cannot honour is present: the
+    /// definition is listed as not usable and never dispatched. Names the key.
+    pub refusal: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -202,16 +375,24 @@ pub fn parse_agent_file(text: &str, path: &Path, scope: AgentScope) -> Result<Ag
         ),
         Some(_) => return Err("`maxTurns` must be a whole number".to_string()),
     };
-    let ignored_keys = map
-        .keys()
-        .map(|k| match k {
+    let mut ignored_keys = Vec::new();
+    let mut read_only = false;
+    let mut refusals = Vec::new();
+    for (k, v) in &map {
+        let key = match k {
             Value::String(s) => s.clone(),
             other => serde_yaml_ng::to_string(other)
                 .map(|s| s.trim().to_string())
                 .unwrap_or_else(|_| "?".to_string()),
-        })
-        .filter(|k| !KNOWN_KEYS.contains(&k.as_str()))
-        .collect();
+        };
+        match key_verdict(&key, v) {
+            KeyVerdict::Honoured => {}
+            KeyVerdict::ReadOnly => read_only = true,
+            KeyVerdict::Ignored => ignored_keys.push(key),
+            KeyVerdict::Refused(reason) => refusals.push(reason),
+        }
+    }
+    let refusal = (!refusals.is_empty()).then(|| refusals.join("; "));
     Ok(AgentDef {
         name,
         description,
@@ -223,6 +404,8 @@ pub fn parse_agent_file(text: &str, path: &Path, scope: AgentScope) -> Result<Ag
         path: path.to_path_buf(),
         scope,
         ignored_keys,
+        read_only,
+        refusal,
     })
 }
 
@@ -402,13 +585,15 @@ pub fn render_agent(def: &AgentDef, models: &RunModels) -> String {
     // tool set, not the raw strings: `tools: Read` printed verbatim read as if
     // yoyo understood it.
     let mut tool_notes = Vec::new();
-    if def.tools.is_some() || def.disallowed_tools.is_some() {
+    if let Some(reason) = &def.refusal {
+        tool_notes.push(format!("not usable: {reason}"));
+    }
+    if def.read_only {
+        details.push("permission: plan (read-only)".to_string());
+    }
+    if def.tools.is_some() || def.disallowed_tools.is_some() || def.read_only {
         let available = crate::agent_tool_names::child_tool_names();
-        let r = crate::agent_tool_names::resolve_agent_tools(
-            def.tools.as_deref(),
-            def.disallowed_tools.as_deref().unwrap_or(&[]),
-            &available,
-        );
+        let r = resolve_def_tools(def, &available);
         if r.usable {
             details.push(format!("tools: {}", join(&r.resolved)));
         }
@@ -502,7 +687,7 @@ pub fn render_agents_listing(d: &Discovery, models: &RunModels) -> String {
         looked_in(&mut s);
         return s;
     }
-    s.push_str("Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none whose tools resolve to nothing)\n");
+    s.push_str("Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none marked not usable)\n");
     if d.agents.is_empty() {
         s.push_str("\nNo valid agent files.\n");
     } else {

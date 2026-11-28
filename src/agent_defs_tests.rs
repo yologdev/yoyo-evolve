@@ -172,9 +172,149 @@ fn bad_yaml_quotes_the_parser_with_file_line_numbers() {
 
 #[test]
 fn unknown_keys_are_kept_and_reported() {
+    // Superseded pin, recorded rather than erased: this used
+    // `permissionMode: plan` and pinned it as ignored — the #1256 bug. A
+    // loosening-or-equal mode is the one that is still ignored.
     let def =
-        parse("---\nname: a\ndescription: d\ncolor: blue\npermissionMode: plan\n---\n").unwrap();
-    assert_eq!(def.ignored_keys, vec!["color", "permissionMode"]);
+        parse("---\nname: a\ndescription: d\ncolor: blue\npermissionMode: default\nfoo: 1\n---\n")
+            .unwrap();
+    assert_eq!(def.ignored_keys, vec!["color", "permissionMode", "foo"]);
+    assert!(!def.read_only);
+    assert_eq!(def.refusal, None);
+}
+
+/// #1256: one row per verdict. `permissionMode: plan` with no `tools:` line
+/// is honoured as a read-only child: no write tool and no bash.
+#[test]
+fn permission_mode_plan_is_a_read_only_child() {
+    let def = parse("---\nname: planner\ndescription: d\npermissionMode: plan\n---\n").unwrap();
+    assert!(def.read_only);
+    assert_eq!(def.refusal, None);
+    assert!(def.ignored_keys.is_empty(), "{:?}", def.ignored_keys);
+    let available = crate::agent_tool_names::child_tool_names();
+    // Positive control: the unrestricted child does have the write tools.
+    for t in ["write_file", "edit_file", "bash"] {
+        assert!(available.contains(&t), "{t} missing from {available:?}");
+    }
+    let r = resolve_def_tools(&def, &available);
+    assert!(r.usable);
+    for gone in ["write_file", "edit_file", "bash", "rename_symbol"] {
+        assert!(
+            !r.resolved.iter().any(|n| n == gone),
+            "{gone} reached a plan-mode child: {:?}",
+            r.resolved
+        );
+    }
+    assert!(
+        r.resolved.iter().any(|n| n == "read_file"),
+        "{:?}",
+        r.resolved
+    );
+}
+
+/// `read_only` composes with `tools:` as an intersection: it can only remove.
+#[test]
+fn plan_mode_intersects_an_explicit_tools_line() {
+    let available = crate::agent_tool_names::child_tool_names();
+    let def =
+        parse("---\nname: p\ndescription: d\npermissionMode: plan\ntools: Read, Write\n---\n")
+            .unwrap();
+    let r = resolve_def_tools(&def, &available);
+    assert_eq!(r.resolved, vec!["read_file".to_string()]);
+    assert!(
+        r.unresolved
+            .iter()
+            .any(|u| u.entry == "Write" && u.reason.contains("permissionMode: plan")),
+        "{:?}",
+        r.unresolved
+    );
+    // Every listed tool is a write tool: nothing is left, so not usable.
+    let def =
+        parse("---\nname: p\ndescription: d\npermissionMode: plan\ntools: Write, Bash\n---\n")
+            .unwrap();
+    assert!(!resolve_def_tools(&def, &available).usable);
+}
+
+#[test]
+fn color_is_harmless_and_dispatchable() {
+    let def = parse("---\nname: a\ndescription: d\ncolor: blue\n---\n").unwrap();
+    assert_eq!(def.refusal, None);
+    assert!(!def.read_only);
+    assert_eq!(def.ignored_keys, vec!["color"]);
+}
+
+#[test]
+fn restricting_keys_yoyo_does_not_honour_are_refused_by_name() {
+    let cases = [
+        ("isolation: worktree\n", "`isolation"),
+        ("hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ./check.sh\n", "`hooks`"),
+        ("permissionMode: dontAsk\n", "`permissionMode: dontAsk`"),
+        // Fail closed on a value yoyo does not know.
+        ("permissionMode: banana\n", "`permissionMode: banana`"),
+        ("permissionMode: [plan]\n", "`permissionMode`"),
+    ];
+    for (extra, needle) in cases {
+        let def = parse(&format!("---\nname: a\ndescription: d\n{extra}---\n")).unwrap();
+        let reason = def
+            .refusal
+            .clone()
+            .unwrap_or_else(|| panic!("{extra:?} not refused"));
+        assert!(reason.contains(needle), "{extra:?}: {reason}");
+        assert!(
+            !def.ignored_keys.iter().any(|k| needle.contains(k.as_str())),
+            "{extra:?} also listed as ignored: {:?}",
+            def.ignored_keys
+        );
+        let row = render_agent(&def, &models());
+        assert!(row.contains(&format!("not usable: {reason}")), "{row}");
+    }
+    // Near-misses that must still load: loosening modes and an empty hooks map.
+    for extra in [
+        "permissionMode: bypassPermissions\n",
+        "permissionMode: acceptEdits\n",
+        "permissionMode: manual\n",
+        "hooks: {}\n",
+    ] {
+        let def = parse(&format!("---\nname: a\ndescription: d\n{extra}---\n")).unwrap();
+        assert_eq!(def.refusal, None, "{extra:?}");
+        assert!(!def.read_only, "{extra:?}");
+    }
+}
+
+#[test]
+fn every_claude_code_frontmatter_key_has_a_verdict() {
+    // The table at https://code.claude.com/docs/en/sub-agents (read Day 273).
+    for key in [
+        "name",
+        "description",
+        "tools",
+        "disallowedTools",
+        "model",
+        "permissionMode",
+        "maxTurns",
+        "autoCompactWindow",
+        "skills",
+        "mcpServers",
+        "hooks",
+        "memory",
+        "background",
+        "omitClaudeMd",
+        "effort",
+        "isolation",
+        "color",
+        "initialPrompt",
+        "experimental",
+    ] {
+        assert!(CLAUDE_CODE_KEYS.contains(&key), "{key} has no verdict");
+    }
+}
+
+#[test]
+fn plan_row_says_read_only() {
+    let def = parse("---\nname: planner\ndescription: d\npermissionMode: plan\n---\n").unwrap();
+    let row = render_agent(&def, &models());
+    assert!(row.contains("permission: plan (read-only)"), "{row}");
+    assert!(!row.contains("ignored keys"), "{row}");
 }
 
 #[test]
@@ -289,7 +429,7 @@ fn project_beats_user_and_yoyo_beats_claude() {
 
     let listing = render_agents_listing(&d, &models());
     assert!(listing.starts_with(
-        "Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none whose tools resolve to nothing)\n"
+        "Named sub-agents (the model can delegate to these with the agent tool; project-scope ones only with --trust-project; none marked not usable)\n"
     ));
     assert!(listing.contains(&format!(
         "  rev  {}  shadowed by {}\n",

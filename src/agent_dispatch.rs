@@ -41,8 +41,8 @@ use std::path::PathBuf;
 use yoagent::types::{AgentTool, Content, ToolContext, ToolError, ToolResult};
 use yoagent::SharedState;
 
-use crate::agent_defs::{discover_agent_defs, AgentDef, AgentScope};
-use crate::agent_tool_names::{child_tool_names, resolve_agent_tools, ToolResolution};
+use crate::agent_defs::{discover_agent_defs, resolve_def_tools, AgentDef, AgentScope};
+use crate::agent_tool_names::{child_tool_names, ToolResolution};
 use crate::AgentConfig;
 
 /// The name the model calls. Listed in `BUILTIN_TOOL_NAMES` so an MCP server
@@ -195,6 +195,15 @@ pub(crate) fn dispatch_refusal(
             def.path.display()
         ));
     }
+    if let Some(reason) = &def.refusal {
+        return Some(format!(
+            "Agent '{}' ({}) was not run: {reason}. That key restricts the agent and yoyo cannot \
+             honour it, so running the agent without it would be looser than its file asks. \
+             Remove the key from that file to run the agent without it.",
+            def.name,
+            def.path.display()
+        ));
+    }
     if !resolution.usable {
         let entries: Vec<String> = resolution
             .unresolved
@@ -213,13 +222,12 @@ pub(crate) fn dispatch_refusal(
     None
 }
 
-/// A def's tool fields resolved against the real sub-agent child tool set.
+/// A def's tool fields resolved against the real sub-agent child tool set,
+/// `permissionMode: plan` included (`agent_defs::resolve_def_tools`, the
+/// same function the `yoyo agents` row reads). `build_child` keeps only
+/// `resolved`, so a plan-mode child never gets write_file/edit_file/bash.
 fn resolution_for(def: &AgentDef) -> ToolResolution {
-    resolve_agent_tools(
-        def.tools.as_deref(),
-        def.disallowed_tools.as_deref().unwrap_or(&[]),
-        &child_tool_names(),
-    )
+    resolve_def_tools(def, &child_tool_names())
 }
 
 /// Should the `agent` tool be registered at all? Only when something can run.
@@ -895,6 +903,56 @@ mod tests {
             .await,
         );
         assert!(gated.contains("--trust-project"), "{gated}");
+    }
+
+    /// #1256: a restricting key yoyo cannot honour keeps the agent out of the
+    /// listing and its refusal, naming the key, is what a call by name
+    /// returns; `permissionMode: plan` reaches the child builder as a tool
+    /// set with no write tool and no bash.
+    #[tokio::test]
+    async fn restricting_keys_refuse_at_dispatch_and_plan_reaches_the_child_read_only() {
+        let proj = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        write(
+            home.path(),
+            ".claude/agents/planner.md",
+            &agent_file("planner", "plans", "permissionMode: plan\n", "You plan."),
+        );
+        write(
+            home.path(),
+            ".claude/agents/iso.md",
+            &agent_file("iso", "isolated", "isolation: worktree\n", "You edit."),
+        );
+        let defs = discover(proj.path(), home.path());
+        let mut built: Vec<(String, Vec<String>)> = Vec::new();
+        let tool = AgentDispatchTool::new(
+            defs,
+            || false,
+            |def, r| {
+                built.push((def.name.clone(), r.resolved.clone()));
+                None
+            },
+        )
+        .unwrap();
+        // Only the planner was built, and without write tools or bash.
+        assert_eq!(built.len(), 1, "{built:?}");
+        assert_eq!(built[0].0, "planner");
+        for gone in ["write_file", "edit_file", "bash"] {
+            assert!(!built[0].1.iter().any(|n| n == gone), "{gone}: {built:?}");
+        }
+        assert!(built[0].1.iter().any(|n| n == "read_file"), "{built:?}");
+        assert!(tool.description.contains("- planner: plans"));
+        assert!(!tool.description.contains("- iso:"), "{}", tool.description);
+
+        let refused = err_text(
+            tool.execute(
+                serde_json::json!({"subagent_type": "iso", "prompt": "x"}),
+                ctx(),
+            )
+            .await,
+        );
+        assert!(refused.contains("Agent 'iso'"), "{refused}");
+        assert!(refused.contains("`isolation: worktree`"), "{refused}");
     }
 
     /// Counts its own executions: the observable a turn cap bounds.
