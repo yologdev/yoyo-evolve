@@ -2210,5 +2210,59 @@ sel_case() { # $1 = older profile, $2 = newer profile
 check "social bin: stale release loses to newer debug" "$(sel_case release debug)" "./target/debug/yoyo"
 check "social bin: newer release still wins"          "$(sel_case debug release)" "./target/release/yoyo"
 
+# ── gasp memory mirror reads what landed on origin/main, not the working tree ──
+# Day 182: a skill-evolve run wrote a learning, the mirror copied it and moved
+# its cursor past it, and the run ended as a no-op without the line reaching
+# main. The next session wrote a different line there, the cursor hash matched
+# nothing, and the learnings stream stalled for three months (289 lines) behind
+# a warning on green runs. The case below replays that exact sequence.
+GM_FN=$(awk '/^gasp_mirror_memory\(\) \{/,/^\}/' "$GASP_SHIM")
+GM_RB=$(awk '/^_gasp_rebind\(\) \{/,/^\}/' "$GASP_SHIM")
+gm_case() { # prints: "<facts after run 1>|<cursor after run 1>|<facts after run 2>|<WARN lines in run 2>|<orphan mirrored>"
+    local d; d=$(mktemp -d)
+    ( cd "$d" && git init -q --bare origin.git && git init -q -b main work && mkdir state && cd work \
+      && git config user.email t@t && git config user.name t && git remote add origin ../origin.git \
+      && mkdir -p memory && printf '{"title":"one"}\n{"title":"two"}\n' > memory/learnings.jsonl \
+      && git add -A && git commit -q -m seed && git push -q origin main \
+      || { echo "setup failed"; exit 0; }
+      GASP_ENABLED=true; GASP_RUN_ID=run_t; GASP_STATE_DIR="$d/state"
+      _gasp_note_failure() { :; }
+      eval "$GM_RB"; eval "$GM_FN"
+      # a line that is written, mirrored, and then never lands
+      printf '{"title":"orphan"}\n' >> memory/learnings.jsonl
+      gasp_mirror_memory >/dev/null 2>&1
+      a=$(grep -c . "$d/state/memory/facts.jsonl" 2>/dev/null || true)
+      c=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["memory/learnings.jsonl"]["consumed"])' "$d/state/memory/.gasp_mirror_cursor.json" 2>/dev/null)
+      # the next session writes a different line in that position, and it lands
+      git checkout -q -- memory/learnings.jsonl
+      printf '{"title":"three"}\n' >> memory/learnings.jsonl
+      git commit -q -am three && git push -q origin main
+      out=$(gasp_mirror_memory 2>&1)
+      b=$(grep -c . "$d/state/memory/facts.jsonl" 2>/dev/null || true)
+      w=$(printf '%s\n' "$out" | grep -c 'learnings.jsonl.*stalled' || true)
+      o=$(grep -c 'orphan' "$d/state/memory/facts.jsonl" 2>/dev/null || true)
+      echo "${a:-0}|${c:-none}|${b:-0}|${w}|${o:-0}" )
+    rm -rf "$d"
+}
+gm_noref() { # no origin/main at all: the stream is skipped with a warning, nothing is mirrored
+    local d; d=$(mktemp -d)
+    ( cd "$d" && git init -q -b main work && mkdir state && cd work \
+      && git config user.email t@t && git config user.name t \
+      && mkdir -p memory && printf '{"title":"one"}\n' > memory/learnings.jsonl && git add -A && git commit -q -m seed \
+      || { echo "setup failed"; exit 0; }
+      GASP_ENABLED=true; GASP_RUN_ID=run_t; GASP_STATE_DIR="$d/state"
+      _gasp_note_failure() { echo NOTED; }
+      eval "$GM_RB"; eval "$GM_FN"
+      out=$(gasp_mirror_memory 2>&1)
+      echo "$(printf '%s\n' "$out" | grep -c 'memory/learnings.jsonl: refs/remotes/origin/main is not readable')|$(printf '%s\n' "$out" | grep -c '^NOTED$')|$([ -e "$d/state/memory/facts.jsonl" ] && echo mirrored || echo none)" )
+    rm -rf "$d"
+}
+if require "gasp_mirror_memory extracted" "$GM_FN" && require "_gasp_rebind extracted" "$GM_RB"; then
+    check "gasp mirror: an unlanded line is not mirrored, and the line that lands in its place does not stall the stream" \
+        "$(gm_case)" "2|2|3|0|0"
+    check "gasp mirror: with no origin/main the stream is skipped loudly, not read from the working tree" \
+        "$(gm_noref)" "1|1|none"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

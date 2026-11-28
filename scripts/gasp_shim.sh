@@ -306,7 +306,9 @@ _gasp_rebind() {
 # current (called automatically from gasp_session_end):
 #   - new learnings lines (session + social) convert to the GASP fact envelope
 #     and APPEND to memory/*facts.jsonl; dreams/dream_log.jsonl appends
-#     verbatim. Progress is tracked by an explicit cursor
+#     verbatim. These three sources are read as they stand on origin/main,
+#     never from the working tree, so a line that did not land is not
+#     mirrored (see landed_lines). Progress is tracked by an explicit cursor
 #     (memory/.gasp_mirror_cursor.json in the state repo: consumed line count
 #     + hash of the last consumed line, verified before every append) — never
 #     inferred from destination line counts, so blank lines, unicode line
@@ -326,7 +328,7 @@ gasp_mirror_memory() {
     local out root
     root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
     out=$(GASP_RUN_ID="$GASP_RUN_ID" GASP_STATE_DIR="$GASP_STATE_DIR" GASP_SRC_ROOT="$root" python3 - << 'PYEOF' 2>&1
-import hashlib, json, os, re, sys, time, uuid
+import hashlib, json, os, re, subprocess, sys, time, uuid
 from datetime import datetime
 
 state = os.environ["GASP_STATE_DIR"]
@@ -346,6 +348,44 @@ def lines_of(path):
         return None
     except UnicodeDecodeError as e:
         warn(f"{path}: undecodable ({e}) — stream skipped")
+        return None
+    lines = raw.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+LANDED_REF = "refs/remotes/origin/main"
+
+def landed_lines(src_rel):
+    """An append-only source as it stands on origin/main, not in the working tree.
+
+    The working tree can hold a line that never lands: on Day 182 a skill-evolve
+    run wrote a learning, this mirror copied it and moved the cursor past it,
+    and the run then ended as a no-op without the line reaching main. The next
+    session wrote a different line in that position, the cursor hash matched
+    nothing, and the learnings stream stayed stalled for three months (289
+    lines). Every loop pushes before gasp_session_end, so origin/main is what
+    landed; after a failed push it is simply older, and the lines are mirrored
+    by the next session that lands them.
+    """
+    def git(*args):
+        return subprocess.run(["git", "-C", root, *args], capture_output=True, timeout=60)
+    try:
+        if git("rev-parse", "--verify", "-q", LANDED_REF + "^{commit}").returncode != 0:
+            warn(f"{src_rel}: {LANDED_REF} is not readable, so what landed is unknown — stream skipped this run")
+            return None
+        if git("cat-file", "-e", f"{LANDED_REF}:{src_rel}").returncode != 0:
+            return None  # the file is not on main (yet): nothing to mirror
+        r = git("show", f"{LANDED_REF}:{src_rel}")
+        if r.returncode != 0:
+            warn(f"{src_rel}: could not be read from {LANDED_REF} — stream skipped this run")
+            return None
+        raw = r.stdout.decode("utf-8", "strict")
+    except UnicodeDecodeError as e:
+        warn(f"{src_rel}: undecodable ({e}) — stream skipped")
+        return None
+    except (OSError, subprocess.SubprocessError) as e:
+        warn(f"{src_rel}: git failed ({type(e).__name__}) — stream skipped this run")
         return None
     lines = raw.split("\n")
     if lines and lines[-1] == "":
@@ -373,9 +413,8 @@ except (FileNotFoundError, json.JSONDecodeError):
 
 def sync_stream(src_rel, dst_rel, convert):
     """Append src lines beyond the verified cursor; each stream fails alone."""
-    src = os.path.join(root, src_rel)
     dst = os.path.join(state, dst_rel)
-    src_lines = lines_of(src)
+    src_lines = landed_lines(src_rel)
     if src_lines is None:
         return
     cur = cursors.get(src_rel)
