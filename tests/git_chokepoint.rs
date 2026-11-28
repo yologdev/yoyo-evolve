@@ -280,6 +280,51 @@ struct Scan {
     after_test_module: usize,
 }
 
+/// The `#[path = "..."]` targets of every module declaration in `source` whose
+/// attribute block carries `#[cfg(test)]` (or `#[cfg(all(test, ...))]`), e.g.
+/// `#[cfg(test)] #[path = "context_tests.rs"] mod tests;` (Day 273). Such a file
+/// is compiled only under test, so ALL of it is test region — without this a
+/// sibling `_tests.rs` file reads as production and every fixture `git` call in
+/// it is reported as an unnamed bypass. A `#[path]` with no test cfg (e.g.
+/// `config.rs`'s `config_resolve.rs`) is production and is NOT returned.
+fn cfg_test_path_targets(source: &str) -> Vec<String> {
+    let attr = cfg_test_attr();
+    let all_test = format!("#[cfg{}all{}test", '(', '(');
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if !lines[i].starts_with("#[") {
+            i += 1;
+            continue;
+        }
+        // One contiguous attribute block, then the item it decorates.
+        let start = i;
+        while i < lines.len() && lines[i].starts_with("#[") {
+            i += 1;
+        }
+        let block = &lines[start..i];
+        let Some(item) = lines.get(i) else { break };
+        let item = item
+            .strip_prefix("pub(crate) ")
+            .or_else(|| item.strip_prefix("pub(super) "))
+            .or_else(|| item.strip_prefix("pub "))
+            .unwrap_or(item);
+        let is_test = block.iter().any(|l| *l == attr || l.starts_with(&all_test));
+        if !is_test || !item.starts_with("mod ") {
+            continue;
+        }
+        for l in block {
+            if let Some(rest) = l.strip_prefix("#[path = \"") {
+                if let Some(name) = rest.strip_suffix("\"]") {
+                    out.push(name.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 fn scan_src(repo_root: &Path) -> Scan {
     let root = repo_root.join("src");
     let needle = git_command_needle();
@@ -289,6 +334,10 @@ fn scan_src(repo_root: &Path) -> Scan {
     let mut test_region_sites = 0usize;
     let mut after_test_module = 0usize;
 
+    // Pass 1: read every file, and record which ones are wholly test modules
+    // (reached through a cfg(test)-gated `#[path]`, resolved against the
+    // declaring file's directory).
+    let mut sources: Vec<(std::path::PathBuf, String)> = Vec::new();
     let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -306,35 +355,51 @@ fn scan_src(repo_root: &Path) -> Scan {
             let Ok(source) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            files += 1;
-            let rel = path
-                .strip_prefix(repo_root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let all: Vec<&str> = source.lines().collect();
-            let prod = non_test_region(&source);
-            let cut = prod.len();
+            sources.push((path, source));
+        }
+    }
+    let mut test_only_files = std::collections::HashSet::new();
+    for (path, source) in &sources {
+        let dir = path.parent().unwrap_or(&root);
+        for target in cfg_test_path_targets(source) {
+            test_only_files.insert(dir.join(target));
+        }
+    }
 
-            for (i, line) in all.iter().enumerate() {
-                if !line.contains(&needle) {
-                    continue;
-                }
-                total_sites += 1;
-                if i < cut {
-                    non_test_sites.push(GitSite {
-                        path: rel.clone(),
-                        line: i + 1,
-                        context: enclosing_fn(&prod, i),
-                    });
-                } else {
-                    test_region_sites += 1;
-                    // Limit 3: is this line inside the test module, or production
-                    // code placed after it? A column-0 `fn` after the cut with no
-                    // enclosing `mod tests {` indentation would be the latter.
-                    if !line.starts_with(' ') && !line.starts_with('\t') {
-                        after_test_module += 1;
-                    }
+    // Pass 2: classify every site.
+    for (path, source) in &sources {
+        files += 1;
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let all: Vec<&str> = source.lines().collect();
+        let prod = if test_only_files.contains(path) {
+            Vec::new()
+        } else {
+            non_test_region(source)
+        };
+        let cut = prod.len();
+
+        for (i, line) in all.iter().enumerate() {
+            if !line.contains(&needle) {
+                continue;
+            }
+            total_sites += 1;
+            if i < cut {
+                non_test_sites.push(GitSite {
+                    path: rel.clone(),
+                    line: i + 1,
+                    context: enclosing_fn(&prod, i),
+                });
+            } else {
+                test_region_sites += 1;
+                // Limit 3: is this line inside the test module, or production
+                // code placed after it? A column-0 `fn` after the cut with no
+                // enclosing `mod tests {` indentation would be the latter.
+                if !line.starts_with(' ') && !line.starts_with('\t') {
+                    after_test_module += 1;
                 }
             }
         }
@@ -374,7 +439,8 @@ fn write_census(scan: &Scan) {
          PathBuf or an env-driven path is invisible; (2) it cannot tell a harmful bypass \
          from a harmless one, which is why every register entry carries a human-written \
          reason; (3) files are truncated at the module-level #[cfg(test)] mod marker, so \
-         production code after that module is unscanned; (4) the key is (path, fn), so one \
+         production code after that module is unscanned, and a file wired by a \
+         #[cfg(test)]-gated #[path] mod is treated as wholly test (Day 273); (4) the key is (path, fn), so one \
          entry covers EVERY site in that fn — a second bypass added to an already-registered \
          fn is inherited silently.\n\
          it enumerates the bypasses; it does not fix them (#864 stays open on the per-site \
@@ -584,6 +650,41 @@ mod tests {
         assert!(
             !prod.iter().any(|l| l.contains("mod tests")),
             "the module-level marker must still cut: {prod:?}"
+        );
+    }
+
+    /// A sibling test file wired by `#[cfg(test)] #[path = "..."] mod` is wholly
+    /// test region (Day 273, `src/context_tests.rs`), in both attribute orders and
+    /// for `#[cfg(all(test, unix))]`.
+    #[test]
+    fn a_cfg_test_path_module_marks_its_file_as_test_only() {
+        let src = format!(
+            "fn real() {{}}\n{attr}\n#[path = \"a_tests.rs\"]\nmod tests;\n\
+             #[path = \"b_tests.rs\"]\n{attr}\nmod b;\n\
+             #[cfg(all(test, unix))]\n#[path = \"c_tests.rs\"]\nmod c;\n",
+            attr = cfg_test_attr()
+        );
+        assert_eq!(
+            cfg_test_path_targets(&src),
+            vec!["a_tests.rs", "b_tests.rs", "c_tests.rs"]
+        );
+    }
+
+    /// The near-miss: a `#[path]` module with no test cfg is production code
+    /// (`config.rs` wires `config_resolve.rs` this way) and must stay scanned, and
+    /// a `#[cfg(test)]` on a non-`mod` item exempts no file.
+    #[test]
+    fn a_path_module_without_a_test_cfg_is_still_production() {
+        let src = format!(
+            "#[path = \"config_resolve.rs\"]\nmod config_resolve;\n\
+             #[cfg(feature = \"x\")]\n#[path = \"feat.rs\"]\nmod feat;\n\
+             {attr}\n#[path = \"not_a_mod.rs\"]\nfn helper() {{}}\n",
+            attr = cfg_test_attr()
+        );
+        assert!(
+            cfg_test_path_targets(&src).is_empty(),
+            "{:?}",
+            cfg_test_path_targets(&src)
         );
     }
 
