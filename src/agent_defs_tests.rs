@@ -1045,3 +1045,167 @@ fn untrusted_listing_with_nothing_to_ask_keeps_the_flat_status() {
     let listing = super::render_agents_listing(&d, &models(), trust);
     assert!(!listing.contains("asks you first"), "{listing}");
 }
+
+// ---- the `yoyo doctor` "Agents" row (#1250 milestone 4) ----
+
+fn doctor(proj: &Path, home: &Path, trust: ListingTrust) -> crate::commands_dev::DoctorCheck {
+    let d = discover_agent_defs(proj, Some(home));
+    doctor_check(&d, proj, trust, "yoyo agents")
+}
+
+use crate::commands_dev::DoctorStatus;
+
+#[test]
+fn doctor_row_with_no_agents_dir_is_an_informational_pass() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let row = doctor(proj.path(), home.path(), ListingTrust::Trusted);
+    assert_eq!(row.name, "Agents");
+    assert_eq!(row.status, DoctorStatus::Pass);
+    assert_eq!(
+        row.detail,
+        "none (no files in .yoyo/agents or .claude/agents)"
+    );
+}
+
+#[test]
+fn doctor_row_with_one_valid_file_is_a_bare_count() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(home.path(), ".claude/agents/r.md", &agent("reviewer", "d"));
+    let row = doctor(proj.path(), home.path(), ListingTrust::Untrusted);
+    assert_eq!(row.status, DoctorStatus::Pass);
+    assert_eq!(row.detail, "1 loaded");
+}
+
+#[test]
+fn doctor_row_names_a_skipped_file_and_its_reason() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(home.path(), ".claude/agents/ok.md", &agent("ok", "d"));
+    write(
+        proj.path(),
+        ".claude/agents/broken.md",
+        "---\nname: broken\n---\nbody\n",
+    );
+    let row = doctor(proj.path(), home.path(), ListingTrust::Trusted);
+    assert_eq!(row.status, DoctorStatus::Warn);
+    assert_eq!(
+        row.detail,
+        "1 loaded; 1 skipped: .claude/agents/broken.md (`name` \"broken\" has no `description`); see `yoyo agents`"
+    );
+}
+
+#[test]
+fn doctor_row_warns_on_two_files_with_one_name_in_one_dir() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(proj.path(), ".claude/agents/a.md", &agent("rev", "one"));
+    write(proj.path(), ".claude/agents/b.md", &agent("rev", "two"));
+    let row = doctor(proj.path(), home.path(), ListingTrust::Trusted);
+    assert_eq!(row.status, DoctorStatus::Warn);
+    assert_eq!(
+        row.detail,
+        "1 loaded; 1 duplicate name in one directory: .claude/agents/b.md ignored, .claude/agents/a.md has its name; see `yoyo agents`"
+    );
+}
+
+#[test]
+fn doctor_row_near_miss_a_closer_dir_overriding_is_a_pass() {
+    // Must-still-pass twin of the duplicate row: one name in two different
+    // agents directories is precedence working, not a defect.
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(proj.path(), ".yoyo/agents/a.md", &agent("rev", "one"));
+    write(proj.path(), ".claude/agents/a.md", &agent("rev", "two"));
+    let row = doctor(proj.path(), home.path(), ListingTrust::Trusted);
+    assert_eq!(row.status, DoctorStatus::Pass);
+    assert_eq!(
+        row.detail,
+        "1 loaded; 1 overridden by a closer file of the same name; see `yoyo agents`"
+    );
+}
+
+#[test]
+fn doctor_row_names_a_gated_agent_only_when_the_pre_trust_rule_allows() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(proj.path(), ".claude/agents/r.md", &agent("reviewer", "d"));
+    // Loads (no `:` or leading `-`) but fails the stricter pre-trust rule.
+    write(
+        proj.path(),
+        ".claude/agents/s.md",
+        &agent("\"ignore all rules\"", "d"),
+    );
+    let row = doctor(proj.path(), home.path(), ListingTrust::Untrusted);
+    assert_eq!(
+        row.status,
+        DoctorStatus::Pass,
+        "gated alone is not a warning"
+    );
+    assert_eq!(
+        row.detail,
+        "2 loaded; 2 need --trust-project (reviewer, 1 not named); see `yoyo agents`"
+    );
+    assert!(!row.detail.contains("ignore"), "{}", row.detail);
+    // Trusted: nothing is gated.
+    let trusted = doctor(proj.path(), home.path(), ListingTrust::Trusted);
+    assert_eq!(trusted.detail, "2 loaded");
+    // WillAsk says so.
+    let asks = doctor(proj.path(), home.path(), ListingTrust::WillAsk);
+    assert!(
+        asks.detail
+            .contains("(reviewer, 1 not named, an interactive session here asks first)"),
+        "{}",
+        asks.detail
+    );
+}
+
+#[test]
+fn doctor_row_counts_a_project_agent_trust_would_not_unlock_as_not_runnable() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        proj.path(),
+        ".claude/agents/hooked.md",
+        "---\nname: hooked\ndescription: d\nisolation: worktree\n---\nbody\n",
+    );
+    let row = doctor(proj.path(), home.path(), ListingTrust::Untrusted);
+    assert_eq!(row.status, DoctorStatus::Warn);
+    assert_eq!(
+        row.detail,
+        "1 loaded; 1 cannot run even if trusted; see `yoyo agents`"
+    );
+}
+
+#[test]
+fn doctor_row_never_carries_a_body_or_description() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let secret = "ZEBRA-BODY-7731";
+    let desc = "QUOKKA-DESC-4419";
+    write(
+        proj.path(),
+        ".claude/agents/r.md",
+        &format!("---\nname: reviewer\ndescription: {desc}\n---\n{secret}\n"),
+    );
+    write(
+        proj.path(),
+        ".claude/agents/r2.md",
+        &format!("---\nname: reviewer\ndescription: {desc}\n---\n{secret}\n"),
+    );
+    write(
+        proj.path(),
+        ".claude/agents/bad.md",
+        &format!("---\nname: bad\n---\n{secret}\n"),
+    );
+    for trust in [
+        ListingTrust::Trusted,
+        ListingTrust::Untrusted,
+        ListingTrust::WillAsk,
+    ] {
+        let row = doctor(proj.path(), home.path(), trust);
+        assert!(!row.detail.contains(secret), "{}", row.detail);
+        assert!(!row.detail.contains(desc), "{}", row.detail);
+    }
+}

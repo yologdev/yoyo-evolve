@@ -795,22 +795,33 @@ pub fn handle_agents_command(models: &RunModels) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = crate::config::home_dir();
     let d = discover_agent_defs(&cwd, home.as_deref());
+    let trust = cwd_listing_trust(&cwd, home.as_deref());
+    print!("{}", render_agents_listing(&d, models, trust));
+}
+
+/// The trust input for a reader started in `cwd` (#1250): the one function
+/// `yoyo agents` and the doctor "Agents" row both call, so they cannot
+/// disagree about which project agents are gated. Sources, in order: the
+/// process-wide switch, a `--trust-project`/`--trust-project-always` flag in
+/// argv (both readers may run before `parse_args` sets the switch), the
+/// trusted-dirs store, then the session's own grant function via
+/// [`listing_trust`].
+pub(crate) fn cwd_listing_trust(cwd: &Path, home: Option<&Path>) -> ListingTrust {
     let args: Vec<String> = std::env::args().collect();
     let trusted = crate::cli::is_trust_project()
         || crate::cli_config::has_option(&args, &["--trust-project", "--trust-project-always"])
-        || crate::config_paths::dir_is_trusted(&cwd);
-    // `yoyo agents` runs before any config is loaded, so read `./.yoyo.toml`
+        || crate::config_paths::dir_is_trusted(cwd);
+    // These readers run before any config is loaded, so read `./.yoyo.toml`
     // the way the session's loader would find it (the only project-local name).
     let config_path = Path::new(".yoyo.toml");
     let project_local = cwd.join(config_path).is_file()
-        && crate::config::config_path_is_project_local(config_path, &cwd, home.as_deref());
+        && crate::config::config_path_is_project_local(config_path, cwd, home);
     let config_text = if project_local {
         std::fs::read_to_string(cwd.join(config_path)).unwrap_or_default()
     } else {
         String::new()
     };
-    let trust = listing_trust(&config_text, project_local, &cwd, home.as_deref(), trusted);
-    print!("{}", render_agents_listing(&d, models, trust));
+    listing_trust(&config_text, project_local, cwd, home, trusted)
 }
 
 /// The listing's trust verdict from the same inputs a session decides with:
@@ -835,6 +846,173 @@ pub(crate) fn listing_trust(
     } else {
         ListingTrust::Untrusted
     }
+}
+
+/// The doctor row for a reader started in the process cwd: the same root
+/// (`std::env::current_dir`) and trust input ([`cwd_listing_trust`])
+/// `handle_agents_command` uses, so the row and `yoyo agents` agree.
+pub(crate) fn doctor_check_here(listing_cmd: &str) -> crate::commands_dev::DoctorCheck {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let home = crate::config::home_dir();
+    let d = discover_agent_defs(&cwd, home.as_deref());
+    let trust = cwd_listing_trust(&cwd, home.as_deref());
+    doctor_check(&d, &cwd, trust, listing_cmd)
+}
+
+/// The longest skip reason the doctor row prints, in bytes.
+const MAX_DOCTOR_REASON: usize = 160;
+
+/// The searched agents directory `path` was found under (the longest
+/// `searched` entry it starts with), so two files can be compared by root.
+fn agents_root<'a>(d: &'a Discovery, path: &Path) -> Option<&'a Path> {
+    d.searched
+        .iter()
+        .filter(|dir| path.starts_with(dir))
+        .max_by_key(|dir| dir.as_os_str().len())
+        .map(PathBuf::as_path)
+}
+
+/// `path` relative to `start` when it is below it, made safe for a terminal
+/// (a repository authors its file names).
+fn doctor_path(path: &Path, start: &Path) -> String {
+    let shown = path.strip_prefix(start).unwrap_or(path);
+    crate::cli::sanitize_for_display(&shown.display().to_string())
+}
+
+/// The `yoyo doctor` "Agents" row (#1250 milestone 4). Counts and file names
+/// only: never a description, body or frontmatter. A skip reason is yoyo's
+/// own one-line text (it may quote a `name` with escapes), sanitized and cut.
+///
+/// Arguments and where production takes them:
+/// - `d`: [`discover_agent_defs`] from the process cwd, as `yoyo agents` does.
+/// - `start`: that same cwd, only to shorten the paths shown.
+/// - `trust`: [`cwd_listing_trust`], the function `yoyo agents` calls.
+/// - `listing_cmd`: how to type `agents` on this surface.
+///
+/// Classes, each from [`crate::agent_dispatch::def_refusal`], the predicate
+/// the `agent` tool and `yoyo agents` read:
+/// - gated: refused under `trust` but would run if trusted. Named only when
+///   [`crate::agent_dispatch::name_shown_before_trust`] allows; the rest are
+///   counted.
+/// - not usable: refused even when trusted (a restricting key, no tool).
+///
+/// Status: Warn when a file was skipped, two files in one agents directory
+/// claim one name (Discovery keeps the sorted-first and puts the other in
+/// `shadowed`), or a loaded agent can never run. A gated agent alone is Pass:
+/// it is the safe default doing its job, the files are fine, and the only
+/// fix is a trust decision that is the user's to make, not a defect. A file
+/// overridden by a closer directory is also Pass: that is how precedence is
+/// meant to work. No files at all is an informational Pass.
+pub(crate) fn doctor_check(
+    d: &Discovery,
+    start: &Path,
+    trust: ListingTrust,
+    listing_cmd: &str,
+) -> crate::commands_dev::DoctorCheck {
+    use crate::agent_dispatch::{def_refusal, name_shown_before_trust};
+    use crate::commands_dev::{DoctorCheck, DoctorStatus};
+    let row = |status, detail| DoctorCheck {
+        name: "Agents".to_string(),
+        status,
+        detail,
+    };
+    if d.agents.is_empty() && d.skipped.is_empty() && d.shadowed.is_empty() {
+        return row(
+            DoctorStatus::Pass,
+            "none (no files in .yoyo/agents or .claude/agents)".to_string(),
+        );
+    }
+    let trusted = trust.is_trusted();
+    let mut gated_named = Vec::new();
+    let mut gated_unnamed = 0usize;
+    let mut not_usable = 0usize;
+    for def in &d.agents {
+        if def_refusal(def, trusted).is_none() {
+            continue;
+        }
+        if def_refusal(def, true).is_none() {
+            if name_shown_before_trust(&def.name) {
+                gated_named.push(def.name.as_str());
+            } else {
+                gated_unnamed += 1;
+            }
+        } else {
+            not_usable += 1;
+        }
+    }
+    let (same_dir, overridden): (Vec<&Shadowed>, Vec<&Shadowed>) = d
+        .shadowed
+        .iter()
+        .partition(|sh| agents_root(d, &sh.def.path) == agents_root(d, &sh.by));
+    let mut parts = vec![format!("{} loaded", d.agents.len())];
+    let gated = gated_named.len() + gated_unnamed;
+    if gated > 0 {
+        let mut who = gated_named.join(", ");
+        if gated_unnamed > 0 {
+            if !who.is_empty() {
+                who.push_str(", ");
+            }
+            who.push_str(&format!("{gated_unnamed} not named"));
+        }
+        let ask = if trust == ListingTrust::WillAsk {
+            ", an interactive session here asks first"
+        } else {
+            ""
+        };
+        parts.push(format!("{gated} need --trust-project ({who}{ask})"));
+    }
+    if not_usable > 0 {
+        parts.push(format!("{not_usable} cannot run even if trusted"));
+    }
+    if !d.skipped.is_empty() {
+        let files: Vec<String> = d
+            .skipped
+            .iter()
+            .map(|sk| {
+                let reason = crate::cli::sanitize_for_display(&sk.reason);
+                let mut b = MAX_DOCTOR_REASON.min(reason.len());
+                while b > 0 && !reason.is_char_boundary(b) {
+                    b -= 1;
+                }
+                let cut = if b < reason.len() { "…" } else { "" };
+                format!("{} ({}{cut})", doctor_path(&sk.path, start), &reason[..b])
+            })
+            .collect();
+        parts.push(format!("{} skipped: {}", d.skipped.len(), files.join(", ")));
+    }
+    if !same_dir.is_empty() {
+        let files: Vec<String> = same_dir
+            .iter()
+            .map(|sh| {
+                format!(
+                    "{} ignored, {} has its name",
+                    doctor_path(&sh.def.path, start),
+                    doctor_path(&sh.by, start)
+                )
+            })
+            .collect();
+        parts.push(format!(
+            "{} duplicate name in one directory: {}",
+            same_dir.len(),
+            files.join(", ")
+        ));
+    }
+    if !overridden.is_empty() {
+        parts.push(format!(
+            "{} overridden by a closer file of the same name",
+            overridden.len()
+        ));
+    }
+    let warn = !d.skipped.is_empty() || !same_dir.is_empty() || not_usable > 0;
+    let status = if warn {
+        DoctorStatus::Warn
+    } else {
+        DoctorStatus::Pass
+    };
+    if warn || gated > 0 || !overridden.is_empty() {
+        parts.push(format!("see `{listing_cmd}`"));
+    }
+    row(status, parts.join("; "))
 }
 
 #[cfg(test)]

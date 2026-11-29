@@ -153,6 +153,10 @@ pub fn run_doctor_checks(
     let listing = cli::list_project_context_files(restrictions);
     checks.push(project_context_check(&listing, surface));
 
+    // 8b. Named agent definitions (#1250), from the root `yoyo agents` uses.
+    let agents_cmd = command_form(surface, "agents");
+    checks.push(crate::agent_defs::doctor_check_here(&agents_cmd));
+
     // 9. Curl
     let curl_found = matches!(
         std::process::Command::new("curl").arg("--version").output(),
