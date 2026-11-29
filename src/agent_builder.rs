@@ -1584,7 +1584,7 @@ impl AgentConfig {
                 &hooks,
             ));
 
-            // #1250: named agent files, only when one is dispatchable (src/agent_dispatch.rs).
+            // #1250: named agent files, registered whenever one is discovered; gated ones listed by name + status (#1258) (src/agent_dispatch.rs).
             if let Some(t) = crate::agent_dispatch::build_agent_dispatch_tool(self, &shared_state) {
                 tools.push(maybe_hook(
                     with_session_cap(t, SESSION_TOOL_CALL_CAP),
