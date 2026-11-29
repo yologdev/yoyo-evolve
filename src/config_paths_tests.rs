@@ -1,0 +1,1092 @@
+use super::*;
+
+// === #1185: a rung that is the same file as a higher rung is one config ===
+//
+// Running from $HOME makes the project rung `./.yoyo.toml` and the home rung
+// `~/.yoyo.toml` one file. Every consumer of the chain is asserted on its own
+// output, over a tempdir standing in for both cwd and HOME (no env, no cwd).
+#[test]
+fn cwd_is_home_lists_the_one_config_once_and_no_consumer_calls_it_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home_dir = tmp.path().join("home");
+    std::fs::create_dir_all(&home_dir).unwrap();
+    let home_file = home_dir.join(".yoyo.toml");
+    std::fs::write(&home_file, "model = \"m1\"\n").unwrap();
+    let xdg = home_dir.join(".config/yoyo/config.toml"); // absent
+
+    // Two spellings of "cwd is HOME": the same string, and a symlinked dir
+    // whose path differs from HOME's but names the same file.
+    let link = tmp.path().join("link");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&home_dir, &link).unwrap();
+    let mut project_dirs = vec![home_dir.clone()];
+    if link.exists() {
+        project_dirs.push(link.clone());
+    }
+    for project_dir in project_dirs {
+        let chain =
+            existing_config_paths_with(&project_dir, Some(home_file.clone()), Some(xdg.clone()));
+        let head = project_dir.join(".yoyo.toml");
+        assert_eq!(
+            chain,
+            vec![head.clone()],
+            "one file, listed once (higher rung kept)"
+        );
+        // /config show and /config get: nothing skipped.
+        assert!(skipped_config_sources(&chain, Some(&head)).is_empty());
+        // /config set --global from $HOME writes the home spelling: not shadowed by itself.
+        assert_eq!(shadowing_config_file(&home_file, &chain), None);
+        assert_eq!(shadowing_config_file(&head, &chain), None);
+        // Writing the home spelling demotes nothing (the loaded file is that file).
+        assert_eq!(demoted_config_file(&home_file, &chain, &chain), None);
+        assert_eq!(demoted_config_file(&head, &[], &chain), None);
+        // The two-home-files warning: only one user-level file exists.
+        let warn = home_config_shadow_warning(&head, Some(&home_file), Some(&xdg), |p| p.exists());
+        assert_eq!(warn, None);
+    }
+}
+
+#[test]
+fn cwd_elsewhere_still_reports_the_home_config_as_not_read() {
+    // Near-miss: a real project file and a real (different) home file. The
+    // home file IS shadowed, and every consumer must still say so.
+    let tmp = tempfile::tempdir().unwrap();
+    let (proj, home_dir) = (tmp.path().join("proj"), tmp.path().join("home"));
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(home_dir.join(".config/yoyo")).unwrap();
+    let project_file = proj.join(".yoyo.toml");
+    let home_file = home_dir.join(".yoyo.toml");
+    let xdg = home_dir.join(".config/yoyo/config.toml");
+    for f in [&project_file, &home_file, &xdg] {
+        std::fs::write(f, "model = \"m\"\n").unwrap();
+    }
+    let chain = existing_config_paths_with(&proj, Some(home_file.clone()), Some(xdg.clone()));
+    assert_eq!(
+        chain,
+        vec![project_file.clone(), home_file.clone(), xdg.clone()]
+    );
+    assert_eq!(
+        skipped_config_sources(&chain, Some(&project_file)),
+        vec![home_file.clone(), xdg.clone()]
+    );
+    assert_eq!(
+        shadowing_config_file(&home_file, &chain),
+        Some(project_file.clone())
+    );
+    assert_eq!(
+        demoted_config_file(&project_file, &chain[1..], &chain),
+        Some(home_file.clone())
+    );
+    assert!(
+        home_config_shadow_warning(&project_file, Some(&home_file), Some(&xdg), |p| p.exists())
+            .is_some()
+    );
+}
+
+// === home_config_shadow_warning: two user-level files (Day 253) ===
+#[test]
+fn home_config_shadow_warning_table() {
+    use std::path::Path;
+    let project = Path::new("/repo/.yoyo.toml");
+    let home = Path::new("/h/.yoyo.toml");
+    let xdg = Path::new("/h/.config/yoyo/config.toml");
+    let on = |set: &'static [&'static str]| move |p: &Path| set.iter().any(|s| Path::new(s) == p);
+    let both = "two user-level yoyo config files: /h/.yoyo.toml takes precedence, \
+so /h/.config/yoyo/config.toml is ignored. Merge them or delete one.";
+    // Both home files: warns, naming the one that wins first.
+    assert_eq!(
+        home_config_shadow_warning(
+            project,
+            Some(home),
+            Some(xdg),
+            on(&["/h/.yoyo.toml", "/h/.config/yoyo/config.toml"])
+        ),
+        Some(both.to_string())
+    );
+    // Only one home file (either one): silent.
+    assert_eq!(
+        home_config_shadow_warning(project, Some(home), Some(xdg), on(&["/h/.yoyo.toml"])),
+        None
+    );
+    assert_eq!(
+        home_config_shadow_warning(
+            project,
+            Some(home),
+            Some(xdg),
+            on(&["/h/.config/yoyo/config.toml"])
+        ),
+        None
+    );
+    // Near-miss: project + one home file is the intended layering, silent.
+    assert_eq!(
+        home_config_shadow_warning(
+            project,
+            Some(home),
+            Some(xdg),
+            on(&["/repo/.yoyo.toml", "/h/.config/yoyo/config.toml"])
+        ),
+        None
+    );
+    assert_eq!(
+        home_config_shadow_warning(
+            project,
+            Some(home),
+            Some(xdg),
+            on(&["/repo/.yoyo.toml", "/h/.yoyo.toml"])
+        ),
+        None
+    );
+    // Project + both home files: the XDG file is still never read, so it warns.
+    assert_eq!(
+        home_config_shadow_warning(
+            project,
+            Some(home),
+            Some(xdg),
+            on(&[
+                "/repo/.yoyo.toml",
+                "/h/.yoyo.toml",
+                "/h/.config/yoyo/config.toml"
+            ])
+        ),
+        Some(both.to_string())
+    );
+    // No usable HOME / XDG base: nothing to compare.
+    assert_eq!(
+        home_config_shadow_warning(project, None, Some(xdg), |_| true),
+        None
+    );
+    assert_eq!(
+        home_config_shadow_warning(project, Some(home), None, |_| true),
+        None
+    );
+    // One path for both (cannot happen with today's layout): one file, silent.
+    assert_eq!(
+        home_config_shadow_warning(project, Some(home), Some(home), |_| true),
+        None
+    );
+}
+
+// === skipped_config_sources: the read-side half of the ladder (Day 179) ===
+//
+// Fabricated paths only — this is the pure decision half, so no filesystem
+// and no process-global CWD/env is touched (#780).
+#[test]
+fn skipped_config_sources_table() {
+    let project = std::path::PathBuf::from("/repo/.yoyo.toml");
+    let home = std::path::PathBuf::from("/home/me/.yoyo.toml");
+    let xdg = std::path::PathBuf::from("/home/me/.config/yoyo/config.toml");
+
+    // Rule 1: nothing loaded (no config anywhere) → nothing was skipped.
+    // "Skipped" needs a winner; without one there is nothing true to say.
+    assert_eq!(
+        skipped_config_sources(&[], None),
+        Vec::<std::path::PathBuf>::new()
+    );
+    // ...and a non-empty chain with no winner is still empty, not "all of
+    // them" — that combination is nonsense, so it must not invent a claim.
+    assert_eq!(
+        skipped_config_sources(&[project.clone(), home.clone()], None),
+        Vec::<std::path::PathBuf>::new()
+    );
+
+    // Rule 2: one entry and it is the loaded one → empty. THE common case,
+    // and the reason `/config show` stays byte-identical for ~everyone.
+    assert_eq!(
+        skipped_config_sources(std::slice::from_ref(&home), Some(&home)),
+        Vec::<std::path::PathBuf>::new()
+    );
+
+    // Rule 3: rung 0 loaded, rungs 1..n exist → those rungs, in LADDER ORDER.
+    assert_eq!(
+        skipped_config_sources(
+            &[project.clone(), home.clone(), xdg.clone()],
+            Some(&project)
+        ),
+        vec![home.clone(), xdg.clone()],
+        "skipped rungs must keep the ladder's own order"
+    );
+
+    // Rule 4: comparison is by path equality against the chain entry — a
+    // lower rung winning (defensive; the loader is first-wins) drops
+    // exactly that entry and keeps the higher one.
+    assert_eq!(
+        skipped_config_sources(&[project.clone(), home.clone()], Some(&home)),
+        vec![project.clone()]
+    );
+
+    // Rule 5: a loaded path that is not in the chain at all should not
+    // happen. Return the whole chain rather than panicking — every one of
+    // those files exists and none of them was read, which says nothing
+    // false.
+    let stray = std::path::PathBuf::from("/tmp/elsewhere.toml");
+    assert_eq!(
+        skipped_config_sources(&[project.clone(), home.clone()], Some(&stray)),
+        vec![project, home]
+    );
+}
+
+// === /config set --global shadowing (Day 151) ===
+//
+// yoyo loads exactly ONE config file (first existing in precedence order,
+// no merging). Writing to a lower-precedence file while a higher-precedence
+// one exists is a write nothing will ever read — so the unconditional
+// "✓ Set k = v in <path>" confirmation asserted the container (the write
+// landed) and not the payload (the setting will be honoured).
+
+#[test]
+fn test_shadowing_none_when_written_is_highest_precedence() {
+    let project = std::path::PathBuf::from(".yoyo.toml");
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let existing = vec![project.clone(), home];
+    assert_eq!(shadowing_config_file(&project, &existing), None);
+}
+
+#[test]
+fn test_shadowing_detects_project_file_over_global_write() {
+    let project = std::path::PathBuf::from(".yoyo.toml");
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let existing = vec![project.clone(), home.clone()];
+    assert_eq!(
+        shadowing_config_file(&home, &existing),
+        Some(project),
+        "a --global write must be reported as shadowed by an existing project config"
+    );
+}
+
+#[test]
+fn test_shadowing_none_for_sole_existing_file() {
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let existing = vec![home.clone()];
+    assert_eq!(shadowing_config_file(&home, &existing), None);
+}
+
+#[test]
+fn test_shadowing_makes_no_claim_for_path_outside_precedence_chain() {
+    // Explicit third value (Day 144): "not part of the chain" is unknown,
+    // not "shadowed" and not silently "fine by omission" — we say nothing
+    // rather than let the convenient neighbour absorb it.
+    let project = std::path::PathBuf::from(".yoyo.toml");
+    let elsewhere = std::path::PathBuf::from("/tmp/some-other.toml");
+    let existing = vec![project];
+    assert_eq!(shadowing_config_file(&elsewhere, &existing), None);
+}
+
+#[test]
+fn test_shadowed_write_warning_names_both_files() {
+    let msg = shadowed_write_warning(
+        &std::path::PathBuf::from("/home/u/.yoyo.toml"),
+        &std::path::PathBuf::from(".yoyo.toml"),
+    );
+    assert!(
+        msg.contains("/home/u/.yoyo.toml"),
+        "warning must name the file written: {msg}"
+    );
+    assert!(
+        msg.contains(".yoyo.toml"),
+        "warning must name the shadowing file: {msg}"
+    );
+    // It must say the write will not take effect — the payload claim.
+    let lower = msg.to_ascii_lowercase();
+    assert!(
+        lower.contains("not") || lower.contains("won't") || lower.contains("override"),
+        "warning must state the write is not in effect: {msg}"
+    );
+}
+
+#[test]
+fn test_existing_config_paths_are_in_precedence_order() {
+    // Whatever exists on this machine, the order must mirror
+    // config::load_config_file's first-wins chain.
+    let paths = existing_config_paths();
+    let project = std::path::PathBuf::from(".yoyo.toml");
+    if paths.len() > 1 && paths.contains(&project) {
+        assert_eq!(
+            paths[0], project,
+            "project-level .yoyo.toml must come first in precedence order"
+        );
+    }
+    // detect_loaded_config_path must be exactly the head of that list.
+    assert_eq!(detect_loaded_config_path(), paths.first().cloned());
+}
+
+// === /config set --global demotion (Day 165, #735) ===
+//
+// The inverse of the block above: the write lands and is honoured, but
+// creating a new highest-precedence file makes every other setting in the
+// previously-loaded file stop being read. Same underlying fact (one file,
+// first-existing-wins, no merge) seen from the other end.
+
+#[test]
+fn test_demotion_detects_xdg_config_going_dark_on_global_write() {
+    // Exactly the #735 report: ~/.config/yoyo/config.toml holds the
+    // settings, `/config set ... --global` creates ~/.yoyo.toml.
+    let xdg = std::path::PathBuf::from("/home/u/.config/yoyo/config.toml");
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let before = vec![xdg.clone()];
+    let after = vec![home.clone(), xdg.clone()];
+    assert_eq!(
+        demoted_config_file(&home, &before, &after),
+        Some(xdg),
+        "a --global write that outranks an existing XDG config must name the demoted file"
+    );
+}
+
+#[test]
+fn test_demotion_none_when_writing_the_file_already_loaded() {
+    // Rewriting the file yoyo already reads changes nothing about which
+    // file is read — no warning, or the guard becomes noise on every set.
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let before = vec![home.clone()];
+    let after = vec![home.clone()];
+    assert_eq!(demoted_config_file(&home, &before, &after), None);
+}
+
+#[test]
+fn test_demotion_none_when_write_is_itself_shadowed() {
+    // A --global write underneath an existing project config demotes
+    // nothing (it is the shadowing guard's case, not this one) — the two
+    // warnings must not both fire for one write.
+    let project = std::path::PathBuf::from(".yoyo.toml");
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    let before = vec![project.clone()];
+    let after = vec![project, home.clone()];
+    assert_eq!(demoted_config_file(&home, &before, &after), None);
+}
+
+#[test]
+fn test_demotion_none_when_no_config_existed_before() {
+    // First config file ever: nothing went dark. Absence is its own value
+    // here (Day 144), not "demoted something unnamed".
+    let home = std::path::PathBuf::from("/home/u/.yoyo.toml");
+    assert_eq!(
+        demoted_config_file(&home, &[], std::slice::from_ref(&home)),
+        None
+    );
+}
+
+#[test]
+fn test_demoted_write_warning_names_both_files_and_the_consequence() {
+    let msg = demoted_write_warning(
+        &std::path::PathBuf::from("/home/u/.yoyo.toml"),
+        &std::path::PathBuf::from("/home/u/.config/yoyo/config.toml"),
+    );
+    assert!(
+        msg.contains("/home/u/.yoyo.toml"),
+        "warning must name the file written: {msg}"
+    );
+    assert!(
+        msg.contains("/home/u/.config/yoyo/config.toml"),
+        "warning must name the file that stopped being read: {msg}"
+    );
+    let lower = msg.to_ascii_lowercase();
+    assert!(
+        lower.contains("stopped being read") || lower.contains("no longer"),
+        "warning must state the consequence, not just the precedence: {msg}"
+    );
+}
+
+// === Persisted per-directory workspace trust (Day 178, #749 item 1) ===
+//
+// Driven through the two pure functions with fabricated content: no HOME /
+// XDG_CONFIG_HOME mutation (those are process-globals — see
+// tests/global_state_races.rs) and no set_current_dir (#780 spent two tasks
+// removing those).
+
+fn p(s: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(s)
+}
+
+#[test]
+fn test_trusted_dirs_contains_exact_match_only() {
+    // The table is the security design. Each row is (store body, queried dir,
+    // expected), and the rows that must be *false* are the point: a prefix or
+    // subdirectory match would silently widen a security control across
+    // directories the user never saw.
+    let store = "/home/me/proj\n";
+    let cases: &[(&str, &str, bool)] = &[
+        // The exact directory that was trusted.
+        (store, "/home/me/proj", true),
+        // A subdirectory — a path a dependency can create inside the repo.
+        (store, "/home/me/proj/vendor/evil", false),
+        // A sibling sharing the prefix — a different checkout entirely.
+        (store, "/home/me/proj-other", false),
+        // A parent — trusting a child must never trust the tree above it.
+        (store, "/home/me", false),
+        // Nothing is trusted by an empty or missing store.
+        ("", "/home/me/proj", false),
+        ("\n\n  \n", "/home/me/proj", false),
+    ];
+    for (content, dir, expected) in cases {
+        assert_eq!(
+            trusted_dirs_contains(content, &p(dir)),
+            *expected,
+            "trusted_dirs_contains({content:?}, {dir:?}) should be {expected}"
+        );
+    }
+}
+
+#[test]
+fn test_trusted_dirs_contains_ignores_blank_and_comment_lines() {
+    let content = "# yoyo trusted directories\n\n  /home/me/proj  \n\n#/home/me/commented\n";
+    // A line with surrounding whitespace still matches — trimmed, then compared.
+    assert!(trusted_dirs_contains(content, &p("/home/me/proj")));
+    // A commented-out entry grants nothing. This is the revocation path: a user
+    // can comment a line instead of deleting it and the trust must really be gone.
+    assert!(!trusted_dirs_contains(content, &p("/home/me/commented")));
+    // The comment marker itself is not a directory.
+    assert!(!trusted_dirs_contains(
+        content,
+        &p("# yoyo trusted directories")
+    ));
+}
+
+#[test]
+fn test_append_trusted_dir_is_idempotent_and_newline_terminated() {
+    // Empty store: one line, one trailing newline.
+    let first = append_trusted_dir("", &p("/home/me/proj"));
+    assert_eq!(first, "/home/me/proj\n");
+
+    // Re-running --trust-project-always must not grow a duplicate line.
+    let again = append_trusted_dir(&first, &p("/home/me/proj"));
+    assert_eq!(
+        again, first,
+        "appending an already-trusted directory must return the body unchanged"
+    );
+
+    // A second, different directory is appended beneath the first.
+    let two = append_trusted_dir(&first, &p("/home/me/other"));
+    assert_eq!(two, "/home/me/proj\n/home/me/other\n");
+    assert!(trusted_dirs_contains(&two, &p("/home/me/proj")));
+    assert!(trusted_dirs_contains(&two, &p("/home/me/other")));
+
+    // A store that lost its trailing newline is repaired rather than concatenated
+    // onto — exactly one trailing newline, and no glued-together line.
+    let unterminated = append_trusted_dir("/home/me/proj", &p("/home/me/other"));
+    assert_eq!(unterminated, "/home/me/proj\n/home/me/other\n");
+
+    // Comments and blank lines in the file are preserved by the append.
+    let with_comment = append_trusted_dir("# mine\n\n", &p("/home/me/proj"));
+    assert_eq!(with_comment, "# mine\n/home/me/proj\n");
+}
+
+#[test]
+fn test_trusted_dirs_path_is_user_level_never_project_level() {
+    // A repo must never be able to trust itself: the store sits beside the XDG
+    // user config, never at a project-relative path. If no user config dir can be
+    // located we get None — "could not check" must not become "trusted".
+    let Some(path) = trusted_dirs_path() else {
+        return;
+    };
+    assert!(
+        path.is_absolute(),
+        "the trust store must be an absolute user-level path, got {}",
+        path.display()
+    );
+    assert_eq!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some(TRUSTED_DIRS_FILE)
+    );
+    // It shares a directory with the XDG config rung — one XDG resolver, not two.
+    assert_eq!(
+        path.parent(),
+        crate::cli::user_config_path()
+            .as_deref()
+            .and_then(|p| p.parent()),
+        "the trust store must live beside the user config, not in a second location"
+    );
+}
+
+#[test]
+fn test_dir_is_trusted_refuses_a_directory_that_cannot_be_canonicalized() {
+    // The default path for every user with no store: not trusted. A path that
+    // does not exist cannot be canonicalized, and the failure lands on `false`
+    // rather than falling back to the raw string.
+    assert!(!dir_is_trusted(&p(
+        "/nonexistent-yoyo-trust-probe/definitely/not/here"
+    )));
+}
+
+/// Run `f` on a thread so a FIFO regression fails by name instead of
+/// hanging the suite (the leaked thread dies with the test process).
+#[cfg(unix)]
+fn within_10s<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("trust store reader blocked on a FIFO (#1047)")
+}
+
+/// #1047: a FIFO trust store answers "not trusted" promptly (fail closed)
+/// and `remember` refuses to write, leaving the FIFO in place.
+#[cfg(unix)]
+#[test]
+fn test_fifo_trust_store_is_not_trusted_and_not_rewritten() {
+    use std::os::unix::fs::FileTypeExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(fifo) = crate::non_regular_read::tests::make_fifo(tmp.path()) else {
+        eprintln!("mkfifo unavailable; skipping");
+        return;
+    };
+    assert!(std::fs::metadata(&fifo).unwrap().file_type().is_fifo());
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    let (f, d) = (fifo.clone(), dir.clone());
+    assert!(!within_10s(move || store_lists_dir(&f, &d)));
+    let (f, d) = (fifo.clone(), dir.clone());
+    let err = within_10s(move || append_to_store(&f, &d)).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("pipe.txt") && msg.contains("FIFO"), "{msg}");
+    assert!(std::fs::metadata(&fifo).unwrap().file_type().is_fifo());
+}
+
+/// Near miss for #1047: a regular store listing the dir still trusts it,
+/// a missing store is not trusted and `remember` creates it exactly as
+/// before, and an existing store it cannot read is not overwritten.
+#[test]
+fn test_trust_store_regular_missing_and_unreadable_keep_their_answers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    let store = tmp.path().join("trusted_dirs");
+    assert!(!store_lists_dir(&store, &dir));
+    append_to_store(&store, &dir).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&store).unwrap(),
+        format!("{}\n", dir.display())
+    );
+    assert!(store_lists_dir(&store, &dir));
+    // Invalid UTF-8: used to be read as "" and overwritten, losing it all.
+    let bad = tmp.path().join("bad_store");
+    std::fs::write(&bad, b"/kept\n\xff\n").unwrap();
+    assert!(!store_lists_dir(&bad, &dir));
+    assert!(append_to_store(&bad, &dir).is_err());
+    assert_eq!(std::fs::read(&bad).unwrap(), b"/kept\n\xff\n");
+}
+
+// === The interactive workspace-trust prompt (Day 178, #749 item 2) ===
+
+#[test]
+fn test_should_prompt_for_trust_needs_all_five_inputs() {
+    let grants = ["MCP servers (external processes yoyo would start)"];
+
+    // The one row that asks: untrusted, no flag, project-local config that grants
+    // something, on a terminal.
+    assert!(
+        should_prompt_for_trust(false, false, true, &grants, true),
+        "the all-clear row must prompt, or every near-miss below is vacuous"
+    );
+
+    // Each of the five inputs flipped independently. A discriminator tested only
+    // on the side that fires is vacuous green, so every guard gets its own row.
+    assert!(
+        !should_prompt_for_trust(true, false, true, &grants, true),
+        "already trusted by the store: asking again would be noise"
+    );
+    assert!(
+        !should_prompt_for_trust(false, true, true, &grants, true),
+        "a --trust-project* flag is the user's own word; never second-guess it"
+    );
+    assert!(
+        !should_prompt_for_trust(false, false, false, &grants, true),
+        "a home/XDG config is the user's own config — nothing to ask about"
+    );
+    assert!(
+        !should_prompt_for_trust(false, false, true, &[] as &[&str], true),
+        "a config that grants nothing must not produce a question"
+    );
+    assert!(
+        !should_prompt_for_trust(false, false, true, &grants, false),
+        "NON-INTERACTIVE MUST NEVER PROMPT: piped stdin (the evolve loop, `yoyo -p`) \
+and CI have nobody to answer, so they take the safe answer silently"
+    );
+}
+
+#[test]
+fn test_parse_trust_answer_defaults_to_no() {
+    let cases = [
+        ("y", TrustAnswer::Once),
+        ("Y", TrustAnswer::Once),
+        ("yes", TrustAnswer::Once),
+        ("  YES  ", TrustAnswer::Once),
+        ("y\n", TrustAnswer::Once),
+        ("a", TrustAnswer::Always),
+        ("A", TrustAnswer::Always),
+        ("always", TrustAnswer::Always),
+        (" Always \n", TrustAnswer::Always),
+        // Default-No is the entire safety property of this parser.
+        ("n", TrustAnswer::No),
+        ("no", TrustAnswer::No),
+        ("", TrustAnswer::No),
+        ("   ", TrustAnswer::No),
+        ("\n", TrustAnswer::No),
+        ("maybe", TrustAnswer::No),
+        ("yolo", TrustAnswer::No),
+        ("aa", TrustAnswer::No),
+        ("yes please", TrustAnswer::No),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            parse_trust_answer(input),
+            expected,
+            "parse_trust_answer({input:?}) should be {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn test_project_trust_grants_detects_each_privilege_shape() {
+    // [mcp_servers.*] — an external process yoyo would start.
+    assert_eq!(
+        project_trust_grants("[mcp_servers.fs]\ncommand = \"npx\"\n", false, false, false),
+        vec!["MCP servers (external processes yoyo would start)"]
+    );
+    // The other MCP shape: a top-level list.
+    assert_eq!(
+        project_trust_grants("mcp = [\"some-server\"]\n", false, false, false),
+        vec!["MCP servers (external processes yoyo would start)"]
+    );
+    // Only the *granting* half of [permissions].
+    assert_eq!(
+        project_trust_grants("[permissions]\nallow = [\"curl *\"]\n", false, false, false),
+        vec!["auto-approved bash commands (permissions.allow)"]
+    );
+    // Shell hooks, in both the dotted-key and section shapes.
+    assert_eq!(
+        project_trust_grants("hooks.pre.bash = \"echo hi\"\n", false, false, false),
+        vec!["shell hooks (commands run on tool calls)"]
+    );
+    assert_eq!(
+        project_trust_grants("[hooks.post]\nbash = \"echo hi\"\n", false, false, false),
+        vec!["shell hooks (commands run on tool calls)"]
+    );
+    assert_eq!(
+        project_trust_grants("base_url = \"http://h/v1\"\n", false, false, false),
+        vec!["base_url (the host your API key is sent to)"]
+    );
+    // The fourth surface has no config key at all — it is a file on disk.
+    assert_eq!(
+        project_trust_grants("", true, false, false),
+        vec![".yoyo/goal_verify.md (a shell command /goal check runs)"]
+    );
+    // #897, the sixth door, and the reason it had to be added here as well as
+    // gated: a repo carrying ONLY `.yoyo/skills/` has an empty config, so
+    // without this row the grant list is empty, `should_prompt_for_trust`
+    // returns false, and the user is never asked at all.
+    assert_eq!(
+        project_trust_grants("", false, true, false),
+        vec![".yoyo/skills/ (instructions injected into the model's context)"]
+    );
+}
+
+#[test]
+fn test_project_trust_grants_is_empty_for_keys_that_grant_nothing() {
+    // THIS REPO'S OWN .yoyo.toml sets `continue_on_silence`, and it must never
+    // produce a trust question: it grants no privilege — the worst case is extra
+    // API turns in a repo you already chose to run yoyo in. The keys below are
+    // that file's real key set, verbatim, so a regression here fails loudly.
+    assert!(project_trust_grants(
+        "provider = \"anthropic\"\nmodel = \"claude-opus-4-6\"\nauto_watch = true\n\
+continue_on_silence = true\nwait_for_reset = true\nquiet = true\n",
+        false,
+        false,
+        false
+    )
+    .is_empty());
+
+    // `permissions.deny` narrows yoyo rather than widening it — a repo may always
+    // confine yoyo further without being trusted, so it is not a grant.
+    assert!(
+        project_trust_grants("[permissions]\ndeny = [\"rm *\"]\n", false, false, false).is_empty()
+    );
+
+    // An empty config asks nothing.
+    assert!(project_trust_grants("", false, false, false).is_empty());
+    // #1179: a blank base_url names no host.
+    assert!(project_trust_grants("base_url = \"\"\n", false, false, false).is_empty());
+}
+
+#[test]
+fn test_project_trust_grants_lists_every_shape_present() {
+    let all = project_trust_grants(
+        "mcp = [\"srv\"]\nhooks.pre.bash = \"x\"\n[permissions]\nallow = [\"curl *\"]\n",
+        true,
+        true,
+        false,
+    );
+    assert_eq!(all.len(), 5, "every grant present must be listed: {all:?}");
+}
+
+#[test]
+fn session_grants_without_a_project_config_keep_only_agents() {
+    // A skills dir and a commands dir, no project-local `.yoyo.toml`: their
+    // gates read `project_local`, so they must not be asked about (a "no"
+    // would be ignored). The agent file's gate reads trust alone.
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(proj.path().join(".yoyo/skills")).unwrap();
+    std::fs::create_dir_all(proj.path().join(".yoyo/commands")).unwrap();
+    let without = session_trust_grants("mcp = [\"srv\"]\n", false, proj.path(), Some(home.path()));
+    assert!(without.is_empty(), "{without:?}");
+    // Same tree, project-local config: the same rows project_trust_grants gives.
+    let with = session_trust_grants("mcp = [\"srv\"]\n", true, proj.path(), Some(home.path()));
+    let want: Vec<String> = project_trust_grants("mcp = [\"srv\"]\n", false, true, true)
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(with, want);
+    assert_eq!(with.len(), 3, "{with:?}");
+    // Add an agent file: it is asked about with or without the config.
+    let agents = proj.path().join(".yoyo/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(
+        agents.join("r.md"),
+        "---\nname: r\ndescription: d\n---\nbody\n",
+    )
+    .unwrap();
+    let row =
+        "1 agent definition in .yoyo/agents/ (their text becomes a helper agent's instructions)";
+    assert_eq!(
+        session_trust_grants("", false, proj.path(), Some(home.path())),
+        vec![row.to_string()]
+    );
+    assert_eq!(
+        session_trust_grants("mcp = [\"srv\"]\n", true, proj.path(), Some(home.path()))
+            .last()
+            .map(String::as_str),
+        Some(row)
+    );
+    // The prompt shows it, and says nothing about a `.yoyo.toml` it may not have.
+    let msg = trust_prompt_text(proj.path(), &[row], true);
+    assert!(msg.contains(row), "{msg}");
+    assert!(msg.contains("Trusting it would grant:"), "{msg}");
+    assert!(!msg.contains(".yoyo.toml would grant"), "{msg}");
+}
+
+#[test]
+fn test_trust_prompt_text_names_the_directory_grants_and_all_three_answers() {
+    let grants = [
+        "MCP servers (external processes yoyo would start)",
+        "shell hooks (commands run on tool calls)",
+    ];
+    let msg = trust_prompt_text(&p("/home/me/stranger-repo"), &grants, false);
+
+    // A user cannot judge what they cannot see.
+    assert!(
+        msg.contains("/home/me/stranger-repo"),
+        "the prompt must name the directory verbatim: {msg}"
+    );
+    for grant in grants {
+        assert!(
+            msg.contains(grant),
+            "the prompt must list every grant verbatim, missing {grant:?}: {msg}"
+        );
+    }
+
+    // All three answers, with No as the capitalised default.
+    assert!(msg.contains("[y]"), "missing the trust-once answer: {msg}");
+    assert!(
+        msg.contains("[a]"),
+        "missing the trust-always answer: {msg}"
+    );
+    assert!(msg.contains("[N]"), "missing the default no answer: {msg}");
+
+    // Declining must be stated as safe, not as a failure.
+    assert!(
+        msg.contains("Answering no still runs yoyo"),
+        "the prompt must say a no still runs yoyo: {msg}"
+    );
+}
+
+#[test]
+fn test_trust_prompt_text_plain_drops_glyphs_and_em_dashes() {
+    let grants = ["auto-approved bash commands (permissions.allow)"];
+    let plain = trust_prompt_text(&p("/home/me/proj"), &grants, true);
+
+    assert!(
+        plain.is_ascii(),
+        "screen-reader output must be glyph-free and em-dash-free: {plain}"
+    );
+    // Still says everything the decorated form says.
+    assert!(plain.contains("/home/me/proj"));
+    assert!(plain.contains(grants[0]));
+    assert!(plain.contains("[N]"));
+}
+
+#[test]
+fn test_trust_declined_message_names_both_flags_and_claims_nothing_ran() {
+    let msg = trust_declined_message(false);
+    assert!(
+        msg.contains("--trust-project"),
+        "declining must name the way back: {msg}"
+    );
+    assert!(
+        msg.contains("--trust-project-always"),
+        "declining must name the remembered way back too: {msg}"
+    );
+    assert!(
+        msg.contains("running without"),
+        "the note must state what is NOT in force: {msg}"
+    );
+    assert!(
+        trust_declined_message(true).is_ascii(),
+        "plain output must be glyph-free"
+    );
+}
+
+// === #920: does `.yoyo/skills/` discovery follow a symlink out of the root? ===
+//
+// The three readings the probe was written to produce, at the emission point
+// (the skill list a caller receives), on a scratch tree — never this repo:
+//   (a) project **untrusted** → refused by `gate_project_skills` before any load
+//       (pinned in `cli.rs`'s `gate_project_skills_refuses_only_the_project_source_and_only_when_untrusted`,
+//       untouched), so this check is unreachable in that state;
+//   (b) project **trusted** → the loader DID follow the link out of the root
+//       (`symlink_escape_is_a_real_reading_not_an_assumption` below), so the
+//       guard is required, not speculative;
+//   (c) **near-miss**: an in-project symlink loads and must keep loading — the
+//       predicate is "escapes the root", never "is a symlink".
+
+use yoagent::skills::SkillSet;
+
+#[cfg(unix)]
+fn write_skill(dir: &std::path::Path, name: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: d\n---\n\nbody of {name}\n"),
+    )
+    .unwrap();
+}
+
+/// The reading that licenses the guard: on the **trusted** path — the one the
+/// provenance gate lets through — the loader really does read a skill whose
+/// directory resolves outside the project root, and reports its `SKILL.md` at
+/// the outside path. If this ever stops being true the guard is dead weight and
+/// this failing test is how that is discovered.
+#[cfg(unix)]
+#[test]
+fn symlink_escape_is_a_real_reading_not_an_assumption() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("project");
+    let skills_dir = root.join(".yoyo/skills");
+    std::fs::create_dir_all(&skills_dir).unwrap();
+    let outside = tmp.path().join("outside/escapee");
+    write_skill(&outside, "escapee");
+    std::os::unix::fs::symlink(&outside, skills_dir.join("escapee")).unwrap();
+
+    let (set, errors) = SkillSet::load_dir_resilient(&skills_dir, "project");
+    assert!(errors.is_empty(), "a well-formed skill must not error");
+    assert_eq!(set.len(), 1, "the loader followed the link — reading (b)");
+    let canon_root = root.canonicalize().unwrap();
+    assert!(
+        !set.skills()[0].file_path.starts_with(&canon_root),
+        "the loaded body must come from OUTSIDE the project root, else there is \
+             nothing to guard: {}",
+        set.skills()[0].file_path.display()
+    );
+}
+
+/// (b) guarded: the escaping skill is refused **by name and target**, and a
+/// sibling that really lives in the project still loads.
+#[cfg(unix)]
+#[test]
+fn escaping_project_skill_is_refused_while_in_project_siblings_still_load() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("project");
+    let skills_dir = root.join(".yoyo/skills");
+    std::fs::create_dir_all(&skills_dir).unwrap();
+    write_skill(&skills_dir.join("local"), "local");
+    let outside = tmp.path().join("outside/escapee");
+    write_skill(&outside, "escapee");
+    std::os::unix::fs::symlink(&outside, skills_dir.join("escapee")).unwrap();
+
+    let canon_root = root.canonicalize().unwrap();
+    let (set, _) = SkillSet::load_dir_resilient(&skills_dir, "project");
+    // Anti-vacuous: the fixture really does contain the thing under test, so a
+    // guard that refused nothing cannot pass this test by agreeing with itself.
+    assert!(
+        set.skills().iter().any(|s| s.name == "escapee"),
+        "fixture must load the symlinked skill before the guard is applied"
+    );
+
+    let (kept, refused) = partition_escaped_skills(set.skills().to_vec(), Some(&canon_root));
+    let kept_names: Vec<&str> = kept.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        kept_names,
+        vec!["local"],
+        "the in-project sibling must survive"
+    );
+    assert_eq!(refused.len(), 1, "exactly one skill escapes: {refused:?}");
+    assert_eq!(refused[0].0, "escapee");
+    match &refused[0].1 {
+        SkillEscape::Outside { resolved } => {
+            assert!(
+                resolved.starts_with(outside.canonicalize().unwrap()),
+                "the refusal must name where it actually resolved: {}",
+                resolved.display()
+            );
+        }
+        other => panic!("expected Outside, got {other:?}"),
+    }
+}
+
+/// (c) the near-miss control: a symlink from one in-project directory to
+/// another in-project directory is **not** an escape. Refusing it would be a
+/// false positive that breaks real users, which is why the predicate is
+/// "escapes the root" and not "is a symlink".
+#[cfg(unix)]
+#[test]
+fn in_project_symlink_is_not_an_escape_and_still_loads() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("project");
+    let skills_dir = root.join(".yoyo/skills");
+    std::fs::create_dir_all(&skills_dir).unwrap();
+    let inside = root.join("real/insider");
+    write_skill(&inside, "insider");
+    std::os::unix::fs::symlink(&inside, skills_dir.join("insider")).unwrap();
+
+    let canon_root = root.canonicalize().unwrap();
+    let (set, _) = SkillSet::load_dir_resilient(&skills_dir, "project");
+    assert_eq!(set.len(), 1, "fixture must load the in-project symlink");
+    assert!(
+        set.skills()[0].base_dir.starts_with(&canon_root),
+        "an in-project symlink resolves inside the root"
+    );
+
+    let (kept, refused) = partition_escaped_skills(set.skills().to_vec(), Some(&canon_root));
+    assert_eq!(kept.len(), 1, "reading (c): it must keep loading");
+    assert!(refused.is_empty(), "not an escape: {refused:?}");
+}
+
+/// A skill directory that cannot be resolved is refused rather than assumed
+/// safe — the same direction `dir_is_trusted` takes for an unresolvable
+/// directory. Cross-platform: no symlink needed.
+#[test]
+fn unresolvable_skill_dir_is_refused_not_assumed_safe() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let missing = root.join("gone/ghost");
+    let skill = yoagent::skills::Skill {
+        name: "ghost".to_string(),
+        description: "d".to_string(),
+        file_path: missing.join("SKILL.md"),
+        base_dir: missing.clone(),
+        source: "project".to_string(),
+    };
+    let (kept, refused) = partition_escaped_skills(vec![skill], Some(&root));
+    assert!(kept.is_empty());
+    assert_eq!(
+        refused,
+        vec![(
+            "ghost".to_string(),
+            SkillEscape::Unresolvable {
+                base_dir: missing.clone()
+            }
+        )]
+    );
+}
+
+/// The one branch where the check cannot run: an unresolvable project root
+/// leaves the comparison inapplicable and **nothing is filtered**, so the
+/// loader behaves byte-identically to before the guard existed.
+#[test]
+fn unknown_project_root_filters_nothing() {
+    let skill = yoagent::skills::Skill {
+        name: "anywhere".to_string(),
+        description: "d".to_string(),
+        file_path: std::path::PathBuf::from("/somewhere/SKILL.md"),
+        base_dir: std::path::PathBuf::from("/somewhere"),
+        source: "project".to_string(),
+    };
+    let (kept, refused) = partition_escaped_skills(vec![skill], None);
+    assert_eq!(kept.len(), 1);
+    assert!(refused.is_empty(), "no root, no verdict: {refused:?}");
+}
+
+/// The refusal names the skill, where it resolved, and what to do — glyph-free
+/// under plain output, like its three siblings.
+#[test]
+fn skill_escape_refusal_message_names_skill_target_and_remedy() {
+    let refused = vec![(
+        "escapee".to_string(),
+        SkillEscape::Outside {
+            resolved: std::path::PathBuf::from("/elsewhere/escapee"),
+        },
+    )];
+    let msg = skill_escape_refusal_message(&refused, false);
+    for needle in [
+        "escapee",
+        "/elsewhere/escapee",
+        "Move the skill into the project",
+        ".yoyo/skills/",
+    ] {
+        assert!(msg.contains(needle), "{needle:?} must appear in: {msg}");
+    }
+    assert!(
+        msg.contains("did not load it"),
+        "a refusal must say nothing was loaded: {msg}"
+    );
+    assert!(
+        msg.contains("in-project symlink is unaffected"),
+        "the near-miss must be named, or a user with a legitimate in-project \
+             link cannot tell whether they hit it: {msg}"
+    );
+    assert!(
+        skill_escape_refusal_message(&refused, true).is_ascii(),
+        "plain output must be glyph-free (marker AND em dash)"
+    );
+    // The singular/plural agreement, pinned rather than eyeballed.
+    let two = skill_escape_refusal_message(
+        &[
+            (
+                "a".to_string(),
+                SkillEscape::Unresolvable {
+                    base_dir: std::path::PathBuf::from("/gone/a"),
+                },
+            ),
+            (
+                "b".to_string(),
+                SkillEscape::Outside {
+                    resolved: std::path::PathBuf::from("/elsewhere/b"),
+                },
+            ),
+        ],
+        true,
+    );
+    assert!(two.contains("2 skills"), "{two}");
+    assert!(two.contains("did not load them"), "{two}");
+    let one = skill_escape_refusal_message(&refused, true);
+    assert!(
+        one.contains("1 skill") && one.contains("did not load it"),
+        "{one}"
+    );
+}
+
+/// Both interpolated strings are repository-authored — the skill name comes
+/// from a directory the project wrote and the target from a link it authored —
+/// so both are sanitized, and the path is capped on a **char** boundary (never
+/// a raw byte index, #250).
+#[test]
+fn skill_escape_refusal_message_sanitizes_names_and_caps_the_target() {
+    // Anti-vacuous: prove the fixtures really carry the hostile byte, so a
+    // transcription slip cannot make the test pass by agreeing with itself.
+    let hostile_name = "sk\u{1b}[31mill";
+    assert!(hostile_name.as_bytes().contains(&0x1b));
+    let long_target = format!("/outside/{}/tail", "é".repeat(SKILL_ESCAPE_PATH_MAX_BYTES));
+    let refused = vec![(
+        hostile_name.to_string(),
+        SkillEscape::Outside {
+            resolved: std::path::PathBuf::from(&long_target),
+        },
+    )];
+    let msg = skill_escape_refusal_message(&refused, false);
+    assert!(
+        !msg.as_bytes().contains(&0x1b),
+        "a control byte from a project-authored name must not reach the terminal"
+    );
+    assert!(
+        !msg.contains(&long_target),
+        "a pathological target must be capped, not pasted whole"
+    );
+    assert!(msg.contains('…'), "the cut must be marked in band: {msg}");
+}
