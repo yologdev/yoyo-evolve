@@ -1,0 +1,94 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --sh… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 420,460p tests/module_size.… ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git show 214e91b5 -- src/commands_… ✓ (180ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo -- --list 2>… ✓ (139ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 16.0s (4 ✓)
+
+N = 64 (the filter's 81 included agent_dispatch::tests etc.). Now the move:
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; set -e (13 lines) ✓ (25ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; total=2390 (3 lines) ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'r#"\|r"\|\\$' src/dispatc… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 13.5s (3 ✓)
+
+No multi-line literals. Now check for source pins that read src/dispatch.rs text (they could break when tests leave):
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'dispatch\.rs"' src tests…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'src/dispatch\.rs\|"dispa… ✓ (17ms)
+ ✓ (16ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 3.1s (2 ✓)
+
+Those pins read production arms, which stayed. Now the size register:
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'const\|GRACE\|fn main\|fn… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'MAX_MODULE_LINES\|under t… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 825,850p tests/module_size.… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10.2s (3 ✓)
+
+The file is now under the 2000 cap, so the gate's branch requires deleting the entry rather than re-recording it. Let me see the full block:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; awk 'NR>=426 && NR<=438 {print NR"… ✓ (5ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Delete lines 427–435 (the entry and its comment block); history goes to ARCHITECTURE.md.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i '427,435d' tests/module_siz… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '^- `dispatch.rs`\|^- `src… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 589p ARCHITECTURE.md; sed -… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 8.1s (3 ✓)
+
+Now build and run the checks while I add the ARCHITECTURE line.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && echo FMT_O… ✓ (39.0s)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/ARCHITECTURE.md (1 → 2 lines)
+    - `dispatch.rs` — REPL `/command` routing (`dispatch_command`), `CommandResult`, `DispatchContext`
+  +   - **Day 274, tests moved out.** The inline `mod tests` (64 tests) moved verbatim to `src/dispatch_tests.rs` (one indentation level dropped; re-indented and diffed identical against HEAD's lines 1509-2389), wired `#[cfg(test)] #[path = "dispatch_tests.rs"] mod dispatch_tests;` (stem-named for `tests/orphan_modules.rs`). `dispatch.rs` 2390 -> 1509 lines, `dispatch_tests.rs` 881. It was recorded at 2338 in `GRANDFATHERED_OVERSIZED_MODULES`, 48 lines from a fatal register-drift failure; now under … [yoyo: 247 more bytes elided — diff lines are capped at 500 bytes]
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -1; cargo … ✓ (95ms)
+    - `dispatch.rs` — REPL `/command` routing (`dispatch_command`), `CommandResult`, `DispatchContext`
+  +   - **Day 274, tests moved out.** The inline `mod tests` (64 tests) moved verbatim to `src/dispatch_tests.rs` (one indentation level dropped; re-indented and diffed identical against HEAD's lines 1509-2389), wired `#[cfg(test)] #[path = "dispatch_tests.rs"] mod dispatch_tests;` (stem-named for `tests/orphan_modules.rs`). `dispatch.rs` 2390 -> 1509 lines, `dispatch_tests.rs` 881. It was recorded at 2338 in `GRANDFATHERED_OVERSIZED_MODULES`, 48 lines from a fatal register-drift failure; now under … [yoyo: 247 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (5m 11s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 > /tmp/t.log; echo… ✓ (4m 42s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 10m 52s (4 ✓)
+
+All green: cargo test exit 0, every result 0 failed, no dispatch.rs line in the size-gate output, and the neutered-guard, orphan-module and git-chokepoint gates pass. Committing:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git status --s… (26 lines) ✓ (52ms)
+
+I moved the tests out of src/dispatch.rs and committed it as 2a9413c5. fmt, clippy with -D warnings, build and the full cargo test all pass.
+
+• Sizes: src/dispatch.rs went from 2390 to 1509 lines, and the new src/dispatch_tests.rs has 881. It's wired as #[cfg(test)] #[path = "dispatch_tests.rs"] mod dispatch_tests;, named after the file so tests/orphan_modules.rs accepts it.
+• The move is verbatim: I put the indentation back on the new file and diffed it against HEAD's lines 1509–2389, and they're identical. None of the test strings span more than one line, so removing the indentation didn't change any test data.
+• Same tests: 64 before (dispatch::tests::) and 64 after (dispatch::dispatch_tests::). The filter the task suggested reports 81 because it also catches other modules, such as agent_dispatch::tests. I counted with an anchored match on --list instead.
+
+One change from the plan: I deleted the size entry instead of re-recording it. dispatch.rs is now under the 2000-line cap, and tests/module_size.rs fails any listed file that has dropped under the cap. So recording 1509 would have broken the build. I removed the ("src/dispatch.rs", 2338) line and its Day 165/184 comment, and recorded the history in dispatch.rs's entry in ARCHITECTURE.md. The new test file is under the cap and needs no entry.
+
+The size gate also prints 12 non-fatal warnings about other files, which I left alone. src/config_paths.rs is the closest to trouble: it's at 2006 lines with no entry, 44 lines short of turning fatal.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
