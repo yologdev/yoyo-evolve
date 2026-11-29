@@ -494,7 +494,7 @@ pub(crate) fn should_prompt_for_trust(
     already_trusted: bool,
     flag_passed: bool,
     project_local: bool,
-    grants: &[&'static str],
+    grants: &[impl AsRef<str>],
     interactive: bool,
 ) -> bool {
     !already_trusted && !flag_passed && project_local && !grants.is_empty() && interactive
@@ -609,6 +609,87 @@ pub(crate) fn project_trust_grants(
     grants
 }
 
+/// The trust prompt's row for project agent definitions (#1259), or `None`
+/// when `discovery` holds none that trust would unlock.
+///
+/// Since #1250 a project agent file's body becomes a helper agent's whole
+/// system prompt, and only project trust lets it run (`agent_dispatch::
+/// dispatch_refusal`), so a user asked to trust the folder must be told.
+///
+/// **What counts, decided:** only *project*-scope definitions that would run
+/// once trusted (`def_refusal(def, true)` is `None`). User-scope files
+/// (`~/.yoyo/agents`, `~/.claude/agents`) never need trust and never appear.
+/// Skipped files (bad frontmatter, too deep, symlinked) and definitions refused
+/// for another reason (a restricting key yoyo cannot honour, no tool resolves)
+/// never run whatever the answer, so asking about them would ask the user to
+/// approve something that cannot happen; `yoyo agents` still lists them.
+pub(crate) fn project_agents_grant(discovery: &crate::agent_defs::Discovery) -> Option<String> {
+    let unlocked: Vec<&crate::agent_defs::AgentDef> = discovery
+        .agents
+        .iter()
+        .filter(|d| d.scope == crate::agent_defs::AgentScope::Project)
+        .filter(|d| crate::agent_dispatch::def_refusal(d, true).is_none())
+        .collect();
+    if unlocked.is_empty() {
+        return None;
+    }
+    // Name the directory kinds the files came from, in discovery's own order
+    // (`.yoyo` before `.claude`), by path components so a subfolder still counts.
+    let mut dirs: Vec<&str> = Vec::new();
+    for (kind, label) in [(".yoyo", ".yoyo/agents/"), (".claude", ".claude/agents/")] {
+        let found = unlocked.iter().any(|d| {
+            let parts: Vec<_> = d.path.components().map(|c| c.as_os_str()).collect();
+            parts.windows(2).any(|w| w[0] == kind && w[1] == "agents")
+        });
+        if found {
+            dirs.push(label);
+        }
+    }
+    let n = unlocked.len();
+    let noun = if n == 1 { "definition" } else { "definitions" };
+    Some(format!(
+        "{n} agent {noun} in {} (their text becomes a helper agent's instructions)",
+        dirs.join(" and ")
+    ))
+}
+
+/// The rows a session started in `root` lists in its trust prompt: the one
+/// function both the prompt (`cli::parse_args`) and `yoyo agents` read (#1259),
+/// so the listing cannot disagree with what a session here would ask.
+///
+/// `project_local` is `config::loaded_config_is_project_local()` (or, before a
+/// config is loaded, [`config::config_path_is_project_local`] on `./.yoyo.toml`).
+/// It is applied **here**: without a project-local config the `.yoyo.toml`-keyed
+/// rows (and skills, commands, goal_verify, whose gates also read
+/// `project_local`) are left out, exactly as before, so a "no" can never be
+/// ignored by a gate that was not going to refuse anything. The agents row is
+/// the exception because its gate reads trust alone: a project that carries only
+/// agent files, with no `.yoyo.toml`, is now asked.
+pub(crate) fn session_trust_grants(
+    config_text: &str,
+    project_local: bool,
+    root: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> Vec<String> {
+    let mut rows: Vec<String> = if project_local {
+        project_trust_grants(
+            config_text,
+            root.join(".yoyo/goal_verify.md").exists(),
+            root.join(".yoyo/skills").is_dir(),
+            root.join(".yoyo/commands").is_dir(),
+        )
+        .into_iter()
+        .map(String::from)
+        .collect()
+    } else {
+        Vec::new()
+    };
+    if let Some(row) = project_agents_grant(&crate::agent_defs::discover_agent_defs(root, home)) {
+        rows.push(row);
+    }
+    rows
+}
+
 /// Read one line of user input as a trust answer.
 ///
 /// **Default-No is the entire safety property.** `y`/`yes` grants this run, `a`/`always`
@@ -635,7 +716,7 @@ pub(crate) fn parse_trust_answer(input: &str) -> TrustAnswer {
 /// That is a judgment, not an oversight.
 pub(crate) fn trust_prompt_text(
     dir: &std::path::Path,
-    grants: &[&'static str],
+    grants: &[impl AsRef<str>],
     plain: bool,
 ) -> String {
     let marker = if plain { "" } else { "🔐 " };
@@ -643,13 +724,13 @@ pub(crate) fn trust_prompt_text(
     let dash = if plain { ", " } else { " — " };
 
     let mut msg = format!(
-        "{marker}Do you trust the files in this folder?\n  {}\n\nIts .yoyo.toml would grant:",
+        "{marker}Do you trust the files in this folder?\n  {}\n\nTrusting it would grant:",
         dir.display()
     );
     for grant in grants {
         msg.push('\n');
         msg.push_str(bullet);
-        msg.push_str(grant);
+        msg.push_str(grant.as_ref());
     }
     msg.push_str(&format!(
         "\n\nAnswering no still runs yoyo{dash}just without those.\n  \
@@ -664,8 +745,8 @@ pub(crate) fn trust_prompt_text(
 pub(crate) fn trust_declined_message(plain: bool) -> String {
     let marker = if plain { "" } else { "○ " };
     format!(
-        "{marker}Not trusting this folder. yoyo is running without the project's MCP servers, \
-permissions.allow and shell hooks.\n  Pass --trust-project to allow them for one run, or \
+        "{marker}Not trusting this folder. yoyo is running without what trusting it would grant \
+(listed above).\n  Pass --trust-project to allow them for one run, or \
 --trust-project-always to remember this folder."
     )
 }
@@ -1422,7 +1503,7 @@ so /h/.config/yoyo/config.toml is ignored. Merge them or delete one.";
             "a home/XDG config is the user's own config — nothing to ask about"
         );
         assert!(
-            !should_prompt_for_trust(false, false, true, &[], true),
+            !should_prompt_for_trust(false, false, true, &[] as &[&str], true),
             "a config that grants nothing must not produce a question"
         );
         assert!(
@@ -1546,6 +1627,52 @@ continue_on_silence = true\nwait_for_reset = true\nquiet = true\n",
             false,
         );
         assert_eq!(all.len(), 5, "every grant present must be listed: {all:?}");
+    }
+
+    #[test]
+    fn session_grants_without_a_project_config_keep_only_agents() {
+        // A skills dir and a commands dir, no project-local `.yoyo.toml`: their
+        // gates read `project_local`, so they must not be asked about (a "no"
+        // would be ignored). The agent file's gate reads trust alone.
+        let proj = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(proj.path().join(".yoyo/skills")).unwrap();
+        std::fs::create_dir_all(proj.path().join(".yoyo/commands")).unwrap();
+        let without =
+            session_trust_grants("mcp = [\"srv\"]\n", false, proj.path(), Some(home.path()));
+        assert!(without.is_empty(), "{without:?}");
+        // Same tree, project-local config: the same rows project_trust_grants gives.
+        let with = session_trust_grants("mcp = [\"srv\"]\n", true, proj.path(), Some(home.path()));
+        let want: Vec<String> = project_trust_grants("mcp = [\"srv\"]\n", false, true, true)
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(with, want);
+        assert_eq!(with.len(), 3, "{with:?}");
+        // Add an agent file: it is asked about with or without the config.
+        let agents = proj.path().join(".yoyo/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        std::fs::write(
+            agents.join("r.md"),
+            "---\nname: r\ndescription: d\n---\nbody\n",
+        )
+        .unwrap();
+        let row = "1 agent definition in .yoyo/agents/ (their text becomes a helper agent's instructions)";
+        assert_eq!(
+            session_trust_grants("", false, proj.path(), Some(home.path())),
+            vec![row.to_string()]
+        );
+        assert_eq!(
+            session_trust_grants("mcp = [\"srv\"]\n", true, proj.path(), Some(home.path()))
+                .last()
+                .map(String::as_str),
+            Some(row)
+        );
+        // The prompt shows it, and says nothing about a `.yoyo.toml` it may not have.
+        let msg = trust_prompt_text(proj.path(), &[row], true);
+        assert!(msg.contains(row), "{msg}");
+        assert!(msg.contains("Trusting it would grant:"), "{msg}");
+        assert!(!msg.contains(".yoyo.toml would grant"), "{msg}");
     }
 
     #[test]

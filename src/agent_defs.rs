@@ -568,11 +568,16 @@ pub struct RunModels {
 /// runs/doesn't-run verdict is `refusal` itself, from
 /// [`crate::agent_dispatch::def_refusal`]; scope, trust and `def.refusal` are
 /// read only to name the class, in the order `dispatch_refusal` checks them.
-fn status_label(def: &AgentDef, refusal: Option<&str>, project_trusted: bool) -> String {
+fn status_label(def: &AgentDef, refusal: Option<&str>, trust: ListingTrust) -> String {
     match refusal {
         None => "runs".to_string(),
-        Some(_) if def.scope == AgentScope::Project && !project_trusted => {
+        Some(_) if def.scope == AgentScope::Project && trust == ListingTrust::Untrusted => {
             "needs --trust-project".to_string()
+        }
+        // #1259: not a flat refusal. An interactive session started here
+        // prompts first, and a yes there runs this agent.
+        Some(_) if def.scope == AgentScope::Project && trust == ListingTrust::WillAsk => {
+            "needs --trust-project (an interactive session here asks you first)".to_string()
         }
         Some(_) => match &def.refusal {
             Some(reason) => format!("not usable: {reason}"),
@@ -581,9 +586,32 @@ fn status_label(def: &AgentDef, refusal: Option<&str>, project_trusted: bool) ->
     }
 }
 
-/// One listing line block for a loaded agent. `project_trusted` is whether a
-/// session started here would trust the project (see [`handle_agents_command`]).
-pub fn render_agent(def: &AgentDef, models: &RunModels, project_trusted: bool) -> String {
+/// The listing's trust input (#1259): what a session started here would
+/// decide before its first turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingTrust {
+    /// A flag or the trusted-dirs store already trusts the project.
+    Trusted,
+    /// Untrusted, and a session here would not ask (nothing to ask about).
+    Untrusted,
+    /// Untrusted by the non-interactive sources, but the session's own grant
+    /// function (`config_paths::session_trust_grants`) is non-empty, so an
+    /// interactive session here asks first and a yes trusts the project.
+    WillAsk,
+}
+
+impl ListingTrust {
+    /// The trust state the listing evaluates `def_refusal` under: only
+    /// `Trusted` is trusted. `WillAsk` is still untrusted until the answer.
+    fn is_trusted(self) -> bool {
+        self == ListingTrust::Trusted
+    }
+}
+
+/// One listing line block for a loaded agent. `trust` is what a session
+/// started here would decide (see [`handle_agents_command`]).
+pub fn render_agent(def: &AgentDef, models: &RunModels, trust: ListingTrust) -> String {
+    let project_trusted = trust.is_trusted();
     let mut s = format!(
         "  {}  [{}] {}\n    {}\n",
         def.name,
@@ -594,7 +622,7 @@ pub fn render_agent(def: &AgentDef, models: &RunModels, project_trusted: bool) -
     let refusal = crate::agent_dispatch::def_refusal(def, project_trusted);
     s.push_str(&format!(
         "    status: {}\n",
-        status_label(def, refusal.as_deref(), project_trusted)
+        status_label(def, refusal.as_deref(), trust)
     ));
     if let Some(text) = &refusal {
         s.push_str(&format!("      {text}\n"));
@@ -683,7 +711,8 @@ pub fn render_skipped(skip: &Skipped) -> String {
 }
 
 /// The whole `yoyo agents` output.
-pub fn render_agents_listing(d: &Discovery, models: &RunModels, project_trusted: bool) -> String {
+pub fn render_agents_listing(d: &Discovery, models: &RunModels, trust: ListingTrust) -> String {
+    let project_trusted = trust.is_trusted();
     let mut s = String::new();
     let looked_in = |s: &mut String| {
         s.push_str(&format!(
@@ -726,7 +755,7 @@ pub fn render_agents_listing(d: &Discovery, models: &RunModels, project_trusted:
     } else {
         s.push('\n');
         for def in &d.agents {
-            s.push_str(&render_agent(def, models, project_trusted));
+            s.push_str(&render_agent(def, models, trust));
         }
     }
     if !d.shadowed.is_empty() {
@@ -759,6 +788,9 @@ pub fn render_agents_listing(d: &Discovery, models: &RunModels, project_trusted:
 /// trusted): `yoyo agents` is dispatched before `parse_args` runs, so the
 /// process-wide switch alone is not yet set. argv is read here so the
 /// dispatcher needs no change.
+///
+/// The fourth source, the interactive prompt (#1259), is read through the
+/// session's own grant function, [`listing_trust`].
 pub fn handle_agents_command(models: &RunModels) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = crate::config::home_dir();
@@ -767,7 +799,42 @@ pub fn handle_agents_command(models: &RunModels) {
     let trusted = crate::cli::is_trust_project()
         || crate::cli_config::has_option(&args, &["--trust-project", "--trust-project-always"])
         || crate::config_paths::dir_is_trusted(&cwd);
-    print!("{}", render_agents_listing(&d, models, trusted));
+    // `yoyo agents` runs before any config is loaded, so read `./.yoyo.toml`
+    // the way the session's loader would find it (the only project-local name).
+    let config_path = Path::new(".yoyo.toml");
+    let project_local = cwd.join(config_path).is_file()
+        && crate::config::config_path_is_project_local(config_path, &cwd, home.as_deref());
+    let config_text = if project_local {
+        std::fs::read_to_string(cwd.join(config_path)).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let trust = listing_trust(&config_text, project_local, &cwd, home.as_deref(), trusted);
+    print!("{}", render_agents_listing(&d, models, trust));
+}
+
+/// The listing's trust verdict from the same inputs a session decides with:
+/// the non-interactive sources (`trusted`), then whether the trust prompt
+/// would have anything to ask (`config_paths::session_trust_grants`, the
+/// function `cli::parse_args` calls). The prompt's tty condition is not
+/// checked, because the session the user would start is not this process;
+/// the status says "an interactive session" instead.
+pub(crate) fn listing_trust(
+    config_text: &str,
+    project_local: bool,
+    root: &Path,
+    home: Option<&Path>,
+    trusted: bool,
+) -> ListingTrust {
+    if trusted {
+        return ListingTrust::Trusted;
+    }
+    let grants = crate::config_paths::session_trust_grants(config_text, project_local, root, home);
+    if crate::config_paths::should_prompt_for_trust(false, false, true, &grants, true) {
+        ListingTrust::WillAsk
+    } else {
+        ListingTrust::Untrusted
+    }
 }
 
 #[cfg(test)]

@@ -2616,16 +2616,20 @@ pub(crate) fn parse_args_with_config(
             // read and silently take the safe answer. A non-interactive run must never
             // block on a question nobody can answer.
             let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-            let grants = crate::config_paths::project_trust_grants(
+            // `session_trust_grants` is also what `yoyo agents` reads (#1259). It
+            // applies `project_local` itself: without a project-local config only
+            // the agents row (whose gate reads trust alone) can appear, so
+            // `should_prompt_for_trust` gets `true` here and `grants` carries it.
+            let grants = crate::config_paths::session_trust_grants(
                 &raw_config_content,
-                std::path::Path::new(".yoyo/goal_verify.md").exists(),
-                std::path::Path::new(".yoyo/skills").is_dir(),
-                std::path::Path::new(".yoyo/commands").is_dir(),
+                crate::config::loaded_config_is_project_local(),
+                dir,
+                crate::config::home_dir().as_deref(),
             );
             if crate::config_paths::should_prompt_for_trust(
                 false,
                 false,
-                crate::config::loaded_config_is_project_local(),
+                true,
                 &grants,
                 interactive,
             ) {
@@ -7316,7 +7320,11 @@ command = "server-two"
     /// existence — but it only fills the prompt's **body**; the decision to *ask*
     /// is `should_prompt_for_trust`, a five-way AND whose `project_local`
     /// argument is the very same `loaded_config_is_project_local()` the gate is
-    /// handed (see the trust block in `parse_args`). So for a skills-only repo
+    /// handed (see the trust block in `parse_args`). **Since #1259 production
+    /// hands that value to `config_paths::session_trust_grants` instead**, which
+    /// drops the skills row when it is false, so the agreement still holds: a
+    /// skills-only repo without `.yoyo.toml` gets no row to ask about (pinned in
+    /// `config_paths`' `session_grants_without_a_project_config_keep_only_agents`). So for a skills-only repo
     /// the question does **not** fire and the gate refuses nothing: the failure
     /// is **silent**, never a protection the user was promised and did not get.
     ///

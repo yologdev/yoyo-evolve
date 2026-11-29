@@ -17,6 +17,24 @@ fn models() -> RunModels {
     }
 }
 
+/// The older tests' two-state trust input: a flag or the store trusts the
+/// project, or nothing does and nothing would be asked (#1259 added `WillAsk`).
+fn two_state(trusted: bool) -> ListingTrust {
+    if trusted {
+        ListingTrust::Trusted
+    } else {
+        ListingTrust::Untrusted
+    }
+}
+
+fn render_agent(def: &AgentDef, models: &RunModels, trusted: bool) -> String {
+    super::render_agent(def, models, two_state(trusted))
+}
+
+fn render_agents_listing(d: &Discovery, models: &RunModels, trusted: bool) -> String {
+    super::render_agents_listing(d, models, two_state(trusted))
+}
+
 fn parse(text: &str) -> Result<AgentDef, String> {
     parse_agent_file(text, &p("/x/a.md"), AgentScope::Project)
 }
@@ -894,4 +912,136 @@ fn header_never_claims_all_usable_when_a_row_is_not_runs() {
         2,
         "{trusted}"
     );
+}
+
+// --- #1259: the trust prompt names project agent files, and the listing
+// reads the session's own grant function. ---
+
+#[test]
+fn an_agents_only_project_gets_a_trust_row_naming_its_agent_definitions() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        proj.path(),
+        ".claude/agents/reviewer.md",
+        &agent("reviewer", "d"),
+    );
+    // No `.yoyo.toml` at all, so `project_local` is false: the agents row is
+    // the one row whose gate reads trust alone.
+    let grants =
+        crate::config_paths::session_trust_grants("", false, proj.path(), Some(home.path()));
+    assert_eq!(
+        grants,
+        vec![
+            "1 agent definition in .claude/agents/ (their text becomes a helper agent's instructions)"
+                .to_string()
+        ]
+    );
+    assert!(crate::config_paths::should_prompt_for_trust(
+        false, false, true, &grants, true
+    ));
+    // Two files, both kinds: the count and both directories are named.
+    write(
+        proj.path(),
+        ".yoyo/agents/sub/tester.md",
+        &agent("tester", "d"),
+    );
+    let grants =
+        crate::config_paths::session_trust_grants("", false, proj.path(), Some(home.path()));
+    assert_eq!(
+        grants,
+        vec![
+            "2 agent definitions in .yoyo/agents/ and .claude/agents/ (their text becomes a helper agent's instructions)"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn no_agent_files_or_only_unrunnable_ones_give_no_agents_row() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let none = crate::config_paths::session_trust_grants("", false, proj.path(), Some(home.path()));
+    assert!(none.is_empty(), "{none:?}");
+    // A skipped file (no frontmatter) never runs, so trust would unlock nothing.
+    write(proj.path(), ".claude/agents/broken.md", "no frontmatter\n");
+    let skipped =
+        crate::config_paths::session_trust_grants("", false, proj.path(), Some(home.path()));
+    assert!(skipped.is_empty(), "{skipped:?}");
+}
+
+#[test]
+fn user_scope_agents_never_appear_in_the_trust_prompt() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(home.path(), ".claude/agents/solo.md", &agent("solo", "d"));
+    write(home.path(), ".yoyo/agents/two.md", &agent("two", "d"));
+    let d = discover_agent_defs(proj.path(), Some(home.path()));
+    assert_eq!(
+        d.agents.len(),
+        2,
+        "the fixture must really carry user agents"
+    );
+    let grants =
+        crate::config_paths::session_trust_grants("", false, proj.path(), Some(home.path()));
+    assert!(grants.is_empty(), "{grants:?}");
+}
+
+#[test]
+fn untrusted_listing_says_a_session_here_asks_first_when_the_grant_function_is_non_empty() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        proj.path(),
+        ".claude/agents/reviewer.md",
+        &agent("reviewer", "d"),
+    );
+    write(home.path(), ".claude/agents/solo.md", &agent("solo", "d"));
+    let d = discover_agent_defs(proj.path(), Some(home.path()));
+    let trust = listing_trust("", false, proj.path(), Some(home.path()), false);
+    assert_eq!(trust, ListingTrust::WillAsk);
+    let listing = super::render_agents_listing(&d, &models(), trust);
+    let reviewer = &d.agents.iter().find(|a| a.name == "reviewer").unwrap();
+    let gate = crate::agent_dispatch::def_refusal(reviewer, false).unwrap();
+    assert!(
+        listing.contains(&format!(
+            "    status: needs --trust-project (an interactive session here asks you first)\n      {gate}\n"
+        )),
+        "{listing}"
+    );
+    // The user row is unaffected, and the header still counts the gated row.
+    assert!(listing.contains("    status: runs\n"), "{listing}");
+    assert!(
+        listing.contains("1 of 2 will not run this session"),
+        "{listing}"
+    );
+    // Near-miss: trusted by a flag or the store wins over asking.
+    assert_eq!(
+        listing_trust("", false, proj.path(), Some(home.path()), true),
+        ListingTrust::Trusted
+    );
+}
+
+#[test]
+fn untrusted_listing_with_nothing_to_ask_keeps_the_flat_status() {
+    // A project row that trust would not unlock (a restricting key yoyo cannot
+    // honour) gives no grant, so no session would ask, and the listing must
+    // not promise a question.
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        proj.path(),
+        ".claude/agents/hooked.md",
+        "---\nname: hooked\ndescription: d\nisolation: worktree\n---\nbody\n",
+    );
+    let d = discover_agent_defs(proj.path(), Some(home.path()));
+    assert_eq!(d.agents.len(), 1, "{d:?}");
+    assert!(
+        d.agents[0].refusal.is_some(),
+        "fixture must be refused: {d:?}"
+    );
+    let trust = listing_trust("", false, proj.path(), Some(home.path()), false);
+    assert_eq!(trust, ListingTrust::Untrusted);
+    let listing = super::render_agents_listing(&d, &models(), trust);
+    assert!(!listing.contains("asks you first"), "{listing}");
 }
