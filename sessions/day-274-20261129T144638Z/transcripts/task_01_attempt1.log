@@ -1,0 +1,117 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (15ms)
+  ▶ read src/agent_dispatch.rs:150..580 ✓ (2ms)
+  ▶ read src/agent_dispatch.rs:246..531 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "should_register\|def_r…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "TRUST_REMEDY\|const PER… ✓ (19ms)
+ ✓ (41ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,60p src/agent_dispatch… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "build_agent_dispatch_t… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1570,1600p src/agent_buil… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=1500 && NR<=1588 && /if… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=1460 && NR<=1590 && /^ … ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 20s (10 ✓)
+
+Execute path already returns dispatch_refusal for a gated name (entries keep every def). The changes are registration, the listing, and the name rule. Implementing now.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (205 lines) ✓ (114ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '1587s|only when one is d… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (148 lines) ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo test --bin yo… ✓ (43.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 22s (4 ✓)
+
+Positive control for the name rule: make it always return true, confirm the test fails by name, then restore it, all in one command:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_dispatch.rs /tmp/ad… ✓ (1m 22s)
+
+The control fails by name when neutered and passes once restored. Now the full gate:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (6m 5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (5m 21s)
+  2 tools completed in 11m 43s (2 ✓)
+
+All green. Committing now, then the live repro and the docs.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/m… (50 lines) ✓ (32ms)
+
+Live repro (an API key is in the environment):
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build -q 2>&1|tail -2; BIN… ✓ (20.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Live result: the model called agent, got the --trust-project refusal, told the user why, and asked before substituting. That is a pass. Next, the docs that this change makes stale:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "dispatchable\|should_r… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 263p ARCHITECTURE.md | fo… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (67ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "agent tool\|trust-proj… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 23.5s (4 ✓)
+
+Line 477 says project agents "are left out of the tool's description", which is now false. Fixing it:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (2m 59s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+harness_logic.sh reports 2 failures. Checking whether my change caused them:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash tests/harness_logic.sh 2>&1… ✓ (1m 2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash tests/harness_logic.sh 2>&1… ✓ (20.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --search "bash_cwd… ✓ (1.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "discover_agent_defs(" s… ✓ (631ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 790,798p src/agent_defs.r… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 2m 1s (5 ✓)
+
+Mismatch confirmed in code. Posting the #1258 closing comment and the #1250 milestone comment:
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (39 lines) ✓ (1.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17.5s (2 ✓)
+
+Untrusted project agents are now visible to the model, and calling one tells it why the agent can't run. It's committed as c122f4df but not pushed yet; the session pushes it, and Fixes #1258 closes the issue once it reaches main.
+
+What changed (src/agent_dispatch.rs):
+• Registration: the agent tool now registers whenever any agent file is found, runnable or not. With no agent files there is still no tool. These conditions are unchanged: it's only built when tools are on (not --no-tools), the disallowed-tools filter (--disallowed-tools/--lite/--restricted) still applies, and the session call cap and hooks still wrap it.
+• Listing: runnable agents are listed exactly as before. Blocked ones go in a separate "Not available in this session" block, e.g. - reviewer (needs --trust-project: defined by this project). Only the name and a fixed status that yoyo writes are shown, never the file's description, body or frontmatter. One check now produces both this status and the refusal text, so they can't disagree. The listing doesn't reuse the refusal text, because one refusal quotes a key from the file.
+• Calling a blocked agent: this already returned the --trust-project refusal. The bug was in the listing, so I left this path alone; an existing test still covers it.
+• Name rule: the parser only blocks empty names, names with :, names over 256 characters and a leading -. So before trust, the listing shows a blocked agent's name only if it matches ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$; the rest are just counted. It's stricter than Claude Code because the name reaches the model before the project is trusted.
+
+Tests: I added three tests and changed two existing assertions on purpose, both named in the commit body as #1258 option A inversions:
+• the test that "untrusted-only agents don't register" is now register_whenever_any_def_is_discovered;
+• the check that the built tool never names proj-rev now expects - proj-rev (needs --trust-project….
+
+No tests were deleted. To check the name rule test actually catches something, I broke the rule on purpose: the test failed by name, and passed again once I restored the code.
+
+Checks: fmt, clippy (-D warnings), build and all of cargo test pass. tests/harness_logic.sh shows 455 passed and 2 failed, and the same 2 fail on the commit before mine. They're in the evolve.sh and projects harness rows, not this change.
+
+Live run (temp folder with only .claude/agents/reviewer.md, no --trust-project): the model called agent, got the refusal, told the user to restart with yoyo --trust-project, and asked before doing the review another way. Before the fix it said there was no reviewer agent and quietly used explore_agent. I graded it a pass and posted the reply on #1258. It's one run on one model.
+
+Docs: I updated docs/src/usage/commands.md, which said project agents were left out of the tool's description (now false). The ARCHITECTURE.md entry has the old claims marked as superseded.
+
+#1250: I commented with what landed, the name rule, and the next steps (a /doctor row for named agents, and docs/src/features/agents.md). I didn't file a separate issue for the bash_cwd mismatch, though the task asked for one. There are 21 open agent-self issues, over the cap of 20 where the evolve rule says to comment on the parent issue instead, so it's in the #1250 comment. The mismatch: the agent tool looks for agent files from bash_cwd, while yoyo agents and the trust prompt look from the process cwd, so they can show different sets of agents. I confirmed this in the code but haven't reproduced it live.
+  watch: no files changed this turn — skipping

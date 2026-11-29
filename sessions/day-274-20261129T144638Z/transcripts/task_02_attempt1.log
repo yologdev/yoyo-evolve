@@ -1,0 +1,64 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git status --short | head; ls test…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1238 --json title,bo… ✓ (25ms)
+ ✓ (409ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat src/prompt/sigterm.rs; sed -n … ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "Drain\|drain\|AbortedText… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1975,2200p src/prompt.rs ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -ln "agentEnd\|stream-json" t… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "SIGTERM\|libc::kill\|nix… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,178p tests/output_failed_… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 106,178p tests/output_faile… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p tests/print_stdout_co… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 75,125p tests/print_stdout_… ✓ (6ms)
+  ▶ write tests/stream_json_drain_bound.rs (329 lines) ✓ (5m 27s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 900 cargo test --test stre… ✓ (2.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; pgrep -af "sleep 20"; grep -n -i "… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > /tmp/row… (15 lines) ✓ (841ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (56 lines) ✓ (34ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (11 lines) ✓ (3.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "1238" ARCHITECTURE.md | h… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "sigterm\|Drain\|1228\|str… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "1221\|stream-json.*signal… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; awk 'NR>=553 && NR<=600 {print NR"… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (9 lines) ✓ (2.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -1; timeou… ✓ (5m 30s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 1500 cargo test 2>&1 | gre… ✓ (5m 24s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 1500 cargo test 2>&1 | gre… ✓ (5m 28s)
+
+────────────────────────────────────────────────────────────────────────────────
+  25 tools completed in 24m 57s (25 ✓)
+
+All green. Commit, then the closing comment.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git add -A && … (23 lines) ✓ (1.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The route the ticket named doesn't outlast the 2 s drain bound, so there's no code change. The probe did find one false sentence in the docs, and I fixed it. Committed as a87ef5d3, titled "Part of #1238" because neither of the ticket's done-when conditions is met yet.
+
+What happened: a stub provider's first reply asks the bash tool to run sleep 20, and the test sends a signal about 1 s after the tool starts. I posted the result on #1238 before making any edit:
+
+| signal | exit | signal → exit | last line |
+|---|---|---|---|
+| SIGTERM | 143 | 0.02 s | agentEnd |
+| SIGINT | 130 | 0.02 s | agentEnd |
+
+The bash tool honours the cancel, so the stream closes on its own long before the bound runs out. No sleep was left running afterwards.
+
+The false sentence: docs/src/usage/piped-mode.md said an interrupted stream-json run's final assistant message has "stopReason": "aborted". When the signal lands during a tool call, it says "toolUse" instead. The cancel shows up elsewhere: the tool result reads Cancelled with isError: true, and the last message is a user message [Agent stopped: cancelled]. A script checking only stopReason would get this wrong. The docs now describe this shape and point to the exit code (130/143/129/131), which is the same in both cases.
+
+Changes:
+• New `tests/stream_json_drain_bound.rs`: pins this result for both signals: exit code, every line valid JSON, last line agentEnd, the run ending within 2 s, the toolUse / Cancelled / [Agent stopped: cancelled] details, and (interrupted) on stderr. The 2 s check is needed because a run that hits the bound exits with the same code, so the code alone can't tell the two endings apart. Everything runs in a tempdir, every wait has a timeout, and the child is always killed.
+• `docs/src/usage/piped-mode.md`: the corrected paragraph. This is a fourth file outside the task's list, noted in the commit message as an exception.
+• `ARCHITECTURE.md`: a Day 274 entry recording the result and marking the old docs claim as superseded.
+
+cargo build, the full cargo test run (0 failures), clippy with -D warnings, and cargo fmt --check all pass.
+
+Still open on #1238 (posted there): condition (1) is unmet because a tool that ignores the cancel, such as an MCP tool, is the remaining way past the bound and hasn't been probed. Condition (2), yoyo writing its own closing line, waits on that: I didn't build it for a case nobody has seen yet.
+
+  (interrupted)

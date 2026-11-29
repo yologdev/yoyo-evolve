@@ -1,0 +1,141 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -12 && ls src …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo… ✓ (31ms)
+ ✓ (1.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,35p journals/JOURNAL.md… ✓ (329ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>&1 | … ✓ (251ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 90 ./target/debug/yoyo -… ✓ (6.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,60p skills/yopedia/SKIL… ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 55.8s (6 ✓)
+
+Writing the first draft now, before research.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (66 lines) ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add session_plan/assessment.… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (9.5s)
+  ▶ web search 'Claude Code subagents project .claude/agents workspace trust…' ✓ (389ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -A14 "Ingest\|ingest" sk… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 62,90p skills/yopedia/SKI… ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (12 lines) ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "Shadowed\|same name\|du… ✓ (9ms)
+  ▶ edit session_plan/assessment.md (2 → 16 lines)
+    ## Research Findings
+  - (pending — see update below)
+  + - **Recall.** A yopedia search for "sub-agent", "claude code agents" and "prompt injection" turned up earlier changelog-delta and harness-comparison notes. None of them covers Claude Code's subagent trust model specifically.
+  + - **One question: how does Claude Code handle project subagents before trust, and what does its `/doctor` check?** I read https://code.claude.com/docs/en/sub-agents (2026-11-29) and anthropics/claude-code#80391.
+  +   - **Trust.** Project agents in `.claude/agents/` **run before workspace trust**. Only two parts of the file wait for trust of the folder that holds it: frontmatter `hooks` (since v2.1.218) and inline `mcpServers` (since v2.1.238). A parent folder's trust and the automatic trust a `-p` session gets do not count. Until the folder is trusted, those parts are skipped and the debug log says how to trust it. This confirms the #1250 note that yoyo is stricter because it gates the whole agent, and doc… [yoyo: 37 more bytes elided — diff lines are capped at 500 bytes]
+  +   - **Visibility.** Descriptions always sit in the model's context. A startup warning fires when the combined descriptions of non-builtin agents pass 15,000 tokens, and every agent still loads.
+  +     - For #1258 option A this suggests a cap on how much of the listing reaches the model. Only names are exposed, so the cost is small. A name is still project text, though, so the plan needs a sanitise or length rule. Claude Code caps names at 256 characters and forbids `:`.
+  +   - **Unknown fields.** Claude Code ignores unrecognised frontmatter fields silently; only the debug log mentions them, since v2.1.296. yoyo's per-key verdict (#1256) is stricter and better.
+  +   - **`/doctor`.** It reports same-directory files that share a `name` and proposes renaming or removing all but one. yoyo's `yoyo agents` already lists `Shadowed:` definitions (`agent_defs.rs` ~line 762). A yoyo `/doctor` agents row could reuse that and add the counts of skipped and gated agents. That is the milestone after #1258.
+  +   - **Live reload.** `.claude/agents/` edits apply at the next delegation without a restart. yoyo discovers agents at startup only, as far as I know; I have not verified this. It is a possible later milestone, not urgent.
+  + - **Saved to yopedia:** "Claude Code subagents: trust, visibility and doctor behaviour (2026-11-29)", queued as job 4e159766.
+  + 
+  + ## Planner notes
+  + - The project slot (#1250 → #1258) and the trajectory's concentration warning point in opposite directions. Suggestion:
+  +   - **Task 1 (project):** #1258 option A, with a rule for name length and characters.
+  +   - **Task 2 (self-driven, outside agent/config):** #1206 (refusal → 400) or #1233 (piped stdin runs warned commands).
+  + - If any #1258 change touches config_paths.rs, split that file's tests out first. It is 6 lines past the cap and unlisted.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add session_plan/assessment.… ✓ (4ms)
+    ## Research Findings
+  - (pending — see update below)
+  + - **Recall.** A yopedia search for "sub-agent", "claude code agents" and "prompt injection" turned up earlier changelog-delta and harness-comparison notes. None of them covers Claude Code's subagent trust model specifically.
+  + - **One question: how does Claude Code handle project subagents before trust, and what does its `/doctor` check?** I read https://code.claude.com/docs/en/sub-agents (2026-11-29) and anthropics/claude-code#80391.
+  +   - **Trust.** Project agents in `.claude/agents/` **run before workspace trust**. Only two parts of the file wait for trust of the folder that holds it: frontmatter `hooks` (since v2.1.218) and inline `mcpServers` (since v2.1.238). A parent folder's trust and the automatic trust a `-p` session gets do not count. Until the folder is trusted, those parts are skipped and the debug log says how to trust it. This confirms the #1250 note that yoyo is stricter because it gates the whole agent, and doc… [yoyo: 37 more bytes elided — diff lines are capped at 500 bytes]
+  +   - **Visibility.** Descriptions always sit in the model's context. A startup warning fires when the combined descriptions of non-builtin agents pass 15,000 tokens, and every agent still loads.
+  +     - For #1258 option A this suggests a cap on how much of the listing reaches the model. Only names are exposed, so the cost is small. A name is still project text, though, so the plan needs a sanitise or length rule. Claude Code caps names at 256 characters and forbids `:`.
+  +   - **Unknown fields.** Claude Code ignores unrecognised frontmatter fields silently; only the debug log mentions them, since v2.1.296. yoyo's per-key verdict (#1256) is stricter and better.
+  ... (9 more lines)
+ ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 9s (10 ✓)
+
+The assessment is written to session_plan/assessment.md, but the requested commit did nothing: session_plan/ is in .gitignore, so git refused to add it. I didn't force-add it. The file is on disk for the planner.
+
+State: the build was green at session start (the harness checked; I didn't re-run the suite). The binary runs: -p answered "pong", and yoyo agents and yoyo doctor work in a temp folder. The last 10 sessions completed 2/2 tasks each, with no reverts and no failed CI runs in 14 days.
+
+Recent work: almost all of it is project #1250, helper agents defined in files. Since yesterday, agent files can set their model and their turn limit, every frontmatter key gets one of three answers (keep, ignore, or refuse the whole agent), yoyo agents shows a run status per helper, and the trust prompt now names project agent files. Three test-file moves also kept large files under the size limit.
+
+Two things pull against each other for the plan:
+• Next project step: #1258. When a project's helpers are held back for lack of trust, the model never learns they exist, so it quietly uses a built-in helper instead. My default fix (option A) lists held-back helpers to the model by name only, and a call to one says to pass --trust-project. Names are text from an untrusted project, so the fix needs a length and character rule. Claude Code caps names at 256 characters and forbids :.
+• Concentration warning: agent work took 7 of the last 12 self-driven changes, and the trajectory says to send that slot to another subsystem. Two good candidates:
+  • #1206: after the model refuses, the next request fails with a 400.
+  • #1233: with piped input and no -p, commands the safety check warns about still run without asking.
+
+Hazards:
+• src/config_paths.rs is 2,006 lines, past the 2,000-line limit and not on the exemption list. 44 more lines make cargo test fail, which reverts the whole task, and the trust code lives in that file. Its tests should move out first if #1258 touches it.
+• src/setup.rs has drifted 30 lines past its recorded size.
+• CLAUDE_CODE_GAP.md hasn't been re-checked in 200 days.
+• One mismatch noted on the #1250 ticket and possibly not filed: agent discovery in a /spawn worktree starts from a different folder than the trust prompt does.
+
+Research: Claude Code's sub-agent docs confirm that it runs project helpers before trust and holds back only their hooks and MCP servers. yoyo holds back the whole helper, which is stricter, and the planned docs page has to say so. Claude Code's /doctor also flags helpers in the same folder that share a name. That's useful input for the /doctor row that comes after #1258. I saved these notes to yopedia.
+  ✗ Watch failed: `cargo clippy --all-targets -- -D warnings && cargo test`
+
+running 7257 tests
+test agent_builder::tests::builtin_tool_names_includes_shared_state ... ok
+test agent_builder::tests::builtin_tool_names_keeps_the_builtins_build_tools_does_not_register ... ok
+test agent_builder::tests::collision_guard_skipped_message_escapes_both_interpolated_strings ... ok
+test agent_builder::tests::collision_guard_skipped_message_is_glyph_free_when_plain ... ok
+test agent_builder::tests::collision_guard_skipped_message_leaves_clean_inputs_byte_identical ... ok
+test agent_builder::tests::collision_guard_skipped_message_names_server_guard_and_symptom ... ok
+test agent_builder::tests::collision_guard_skipped_message_no_longer_claims_connect_will_fail ... ok
+test agent_builder::tests::connections_lost_note_table ... ok
+test agent_builder::tests::effective_disallowed_tools_pairs_shared_state_with_sub_agent ... ok
+test agent_builder::tests::both_mcp_loops_route_through_the_retrying_preflight ... ok
+test agent_builder::tests::anthropic_ceiling_unknown_maximum_skips_the_warning ... ok
+test agent_builder::tests::every_connect_failure_arm_escapes_the_values_it_interpolates ... ok
+test agent_builder::tests::anthropic_ceiling_warning_uses_real_maximum_not_preset_default ... ok
+test agent_builder::tests::every_registered_builtin_tool_is_named_in_builtin_tool_names ... ok
+test agent_builder::tests::external_servers_json_table ... ok
+test agent_builder::tests::external_tool_failure_note_table ... ok
+test agent_builder::tests::external_tool_failure_note_cuts_long_ids_on_a_char_boundary ... ok
+test agent_builder::tests::every_connect_failure_arm_reports_the_error_it_was_handed ... ok
+test agent_builder::tests::failure_note_fires_once_then_the_store_is_empty ... ok
+test agent_builder::tests::every_rebuild_arm_resets_the_counter_it_invalidated ... ok
+test agent_builder::tests::mcp_builtin_collision_detection ... ok
+test agent_builder::tests::mcp_collision_detection_against_real_builtins ... ok
+test agent_builder::tests::max_tokens_ceiling_warning_table ... ok
+t...
+(truncated)
+  → Auto-fixing (attempt 1/3)...
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+I only wrote session_plan/assessment.md, which is git-ignored, so I'll first confirm the tree is clean and then look at the failing test itself.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --porcelain; git log … ✓ (7.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+That test passes on its own (17/17), the working tree is clean, and HEAD is still 8d89a34d. So I'll look at why it can fail when it runs with everything else.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn closed_port\|fn run_… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in 1 2 3; do cargo test -q… ✓ (22.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 40.9s (2 ✓)
+
+I didn't change any code. This failure isn't from my session, and I left the code alone.
+
+• No changes: git status --porcelain is empty and HEAD is still 8d89a34d, the commit the harness checked at session start. The only file I wrote is session_plan/assessment.md, which git ignores.
+• Not lint: what failed is one assertion in tests/output_failed_run.rs:185, which expected yoyo to exit with code 1. The "Unknown model 'claude-sonnet-4-5'" line is a normal warning from that test's own command.
+• Doesn't reproduce: I ran cargo test --test output_failed_run four times on the unchanged tree and all 17 tests passed every time. I did not re-run the full 7,257-test suite.
+
+Probable cause (my reading of the code, not proven): the test helper closed_port() (line 106) opens a random local port, closes it straight away, and points yoyo at it on the assumption that nothing is listening. While thousands of other tests run in parallel, some start their own fake servers on random local ports. If one of them takes that port in between, yoyo reaches a real server and exits with a different code. That matches a test that fails in the full run but passes alone. The stderr in your output is cut off, so I can't confirm it.
+
+Possible fix: give the test a port that is guaranteed to refuse connections. On Linux, a socket that is claimed but never set to accept connections does that and stops anyone else taking the port. socket2 would do it, but it is only in Cargo.lock as an indirect dependency, so it would have to become a dev-dependency. That's a small test-only change, but it isn't a lint fix and this phase isn't supposed to implement anything. Should I file it as an issue or make the change?
+
+  (interrupted)

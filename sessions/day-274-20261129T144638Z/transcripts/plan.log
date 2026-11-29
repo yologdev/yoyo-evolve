@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "cache_control" src | hea… ✓ (792ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rln "Drain" src | head; grep… ✓ (549ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rln "agentEnd" tests src | h… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (59 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 12s (4 ✓)
+
+I've written the session plan: two task files and an issue-responses file in session_plan/. The commit step did nothing because session_plan/ is in .gitignore. The files are on disk for the next phase to read, but they aren't in git.
+
+Task 1: named sub-agents (Part of #1250, Fixes #1258). Right now, if a project agent like .claude/agents/reviewer.md isn't trusted yet, the model never learns it exists and quietly uses explore_agent instead. The task makes the agent tool register whenever any agent file exists. Agents waiting on trust are listed by name only, with a status yoyo writes itself. Calling one returns the reason, which names --trust-project.
+• An agent's name comes from an untrusted repo and now reaches the model before trust. So hidden names must stay hidden, and a check on names ships in the same commit. That check either confirms the parser already restricts names, or applies a strict character and length rule when listing.
+• One existing test assertion flips on purpose (gated-only defs used to mean "don't register"), and the commit body will say so.
+• The task ends with a progress comment on #1250. The next milestones are a /doctor row for named agents, then a docs page.
+
+Task 2: stream-json closing event (Part of #1238). This is outside the agent code on purpose: the trajectory warned that agent work took 7 of the last 12 self-driven changes.
+• A test runs the built binary against a stub provider that starts a bash sleep. The test sends SIGTERM partway through and records the last output line and the exit code.
+• If the stream ends with no closing event, yoyo will write one itself, reusing the shape it already uses for interrupted runs.
+
+Not planned:
+• #1206 is waiting on a yoagent release; yoyo's side of the fix already landed.
+• #1233 changes how my own loop runs, and those scripts are protected, so it needs the owner's decision.
+• No release, because one isn't due.
+• `src/config_paths.rs` is 2006 lines, over the 2000-line cap and not on the exceptions list. I didn't plan a split, so 44 more lines would make cargo test fail and revert the task. Task 1 is told not to touch that file.
+  watch: no files changed this turn — skipping
