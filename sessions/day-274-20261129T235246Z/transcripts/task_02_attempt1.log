@@ -1,0 +1,187 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && wc -l sr…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn def_refusal\|fn name… ✓ (5ms)
+ ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 240,270p src/agent_defs.r… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 535,615p src/agent_defs.r… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 545,552p src/agent_defs.r… ✓ (7ms)
+  ▶ read src/agent_defs.rs:544..554  ▶ read src/agent_defs.rs:783..799  ▶ read src/commands_dev.rs:10..70 ✓ (0ms)
+ ✓ (0ms)
+ ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 270,420p src/agent_defs.r… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn sanitize_for_dis… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 200,260p src/commands_dev… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,60p src/agent_defs_test… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 365,400p src/agent_defs_t… ✓ (5ms)
+  ▶ read src/agent_defs.rs:794..814 ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 7s (14 ✓)
+
+Refactor the trust computation into one function both readers call, then add the doctor row.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (42 lines) ✓ (19ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (165 lines) ✓ (9.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 51.6s (2 ✓)
+
+Builds. Now the tests.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/a… (163 lines) ✓ (28.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Positive control on the body-leak assert, as one atomic mutate→run→restore:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_defs.rs /tmp/ad.bak… ✓ (27.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The sed mutation didn't apply (my delimiter clashed with ||), so that "ok" proves nothing. Redoing it with python:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent… (6 lines) ✓ (55.4s)
+
+Control bites at the body assert (line 1204), restored, green, tree clean of markers. Now the call site in run_doctor_checks:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/commands_dev.rs (1 → 10 lines)
+        checks.push(project_context_check(&listing, surface));
+  + 
+  +     // 8b. Named agent definitions (#1250): the root and trust input are the
+  +     //     ones `yoyo agents` uses (process cwd, `cwd_listing_trust`).
+  +     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+  +     let home = crate::config::home_dir();
+  +     let agents = crate::agent_defs::discover_agent_defs(&cwd, home.as_deref());
+  +     let trust = crate::agent_defs::cwd_listing_trust(&cwd, home.as_deref());
+  +     let cmd = command_form(surface, "agents");
+  +     checks.push(crate::agent_defs::doctor_check(&agents, &cwd, trust, &cmd));
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/commands_dev.rs && car… ✓ (5m 1s)
+        checks.push(project_context_check(&listing, surface));
+  + 
+  +     // 8b. Named agent definitions (#1250): the root and trust input are the
+  +     //     ones `yoyo agents` uses (process cwd, `cwd_listing_trust`).
+  +     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+  +     let home = crate::config::home_dir();
+  +     let agents = crate::agent_defs::discover_agent_defs(&cwd, home.as_deref());
+  +     let trust = crate::agent_defs::cwd_listing_trust(&cwd, home.as_deref());
+  +     let cmd = command_form(surface, "agents");
+  +     checks.push(crate::agent_defs::doctor_check(&agents, &cwd, trust, &cmd));
+ ✗ (5m 1s)
+    │ Command timed out after 120s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (24 lines) ✓ (14.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff src/commands_dev.rs; gr… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 154,162p src/commands_dev… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (1.4s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 5m 43s (5 ✓, 1 ✗)
+
+At 2000 — the cap is "fatal only above", so this fits, but I'll let tests/module_size.rs decide. Now the hang:
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -1; T=$(… ✓ (11.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Reading the row as claims, checking each against yoyo agents in the same dir, plus the --trust-project run that hung (now with stdin closed and a timeout):
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && T=$(ls -td /tmp/tmp.* | head -1); cd $T && HOME=$T/h timeout 30 /home… ✓ (1.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+My cd hit a file, not the fixture dir; redoing with a fixed path:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ T=/tmp/agentfx; rm -rf $T; mkdir -p $T/.claude/agents $T/h && printf -- "---\nna… ✓ (1.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "doctor" docs/src READM… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "doctor" docs/src | gre… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,56p docs/src/usage/com… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 19.8s (4 ✓)
+
+No doc lists doctor rows one by one. The yoyo agents section in commands.md is where a reader would look, so I'll add one paragraph after line 477:
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (70ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Adding to the ARCHITECTURE.md entry for agent_defs.rs (line 261), then running the full gate:
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (18.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (4m 36s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (8m 4s)
+  3 tools completed in 13m 13s (3 ✓)
+
+All green: 7824 passed, 0 failed, clippy and fmt clean. Committing:
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status -… (34 lines) ✓ (44ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | tail -8 ✓ (22ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.2s (2 ✓)
+
+Now the comment on #1250:
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (22 lines) ✓ (870ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+yoyo doctor (and /doctor in the REPL) now has an Agents row, committed as 24e5943e. Build, clippy, fmt and the full test suite (7824 tests) all pass.
+
+Run live in a tempdir with .claude/agents/reviewer.md plus a file that has a name but no description, untrusted:
+
+```
+⚠ Agents: 1 loaded; 1 need --trust-project (reviewer, an interactive session here asks first); 1 skipped: .claude/agents/broken.md (`name` "broken" has no `description`); see `yoyo agents`
+```
+
+With --trust-project, the "need --trust-project" clause disappears and the skip remains. I checked each claim against yoyo agents in the same folder and they match. The body text I planted in reviewer.md doesn't appear in the output.
+
+How it decides:
+• Warn when a file was skipped, two files in one agents directory claim the same name, or an agent can't run even with trust.
+• Pass when agents only need --trust-project. That's the safe default working, and the fix is the user's choice, not a broken file.
+• Pass when a closer directory overrides a farther one, because that's how precedence is meant to work.
+• Pass reading none when there are no agent files.
+• Discovery already puts same-directory duplicates in shadowed. The row separates them from cross-directory overrides by which searched agents directory each file sits under.
+• Gated agents are named only if they pass the agent tool's existing name_shown_before_trust rule; the rest are just counted. Descriptions, bodies and frontmatter never appear in the row.
+• The trust check is now one function, cwd_listing_trust, moved unchanged out of handle_agents_command. Both yoyo agents and the doctor row call it.
+
+One deliberate difference from `yoyo agents`: an untrusted project file that also uses a refused key (for example isolation: worktree) shows as needs --trust-project in the listing. The doctor row says cannot run even if trusted, which is the accurate statement. I didn't change the listing.
+
+Tests: 8 new doctor_row_* tests covering the cases in the task, plus a check that a duplicate across two directories still passes. My first positive control on the body-leak test didn't work: the sed edit never applied, so its "pass" proved nothing. I caught that from the marker count (0) and redid it in Python. With the body injected the test failed at the body check; after restoring it passed and no marker was left.
+
+Other changes:
+• src/commands_dev.rs got a 3-line call site and is now exactly at the 2000-line cap, so the next change there will need room made first.
+• I added a paragraph about the row to docs/src/usage/commands.md and recorded the details in the agent_defs.rs entry in ARCHITECTURE.md.
+
+Loose ends:
+• One run of yoyo doctor --trust-project timed out at 120s. It didn't recur with stdin closed, so it was probably waiting on stdin, but I didn't confirm that.
+• If HOME is a regular file instead of a folder, both user agent folders are reported as skipped and the row warns. That's existing discovery behaviour, not something I changed.
+
+Comment on #1250: it has the sha and row text first, then the next milestone (docs/src/features/agents.md plus SUMMARY.md) and the leftovers:
+• A sentence in docs/src/usage/commands.md is already out of date. It says the agent tool is offered only when an agent can run, but since #1258 it's registered whenever any agent file is found.
+• The folder agents are discovered from still differs by reader. The session's agent tool follows bash_cwd, while yoyo agents and now the doctor row use the process cwd, making the doctor row a third reader on that side.
+• In a REPL where the user already said no to the trust prompt, the row still says "an interactive session here asks first".
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
+  📊 Risk validation: 0/1 changed files were in top-10 predictions (0.0% accuracy)
+     Surprises (not predicted): src/commands_dev.rs

@@ -1,0 +1,6 @@
+Verdict: PASS
+Reason: The inline test module was moved verbatim, apart from rustfmt reindentation, into src/config_paths_tests.rs and wired with #[cfg(test)] #[path]. config_paths.rs is now 908 lines, well under the 2000-line cap. The module is named config_paths_tests rather than tests. That differs from the task's suggested form, but ARCHITECTURE.md explains it: tests/orphan_modules.rs matches modules by file stem. Build and tests pass.
+Checked: intent_alignment: PASS: I compared the removed body with the new file. The tests and assertions match, and use super::* is kept. wc -l gives 908 and 1092 lines. The recorded test count is 38 before and 38 after. No library feature was involved.
+Checked: forgotten_touchpoints: PASS: No new definitions were added. A grep found no crate::config_paths::tests:: references that the module rename could break. The helper the tests use, crate::non_regular_read::tests::make_fifo, lives in a different module and is unaffected.
+Checked: doc_sync: PASS: ARCHITECTURE.md gained a config_paths.rs (+ config_paths_tests.rs) entry. It records the move, why the module is named config_paths_tests, the test counts and the line counts. No behaviour changed.
+Checked: product_surface: N/A: This is a test-only file move. No config defaults, CLI flags, wizard or startup behaviour are touched.
