@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (37ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The work is committed. Remaining: verify green, and check whether the #1184 comments were posted.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1184 --json commen… ✓ (561ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both #1184 comments are posted. Final check that the tree is green:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (4m 28s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (8m 49s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13m 25s (2 ✓)
+
+This task was already finished and committed before the interruption. I re-checked it and there's nothing left to do.
+
+• Commit `71c69971`: unknown_config_keys no longer walks the file line by line. It reads the toml crate's own parse of the config. The helpers only the old walker used are deleted, and the warning text users see hasn't changed.
+• Behaviour changes:
+  • A key written as "hooks.pre.bash" = ... no longer gets a false "not a key yoyo reads" warning, because yoyo does read it.
+  • Config that isn't valid TOML, such as unquoted non-ASCII keys, no longer gets a per-line guess. Every caller already refuses it with the parser's own error.
+  • Some warnings now quote the whole line instead of just the key.
+  • [permissions] x = { deny = [...] } is now reported as "NOT in force" instead of as a typo.
+  • A value that spans several lines is now checked; the old walker skipped it.
+  • Warnings come out in line order.
+
+  The commit body lists each change.
+• Tests: no tests were deleted. A new table, closed_shapes_reach_the_parsed_table_reader, covers the shapes from #1174 and #1178, and no committed test calls the old walker.
+• Positive control: I made the new reader return no findings (marked NEUTERED), and 13 tests failed by name; their names are in the commit body. After restoring it, the module's 25 tests pass.
+• #1184: both comments are posted: the scope comment before the edit (line count 4) and the defect-state comment after (4 → 3).
+• Checks now: cargo fmt --check and cargo clippy --all-targets -- -D warnings are clean, all 49 test binaries pass with 0 failures, and the working tree is clean.
+
+Still open on #1184: the line walkers in config_value.rs (unreadable_values and read_array with its callers), and the tomllib differential test, which gets deleted once those are gone.
+  watch: no files changed this turn — skipping

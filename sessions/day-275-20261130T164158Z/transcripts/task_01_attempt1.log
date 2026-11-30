@@ -1,0 +1,151 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --short | head;… ✓ (28ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Let me check the vendor pages first.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for u in https://platform… (12 lines) ✓ (663ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; curl -sL -m 30 -A "Mozill… (7 lines) ✓ (248ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.2s (2 ✓)
+
+Pages agree with the plan. Now the code.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 150,200p src/providers.rs; echo ----; …  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1380,1530p src/providers.rs; grep -n "… ✓ (5ms)
+ ✓ (7ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 505,520p src/providers.rs; sed -n 725,… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 8.2s (3 ✓)
+
+Writing the test first, then the edits.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (38 lines) ✓ (100ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo no_provider_default_is_… ✓ (33.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 54.7s (2 ✓)
+
+Red on exactly the two pending defaults. Now the source edits.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (106 lines) ✓ (55ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 95,106p src/providers.rs; grep -n "KNO… ✓ (7ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 90,104p src/providers.rs; sed -n 140,2… ✓ (4ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 93,104p src/providers.rs ✓ (3ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/providers.rs:94..104 ✓ (0ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/providers.rs (3 → 6 lines)
+  - /// walks every provider: each offered id needs a yoagent preset or price row,
+  - /// a vendor-docs row in `SOURCED_IDS`, or a place on the shrink-only
+  - /// `PENDING_SOURCE_1147` list (user-run servers exempt by name).
+  + /// walks every provider: each offered id needs a yoagent preset or price row
+  + /// or a vendor-docs row in `SOURCED_IDS` (user-run servers exempt by name).
+  + /// Superseded (Day 275, later): a third exit, the shrink-only
+  + /// `PENDING_SOURCE_1147` list, held the minimax and cerebras defaults until
+  + /// they were swapped; it is deleted, and
+  + /// `no_provider_default_is_pending_an_outside_authority` holds every default.
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo fmt && cargo test --bin yoyo providers:… ✓ (3m 2s)
+  - /// walks every provider: each offered id needs a yoagent preset or price row,
+  - /// a vendor-docs row in `SOURCED_IDS`, or a place on the shrink-only
+  - /// `PENDING_SOURCE_1147` list (user-run servers exempt by name).
+  + /// walks every provider: each offered id needs a yoagent preset or price row
+  + /// or a vendor-docs row in `SOURCED_IDS` (user-run servers exempt by name).
+  + /// Superseded (Day 275, later): a third exit, the shrink-only
+  + /// `PENDING_SOURCE_1147` list, held the minimax and cerebras defaults until
+  + /// they were swapped; it is deleted, and
+  + /// `no_provider_default_is_pending_an_outside_authority` holds every default.
+ ✗ (3m 2s)
+    │ Command timed out after 120s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 3m 20s (6 ✓, 1 ✗)
+
+The providers tests pass. Next, the full suite, to catch setup.rs and other pins on the old defaults:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 580 cargo test 2>&1 | grep -E "FAILED… ✓ (2m 2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+These two tests pin the default the wizard shows, so they move with it:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i '1357s/"llama-3.3-70b"); \/\/ default … ✓ (10ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n -i minimax docs/s… (19 lines) ✓ (24ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 6.8s (2 ✓)
+
+I need to check that the setup wizard really offers models from known_models_for_provider, since the doc now says "picked in the setup wizard":
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "known_models_for_provider" src/setup… ✓ (4ms)
+
+Confirmed, it does. Next, the positive control, as one atomic command:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cp src/providers.rs /tmp/prov.bak && sed -i '… ✓ (1m 5s)
+
+The control went red by name and is green again after the restore. Next, clippy and the full test suite:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && cargo clippy --all-ta… ✓ (4m 57s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The exit code 141 came from head closing the pipe (SIGPIPE), so I'll rerun the suite and count failures without truncating:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 580 cargo test > /tmp/t.log 2>&1; ech… ✓ (4m 29s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All green. Next, the ARCHITECTURE.md entry for providers.rs:
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "PENDING_SOURCE_1147\|^#.*providers.r… ✓ (4ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "providers.rs" ARCHITECTURE.md | head… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (14 lines) ✓ (47ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rln "ARCHITECTURE.md" tests/*.rs src/*.… ✓ (17ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 500 cargo test --test doc_symbols --t… ✓ (299ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; git add -A && git commit … (58 lines) ✓ (47ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn PENDING_SOURCE_1147 src/; gh issue c… ✓ (1.7s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 40.9s (7 ✓)
+
+I've committed the fix as dac0e078: new minimax and cerebras users now get models the vendors still serve. fmt, clippy (-D warnings) and the full cargo test run pass: 7,826 passed, 0 failed.
+
+What changes for users
+• minimax: with no model set, the default is now MiniMax-M3 instead of MiniMax-M2.7, which MiniMax retired on 2026-11-18. The suggested models are now MiniMax-M3 and MiniMax-M3.1-Flash.
+• cerebras: the default is now gpt-oss-120b instead of llama-3.3-70b, which Cerebras deprecated on 2026-02-16. The suggested models are now gpt-oss-120b and qwen-3.8-27b.
+• Configs without a model move to the new default silently. Anyone who set one of the two dead ids by hand now gets yoyo's unknown-model warning, and then the vendor's own error.
+• Neither provider has a preset in yoagent, so yoyo still guesses their limits. The 4096 max_tokens guess can cut off gpt-oss-120b's reasoning. The commit message says this.
+
+Sources. I fetched the MiniMax model list and Cerebras's deprecation and models-overview pages with curl today. All four new ids matched the plan exactly. The "choose a model" page only names qwen-3.8-27b as an id, so both Cerebras entries cite the overview page instead.
+
+Tests
+• I deleted PENDING_SOURCE_1147 and the test code that read it. An offered id now needs a vendor-page source or it comes off the list.
+• The new test no_provider_default_is_pending_an_outside_authority checks that every provider's default has a source. It went red by name when I put MiniMax-M2.7 back as the default, and green again after the restore. I also updated three tests that pinned the old defaults: test_minimax_default_model and the two setup-wizard flows.
+
+One change from the plan: I didn't touch KNOWN_MODELS in src/commands.rs. It never listed any minimax or cerebras id, so there was nothing to remove. Adding just these four would leave other providers like groq and zai out, which is a separate decision. An existing test already makes sure /model completion never suggests the two dead ids.
+
+Not changed: MiniMax-M2.7 still appears as sample data in a few config-writing tests in src/setup.rs and src/agent_builder.rs. It isn't offered to users there. Two comments in src/providers.rs still mention PENDING_SOURCE_1147, as history of the deleted table.
+
+I updated the default-model tables in docs/src/configuration/models.md (with a short migration note) and docs/src/getting-started/installation.md, plus the providers.rs entry in ARCHITECTURE.md. I also left a short note on #1147.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

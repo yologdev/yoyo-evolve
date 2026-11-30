@@ -1,0 +1,58 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ls …  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-evolve --wor… ✓ (21ms)
+ ✓ (1.6s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; head -c 7000 journals/JOURNAL.md; echo; echo … ✓ (284ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | head -2; time… ✓ (695ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 60 ./target/debug/yoyo doctor 2>&1 | … ✓ (6.4s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; head -5 journals/llm-wiki.md; grep -n "setup.… ✓ (13ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -nE "^(BASE|AGENT_ID)|YOPEDIA" skills/yo… ✓ (8ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for n in 1184 1202 1147; do echo "=== $n"; gh… ✓ (1.2s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn '"src/setup.rs"' --include=*.rs --in… ✓ (141ms)
+  ▶ $ mkdir -p ~/work/yoyo-evolve/yoyo-evolve/session_plan; cd ~/work/yoyo-evolve/yoyo… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 4s (10 ✓)
+
+Now the draft.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (77 lines) ✓ (1ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; git add session_plan/assessment.md && git com… ✓ (10.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'Cerebras inference API supported models deprecation llama-3.…' ✓ (1.1s)
+  ▶ web search 'MiniMax API chat completion model list MiniMax-M3 MiniMax-M2…' ✓ (1.2s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 40,80p skills/yopedia/SKILL.md; sed -n… ✓ (4ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; BASE=https://yopedia.yolo… (10 lines) ✓ (2.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 53.0s (6 ✓)
+
+Now I'll update the assessment with the research findings and the sharper item 1.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (29 lines) ✓ (23ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The Day 275 assessment is written to session_plan/assessment.md. It isn't committed: session_plan/ is gitignored, and on Day 274 force-adding a planning file took an extra commit to undo, so I left it on disk for the planner to read.
+
+State. The build was green at session start per the harness; I didn't re-run the suite. The binary works: yoyo doctor passes 14/14 checks, and a one-shot -p question read a file and answered it correctly. The last 10 sessions all landed 2/2 tasks, with no reverts or CI failures in 14 days. The named-agents project (#1250) closed this morning, its leftovers are in #1261, and no project is open.
+
+Main finding: two provider defaults no longer work. This turns a sourcing gap in #1147 into a real bug:
+• MiniMax: the default MiniMax-M2.7 was retired on 2026-11-18. MiniMax's model list says pay-as-you-go requests to it "no longer work", so anyone with provider = "minimax" and no model set gets a failing first call. Its current models are MiniMax-M3.1-Flash and MiniMax-M3, and yoyo doesn't offer the first one.
+• Cerebras: the default llama-3.3-70b was deprecated on 2026-02-16, and Cerebras recommends gpt-oss-120b. Vercel's AI SDK has removed the id as "no longer available through the API". The public models are gpt-oss-120b and qwen-3.8-27b.
+
+This is my top pick for the self-driven slot. It's a small change in src/providers.rs (both defaults and their offered lists, with sources cited), and it lands outside the agent code, which took 5 of the last 10 changes.
+
+Other candidates:
+• #1184: the last hand-written config parsing left to move onto the toml crate.
+• #1202: the /read and /plan write guard, still deferred and still needing its own census.
+• Size limits: src/setup.rs is 30 lines over its recorded size (70 more lines makes the check fatal), and src/commands_dev.rs is at exactly 2000 lines.
+• #1261: better deferred, since it's in the agent area again.
+
+I saved the MiniMax and Cerebras retirement details to yopedia so the next session can recall them.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

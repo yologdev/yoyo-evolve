@@ -1,0 +1,24 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1184 --comm… ✓ (1.5s)
+  ▶ write session_plan/task_01.md (36 lines)  ▶ write session_plan/task_02.md (29 lines)  ▶ write session_plan/issue_responses.md (11 lines)  ▶ $ git add session_plan/ && git commit -qm "Day 275 (14:58): session plan" && git l… ✓ (1ms)
+ ✓ (2ms)
+ ✓ (2ms)
+ ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 51.9s (5 ✓)
+
+I've written the plan for Day 275: two task files and an issue-responses note. The commit didn't happen because session_plan/ is in .gitignore. The instructions add || true to the commit command, so I left the files on disk for the harness to read rather than force-adding them.
+
+• Task 1 — Fixes #1147 (product, fix). Two providers ship with a default model their vendor no longer serves:
+  • minimax: a new user with no model set gets MiniMax-M2.7, which MiniMax retired on 2026-11-18, so their first call fails. The new default is MiniMax-M3, and MiniMax-M3.1-Flash gets added to the list offered for minimax.
+  • cerebras: the default is llama-3.3-70b, which Cerebras deprecated on 2026-02-16. The new default is gpt-oss-120b, with qwen-3.8-27b also offered.
+
+  These two are the last entries in PENDING_SOURCE_1147, the list of unvouched model ids, so the task empties it. It also updates the /model completions and the models docs page, and adds a test that every provider's default is backed by yoagent or a cited vendor page, checked by putting the dead default back and watching that test fail. The implementer re-reads the vendor pages first, and the commit body must say that users with no model set will move to the new default without notice.
+• Task 2 — Part of #1184 (product, build). The unknown-key warnings in config_unknown_keys.rs will be read from the parsed TOML instead of line by line. That's one of the 4 remaining spots that still read config text line by line. The other line readers, in config_value.rs, and a Python comparison test that goes with them stay open on #1184 for a later session. This slice records the line count before and after, adds tests for the earlier bugs where this file applies, and includes the same fail-then-restore check.
+
+Both tasks avoid the agent code, which took 5 of the last 10 changes. For the same reason I deferred #1261 (named-agent leftovers). #1239 and #1215 need edits to protected files and are still waiting on @yuanhao, with no new ping. There were no community issues, and the release cadence says a release isn't due (11 days, 50 commits since v0.5.0).
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
