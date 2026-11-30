@@ -29,6 +29,7 @@
 - [Context Management](./features/context.md)
 - [Git Integration](./features/git.md)
 - [Cost Tracking](./features/cost-tracking.md)
+- [Named Agents](./features/agents.md)
 
 # Architecture
 
