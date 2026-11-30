@@ -173,10 +173,9 @@ pub const KNOWN_MODELS: &[&str] = &[
     "gpt-4o-mini",
     "gpt-4.1",
     "gpt-4.1-mini",
-    "codex-mini",
+    // #1147 (Day 275): codex-mini, o3-mini, o4-mini are shut down
+    // (providers.rs tests, IDS_NO_VENDOR_SERVES).
     "o3",
-    "o3-mini",
-    "o4-mini",
     "gemini-4-argon",
     "gemini-3.8-flash",
     "gemini-3.6-flash",

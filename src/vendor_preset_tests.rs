@@ -128,11 +128,13 @@ fn near_miss_ids_and_other_providers_keep_the_generic_guess() {
             "{id}"
         );
     }
+    // #1147 (Day 275): glm-4-plus/-air/-flash left this list (absent from
+    // Z.ai's pricing page), so only yoagent-preset ids are named now.
     assert_eq!(
         unknown_model_warning("zai", "glm-5.4"),
         Some(format!(
             "{YELLOW}warning:{RESET} Unknown model 'glm-5.4' for provider 'zai'. \
-             Known models: glm-4-plus, glm-4-air, glm-4-flash, glm-5.3, glm-5.3-flash. \
+             Known models: glm-5.3, glm-5.3-flash, glm-5.3-flashx. \
              Proceeding anyway (custom models are valid)."
         ))
     );

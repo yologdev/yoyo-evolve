@@ -96,7 +96,11 @@ pub fn find_provider_key(
 /// Membership also silences the "Unknown model" warning, so an id written
 /// here from memory hides from the one check that would catch it. Ids
 /// checked against vendor pages and dropped are in `IDS_NO_VENDOR_SERVES`
-/// (tests below, #1147); the non-Claude rows are otherwise unsourced yet.
+/// (tests below, #1147). Superseded (Day 275): this said "the non-Claude rows
+/// are otherwise unsourced yet". Now `every_offered_id_has_an_outside_authority`
+/// walks every provider: each offered id needs a yoagent preset or price row,
+/// a vendor-docs row in `SOURCED_IDS`, or a place on the shrink-only
+/// `PENDING_SOURCE_1147` list (user-run servers exempt by name).
 pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
     match provider {
         // The default leads: the 404 hint's switch line names `[0]`, and the
@@ -133,11 +137,9 @@ pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
             "gpt-4o-mini",
             "gpt-4.1",
             "gpt-4.1-mini",
-            "gpt-4.1-nano",
-            "codex-mini",
+            // #1147 (Day 275): gpt-4.1-nano, o3-mini, o4-mini (only snapshot shut
+            // down) and codex-mini (no such page) dropped: IDS_NO_VENDOR_SERVES.
             "o3",
-            "o3-mini",
-            "o4-mini",
         ],
         // #1118: every id here is a yoagent preset or on Google's models page
         // (`every_offered_gemini_id_is_a_yoagent_preset_or_on_googles_page`).
@@ -154,12 +156,10 @@ pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
             "gemini-3-flash-preview",
             "gemini-2.5-flash-lite",
         ],
-        "groq" => &[
-            "llama-4-maverick-17b",
-            "llama-4-scout-17b",
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-        ],
+        // #1147 (Day 275): the llama-4 short forms were never Groq ids and both
+        // long forms are shut down (IDS_NO_VENDOR_SERVES). The two left are on
+        // Groq's models page as Enterprise-only since 2026-08-16 (SOURCED_IDS).
+        "groq" => &["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
         // #1147 (Day 273): only grok-4.7 is offered. grok-4, grok-4-mini,
         // grok-3 and grok-3-mini are off: grok-3 was retired 2026-05-15
         // (docs.x.ai/developers/migration/may-15-retirement) and the other
@@ -179,15 +179,14 @@ pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
             "codestral-latest",
         ],
         "cerebras" => &["llama-3.3-70b"],
-        "zai" => &["glm-4-plus", "glm-4-air", "glm-4-flash"],
-        "minimax" => &[
-            "MiniMax-M3",
-            "MiniMax-M2.7",
-            "MiniMax-M2.7-highspeed",
-            "MiniMax-M2.5",
-            "MiniMax-M2.5-highspeed",
-            "MiniMax-M1",
-        ],
+        // #1147 (Day 275): glm-4-plus/-air/-flash are absent from Z.ai's
+        // pricing page (IDS_NO_VENDOR_SERVES); these two have yoagent presets.
+        "zai" => &["glm-5.3", "glm-5.3-flash"],
+        // #1147 (Day 275): MiniMax's chat API reference accepts only MiniMax-M3
+        // and MiniMax-M3.1-Flash, so M2.7-highspeed, M2.5, M2.5-highspeed and M1
+        // are dropped (IDS_NO_VENDOR_SERVES). M2.7 stays only as the default,
+        // pending a default swap (PENDING_SOURCE_1147 in the tests).
+        "minimax" => &["MiniMax-M3", "MiniMax-M2.7"],
         "bedrock" => &[
             "anthropic.claude-sonnet-4-6",
             "anthropic.claude-opus-5-5",
@@ -604,6 +603,87 @@ mod tests {
             "not an API id: absent from ai.google.dev/gemini-api/docs/models (read \
              2026-11-08); Google's id is gemini-3-flash-preview",
         ),
+        // #1147 (Day 275): the every-provider census. Pages read 2026-11-30.
+        (
+            "openai",
+            "gpt-4.1-nano",
+            "shut down: developers.openai.com/api/docs/models/gpt-4.1-nano lists its only \
+             snapshot gpt-4.1-nano-2025-04-14 as 'Shut down'",
+        ),
+        (
+            "openai",
+            "o3-mini",
+            "shut down: developers.openai.com/api/docs/models/o3-mini lists its only \
+             snapshot o3-mini-2025-01-31 as 'Shut down'",
+        ),
+        (
+            "openai",
+            "o4-mini",
+            "shut down: developers.openai.com/api/docs/models/o4-mini lists its only \
+             snapshot o4-mini-2025-04-16 as 'Shut down'",
+        ),
+        (
+            "openai",
+            "codex-mini",
+            "not an API id: developers.openai.com/api/docs/models/codex-mini is a 404; \
+             the real id, codex-mini-latest, is listed as 'Shut down'",
+        ),
+        (
+            "groq",
+            "llama-4-maverick-17b",
+            "not an API id and shut down: Groq's id was \
+             meta-llama/llama-4-maverick-17b-128e-instruct, shut down 2026-03-09 \
+             (console.groq.com/docs/deprecations)",
+        ),
+        (
+            "groq",
+            "llama-4-scout-17b",
+            "not an API id and shut down: Groq's id was \
+             meta-llama/llama-4-scout-17b-16e-instruct, shut down 2026-07-17 \
+             (console.groq.com/docs/deprecations)",
+        ),
+        (
+            "zai",
+            "glm-4-plus",
+            "absent from docs.z.ai/guides/overview/pricing, whose GLM-4 rows are \
+             GLM-4-32B-0414-128K and GLM-4.5 onward",
+        ),
+        (
+            "zai",
+            "glm-4-air",
+            "absent from docs.z.ai/guides/overview/pricing (GLM-4.5-Air is listed, \
+             glm-4-air is not)",
+        ),
+        (
+            "zai",
+            "glm-4-flash",
+            "absent from docs.z.ai/guides/overview/pricing (GLM-4.5-Flash and later \
+             are listed, glm-4-flash is not)",
+        ),
+        (
+            "minimax",
+            "MiniMax-M2.7-highspeed",
+            "not accepted: platform.minimax.io/docs/api-reference/text-post's model \
+             enum is [MiniMax-M3.1-Flash, MiniMax-M3]; /docs/guides/pricing lists no M2.x",
+        ),
+        (
+            "minimax",
+            "MiniMax-M2.5",
+            "not accepted: platform.minimax.io/docs/api-reference/text-post's model \
+             enum is [MiniMax-M3.1-Flash, MiniMax-M3]; /docs/guides/pricing lists no M2.x",
+        ),
+        (
+            "minimax",
+            "MiniMax-M2.5-highspeed",
+            "not accepted: platform.minimax.io/docs/api-reference/text-post's model \
+             enum is [MiniMax-M3.1-Flash, MiniMax-M3]; /docs/guides/pricing lists no M2.x",
+        ),
+        (
+            "minimax",
+            "MiniMax-M1",
+            "not accepted: platform.minimax.io/docs/api-reference/text-post's model \
+             enum is [MiniMax-M3.1-Flash, MiniMax-M3]; /docs/guides/pricing lists no M1",
+        ),
     ];
 
     /// A yoagent preset or bundled price row for `google`/`id`.
@@ -677,9 +757,9 @@ mod tests {
         }
         // Near-miss: the real sibling of each stays offered and silent.
         for (provider, real) in [
-            ("openai", "o4-mini"),
+            ("openai", "o3"),
             ("openai", "gpt-5.5"),
-            ("minimax", "MiniMax-M1"),
+            ("minimax", "MiniMax-M3"),
             ("groq", "llama-3.3-70b-versatile"),
             ("xai", "grok-4.7"),
             ("google", "gemini-3.1-pro-preview"),
@@ -932,7 +1012,9 @@ mod tests {
         // Newest flagship first (issue #611)
         assert_eq!(models.first(), Some(&"MiniMax-M3"));
         assert!(models.contains(&"MiniMax-M3"));
-        assert!(models.contains(&"MiniMax-M1"));
+        // #1147 (Day 275): MiniMax-M1 is no longer accepted by MiniMax's API
+        // (see IDS_NO_VENDOR_SERVES); superseded: this asserted it was offered.
+        assert!(!models.contains(&"MiniMax-M1"));
         // #1147: `MiniMax-M1-40k` is no API id (see IDS_NO_VENDOR_SERVES).
         assert!(!models.contains(&"MiniMax-M1-40k"));
     }
@@ -1248,6 +1330,202 @@ mod tests {
         // Near-miss: a listed provider keeps every row.
         assert_eq!(provider_api_key_env("openai"), Some("OPENAI_API_KEY"));
         assert!(!provider_requires_named_model("openai"));
+    }
+
+    /// #1147: providers whose ids are whatever the user installed on their own
+    /// server, so no vendor page or yoagent row can vouch for them. `custom`
+    /// offers no ids at all (`known_models_for_provider` is empty for it).
+    const USER_RUN_PROVIDERS: &[&str] = &["ollama", "custom"];
+
+    /// The provider a `/model` completion id (`commands::KNOWN_MODELS`) is
+    /// offered for, by the vendor's id shape; `None` for `info` / `list`.
+    fn picker_provider(id: &str) -> Option<&'static str> {
+        let rows: &[(&str, &str)] = &[
+            ("claude-", "anthropic"),
+            ("gpt-", "openai"),
+            ("codex-", "openai"),
+            ("o3", "openai"),
+            ("o4", "openai"),
+            ("gemini-", "google"),
+            ("grok-", "xai"),
+            ("deepseek-", "deepseek"),
+        ];
+        rows.iter()
+            .find(|(prefix, _)| id.starts_with(prefix))
+            .map(|(_, p)| *p)
+    }
+
+    /// Every (provider, id) yoyo offers: each provider's known list, then the
+    /// `/model` completion list attributed by [`picker_provider`].
+    fn offered_ids() -> Vec<(&'static str, &'static str)> {
+        let mut out: Vec<(&str, &str)> = Vec::new();
+        for p in KNOWN_PROVIDERS {
+            for id in known_models_for_provider(p) {
+                out.push((p, id));
+            }
+        }
+        for id in crate::commands::KNOWN_MODELS {
+            if let Some(p) = picker_provider(id) {
+                if !out.contains(&(p, id)) {
+                    out.push((p, id));
+                }
+            }
+        }
+        out
+    }
+
+    /// yoagent vouches for `id` on `provider`: a named preset or a bundled price row.
+    fn yoagent_vouches(provider: &str, id: &str) -> bool {
+        yoagent::provider::ModelConfig::preset(provider, id).is_some()
+            || yoagent::provider::PriceTable::builtin()
+                .iter()
+                .any(|(p, model, _)| p == provider && model == id)
+    }
+
+    const OPENAI_MODELS: &str = "developers.openai.com/api/docs/models/";
+
+    /// #1147 (Day 275): offered ids yoagent has no preset or price row for,
+    /// each checked against the vendor's own page on 2026-11-30. A row says
+    /// where; a later session re-checks there, not from memory.
+    const SOURCED_IDS: &[(&str, &str, &str)] = &[
+        (
+            "anthropic",
+            "claude-haiku-4-5-20251001",
+            "platform.claude.com/docs/en/about-claude/model-deprecations ('Active')",
+        ),
+        // OpenAI: each id has its own page; the aliases below are served even
+        // where the page marks their dated snapshot 'Deprecated' (not 'Shut down').
+        ("openai", "gpt-6.2-sol", OPENAI_MODELS),
+        ("openai", "gpt-6.2-astra", OPENAI_MODELS),
+        ("openai", "gpt-5", OPENAI_MODELS),
+        ("openai", "gpt-5-mini", OPENAI_MODELS),
+        ("openai", "gpt-4o", OPENAI_MODELS),
+        ("openai", "gpt-4o-mini", OPENAI_MODELS),
+        ("openai", "gpt-4.1", OPENAI_MODELS),
+        ("openai", "gpt-4.1-mini", OPENAI_MODELS),
+        ("openai", "o3", OPENAI_MODELS),
+        // Listed under Production Models, but as 'Enterprise' (Contact Sales):
+        // shut down for free and developer tiers 2026-08-16 (/docs/deprecations).
+        (
+            "groq",
+            "llama-3.3-70b-versatile",
+            "console.groq.com/docs/models (Enterprise)",
+        ),
+        (
+            "groq",
+            "llama-3.1-8b-instant",
+            "console.groq.com/docs/models (Enterprise)",
+        ),
+        // The model card's modelIds carry the alias; deprecatedAt/retiredAt null.
+        (
+            "mistral",
+            "mistral-large-latest",
+            "docs.mistral.ai/getting-started/models/models_overview/",
+        ),
+        (
+            "mistral",
+            "mistral-small-latest",
+            "docs.mistral.ai/getting-started/models/models_overview/",
+        ),
+        (
+            "mistral",
+            "codestral-latest",
+            "docs.mistral.ai/getting-started/models/models_overview/",
+        ),
+        (
+            "minimax",
+            "MiniMax-M3",
+            "platform.minimax.io/docs/api-reference/text-post (model enum)",
+        ),
+        (
+            "bedrock",
+            "amazon.nova-pro-v1:0",
+            "docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html (Model ID)",
+        ),
+        (
+            "bedrock",
+            "amazon.nova-lite-v1:0",
+            "docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html (Model ID)",
+        ),
+    ];
+
+    /// #1147: offered ids with no outside authority yet. Shrink-only: an id
+    /// here must still be offered (so a drop removes its row), and an offered
+    /// id with no authority must be here (so none is added). Both are each
+    /// provider's default, so dropping them is a default swap, its own slice.
+    const PENDING_SOURCE_1147: &[(&str, &str, &str)] = &[
+        (
+            "cerebras",
+            "llama-3.3-70b",
+            "the default; inference-docs.cerebras.ai/support/deprecation says \
+             'Deprecated qwen-3-32b and llama-3.3-70b' (2026-02-16); /models/overview \
+             lists gpt-oss-120b and qwen-3.8-27b only",
+        ),
+        (
+            "minimax",
+            "MiniMax-M2.7",
+            "the default; absent from the text-post model enum and the pricing page, \
+             present in /docs/release-notes/models",
+        ),
+    ];
+
+    /// #1147: every offered id, on every provider, has an outside authority.
+    /// Offered ids silence the `Unknown model` warning, so an id typed from
+    /// memory is both suggested and hidden from the check that would catch it.
+    #[test]
+    fn every_offered_id_has_an_outside_authority() {
+        let offered = offered_ids();
+        let mut failing = Vec::new();
+        for (p, id) in &offered {
+            let sourced = SOURCED_IDS.iter().any(|(sp, sid, _)| sp == p && sid == id);
+            let pending = PENDING_SOURCE_1147
+                .iter()
+                .any(|(pp, pid, _)| pp == p && pid == id);
+            if USER_RUN_PROVIDERS.contains(p) || yoagent_vouches(p, id) || sourced || pending {
+                continue;
+            }
+            failing.push(format!(
+                "{p} offers {id}: no yoagent preset or price row, no SOURCED_IDS row"
+            ));
+        }
+        assert!(failing.is_empty(), "{}", failing.join("\n"));
+        // Shrink-only, and no stale or redundant row in either table.
+        for (p, id, why) in SOURCED_IDS.iter().chain(PENDING_SOURCE_1147) {
+            assert!(
+                offered.contains(&(*p, *id)),
+                "{p}/{id} is no longer offered: delete its row ({why})"
+            );
+            assert!(
+                !yoagent_vouches(p, id),
+                "{p}/{id}: yoagent now vouches; delete its row"
+            );
+        }
+        for (p, id, _) in PENDING_SOURCE_1147 {
+            assert!(
+                !SOURCED_IDS.iter().any(|(sp, sid, _)| sp == p && sid == id),
+                "{p}/{id} is both sourced and pending"
+            );
+        }
+        assert!(
+            PENDING_SOURCE_1147.len() <= 2,
+            "PENDING_SOURCE_1147 only shrinks"
+        );
+        // Anti-vacuous: the walk saw every non-user-run provider except
+        // openrouter, which hand-lists no ids: it offers yoagent's own presets
+        // (`known_model_ids_with_presets`), vouched for by construction.
+        assert!(known_models_for_provider("openrouter").is_empty());
+        for p in KNOWN_PROVIDERS
+            .iter()
+            .filter(|p| !USER_RUN_PROVIDERS.contains(p) && **p != "openrouter")
+        {
+            assert!(
+                offered.iter().any(|(op, _)| op == p),
+                "{p}: no offered id walked"
+            );
+        }
+        // Recall control: an id typed from memory fails the authority.
+        assert!(!yoagent_vouches("openai", "gpt-made-up-1"));
+        assert!(!yoagent_vouches("groq", "llama-4-maverick-17b"));
     }
 
     /// #1166: a retired provider is never also listed, and every retired row
