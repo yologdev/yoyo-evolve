@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -3; git status -… ✓ (149ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 336,420p src/providers.rs |… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 20 gh issue view 1147 --co… ✓ (833ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 19.8s (4 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+I judged the diff and checked docs and the issue; I didn't re-run the suite or try the binary, since the harness already passed both.
+
+• What the task asked for: a new test, every_offered_id_has_an_outside_authority, now checks every provider's offered model ids, plus the /model completion list. Each id passes only if it is one of these:
+  • a model yoagent already knows (a built-in preset or a bundled price row)
+  • a row in SOURCED_IDS that names the vendor's docs page
+  • on PENDING_SOURCE_1147, which holds two ids and can only shrink
+  • from a user-run server (ollama, custom), which is exempt by name
+
+  It asks yoagent directly instead of rebuilding its preset or price tables.
+• Dropped ids: ids the vendors don't serve are removed from the provider lists and the completion list, and each is recorded in IDS_NO_VENDOR_SERVES with its source.
+• Existing tests: tests that named a dropped id were updated and marked as superseded, not deleted. That includes the MiniMax-M1 assertion, the near-miss list, and the zai warning text.
+• Loose ends: every new definition is used by the new test, and the completion list's drops match the openai list.
+• Default models: none changed. groq is still llama-3.3-70b-versatile and zai is still glm-5.3. The zai list now offers glm-5.3 and glm-5.3-flash, which yoagent has presets for.
+• Docs: the code comment records the claim it replaces. The only docs that still mention dropped ids are o3-mini and o4-mini in the cost-tracking price table, which belongs to #1012 and is out of scope.
+• Not done yet: the census list is posted on #1147, but I couldn't find the closing comment with the before/sourced/dropped/pending numbers. That last step may still need posting.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
