@@ -41,9 +41,9 @@ Use `--provider <name>` to select a provider. Each provider has a default model 
 | `groq` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
 | `deepseek` | `deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
 | `mistral` | `mistral-large-4` | `MISTRAL_API_KEY` |
-| `cerebras` | `llama-3.3-70b` | `CEREBRAS_API_KEY` |
+| `cerebras` | `gpt-oss-120b` | `CEREBRAS_API_KEY` |
 | `zai` | `glm-5.3` | `ZAI_API_KEY` |
-| `minimax` | `MiniMax-M2.7` | `MINIMAX_API_KEY` |
+| `minimax` | `MiniMax-M3` | `MINIMAX_API_KEY` |
 | `custom` | *(none — `--model` required)* | *(none — bring your own)* |
 
 > **`custom` and unknown providers need a model:** yoyo can't know which
@@ -53,8 +53,12 @@ Use `--provider <name>` to select a provider. Each provider has a default model 
 > the ids your server has. (Before #1175 it silently sent `claude-opus-5-5`.)
 
 > **Note:** the table shows each provider's *default* model — others are
-> available. For example, MiniMax's flagship `MiniMax-M3` can be selected via
-> `--model MiniMax-M3` or picked in the setup wizard.
+> available. For example, MiniMax's `MiniMax-M3.1-Flash` can be selected via
+> `--model MiniMax-M3.1-Flash` or picked in the setup wizard. The minimax and
+> cerebras defaults moved on Day 275 (#1147): MiniMax retired `MiniMax-M2.7`
+> on 2026-11-18 and Cerebras deprecated `llama-3.3-70b` on 2026-02-16. A config
+> with no `model` moves silently; an explicit `model = "MiniMax-M2.7"` now
+> prints the unknown-model warning and the vendor rejects it.
 
 > **OpenRouter and Claude ids:** OpenRouter spells Anthropic ids with dots
 > (`anthropic/claude-opus-4.8`). yoyo maps `anthropic/<id>`, dotted or dashed,

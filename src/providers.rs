@@ -98,9 +98,12 @@ pub fn find_provider_key(
 /// checked against vendor pages and dropped are in `IDS_NO_VENDOR_SERVES`
 /// (tests below, #1147). Superseded (Day 275): this said "the non-Claude rows
 /// are otherwise unsourced yet". Now `every_offered_id_has_an_outside_authority`
-/// walks every provider: each offered id needs a yoagent preset or price row,
-/// a vendor-docs row in `SOURCED_IDS`, or a place on the shrink-only
-/// `PENDING_SOURCE_1147` list (user-run servers exempt by name).
+/// walks every provider: each offered id needs a yoagent preset or price row
+/// or a vendor-docs row in `SOURCED_IDS` (user-run servers exempt by name).
+/// Superseded (Day 275, later): a third exit, the shrink-only
+/// `PENDING_SOURCE_1147` list, held the minimax and cerebras defaults until
+/// they were swapped; it is deleted, and
+/// `no_provider_default_is_pending_an_outside_authority` holds every default.
 pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
     match provider {
         // The default leads: the 404 hint's switch line names `[0]`, and the
@@ -178,15 +181,18 @@ pub fn known_models_for_provider(provider: &str) -> &'static [&'static str] {
             "mistral-small-latest",
             "codestral-latest",
         ],
-        "cerebras" => &["llama-3.3-70b"],
+        // #1147 (Day 275): llama-3.3-70b was deprecated 2026-02-16
+        // (IDS_NO_VENDOR_SERVES); these are the two ids on Cerebras's
+        // Shared-inference models overview (SOURCED_IDS).
+        "cerebras" => &["gpt-oss-120b", "qwen-3.8-27b"],
         // #1147 (Day 275): glm-4-plus/-air/-flash are absent from Z.ai's
         // pricing page (IDS_NO_VENDOR_SERVES); these two have yoagent presets.
         "zai" => &["glm-5.3", "glm-5.3-flash"],
         // #1147 (Day 275): MiniMax's chat API reference accepts only MiniMax-M3
-        // and MiniMax-M3.1-Flash, so M2.7-highspeed, M2.5, M2.5-highspeed and M1
-        // are dropped (IDS_NO_VENDOR_SERVES). M2.7 stays only as the default,
-        // pending a default swap (PENDING_SOURCE_1147 in the tests).
-        "minimax" => &["MiniMax-M3", "MiniMax-M2.7"],
+        // and MiniMax-M3.1-Flash. Every M2.x id and M1 is dropped
+        // (IDS_NO_VENDOR_SERVES); M2.7 was retired 2026-11-18 and stopped
+        // being the default the same day this list was emptied of it.
+        "minimax" => &["MiniMax-M3", "MiniMax-M3.1-Flash"],
         "bedrock" => &[
             "anthropic.claude-sonnet-4-6",
             "anthropic.claude-opus-5-5",
@@ -385,7 +391,10 @@ pub fn default_model_for_provider(provider: &str) -> String {
         "mistral" => "mistral-large-4".into(),
         // No preset by necessity: yoagent ships none for any cerebras id, so the
         // default runs on guessed limits and says so (#1119, `DEFAULT_WITHOUT_PRESET`).
-        "cerebras" => "llama-3.3-70b".into(),
+        // #1147 (Day 275): `gpt-oss-120b`, the id Cerebras's deprecation page
+        // recommends migrating to, over `llama-3.3-70b` (deprecated 2026-02-16).
+        // Users with `provider = "cerebras"` and no `model` silently move.
+        "cerebras" => "gpt-oss-120b".into(),
         // #1119 (Day 250): `glm-5.3`, Z.ai's current flagship, over the
         // 2024 flagship `glm-4-plus`. It has a `vendor_preset` (1M window,
         // 128K output, Z.ai's published cap) and a bundled price of
@@ -399,7 +408,10 @@ pub fn default_model_for_provider(provider: &str) -> String {
         "zai" => "glm-5.3".into(),
         // No preset by necessity: yoagent ships none for any minimax id, so the
         // default runs on guessed limits and says so (#1119, `DEFAULT_WITHOUT_PRESET`).
-        "minimax" => "MiniMax-M2.7".into(),
+        // #1147 (Day 275): `MiniMax-M3` over `MiniMax-M2.7`, which MiniMax
+        // retired 2026-11-18 (platform.minimax.io/docs/faq/models: requests
+        // "will no longer work"). Users with no `model` silently move.
+        "minimax" => "MiniMax-M3".into(),
         "bedrock" => "anthropic.claude-sonnet-4-6".into(),
         // The anthropic (and unknown-provider) default is `claude-opus-5-5` by
         // decision, checked Day 230 (#1037) rather than picked as "newest": it has
@@ -684,6 +696,18 @@ mod tests {
             "not accepted: platform.minimax.io/docs/api-reference/text-post's model \
              enum is [MiniMax-M3.1-Flash, MiniMax-M3]; /docs/guides/pricing lists no M1",
         ),
+        (
+            "minimax",
+            "MiniMax-M2.7",
+            "retired 2026-11-18: platform.minimax.io/docs/faq/models says API requests \
+             to the M2.5 and M2.7 families 'will no longer work' after that date",
+        ),
+        (
+            "cerebras",
+            "llama-3.3-70b",
+            "deprecated 2026-02-16: inference-docs.cerebras.ai/support/deprecation \
+             ('Deprecated qwen-3-32b and llama-3.3-70b', recommends GPT OSS 120B)",
+        ),
     ];
 
     /// A yoagent preset or bundled price row for `google`/`id`.
@@ -964,9 +988,10 @@ mod tests {
 
     #[test]
     fn test_minimax_default_model() {
-        // Deliberate pin: MiniMax-M3 is in the suggested list (issue #611) but
-        // the default stays M2.7 — changing the default is a separate decision.
-        assert_eq!(default_model_for_provider("minimax"), "MiniMax-M2.7");
+        // #1147 (Day 275): M2.7 was retired 2026-11-18, so the default moved
+        // to M3. Superseded pin, recorded: "the default stays M2.7, changing
+        // the default is a separate decision" (that decision is this one).
+        assert_eq!(default_model_for_provider("minimax"), "MiniMax-M3");
     }
 
     #[test]
@@ -1438,6 +1463,21 @@ mod tests {
             "platform.minimax.io/docs/api-reference/text-post (model enum)",
         ),
         (
+            "minimax",
+            "MiniMax-M3.1-Flash",
+            "platform.minimax.io/docs/faq/models (Available Models, LLM)",
+        ),
+        (
+            "cerebras",
+            "gpt-oss-120b",
+            "inference-docs.cerebras.ai/models/overview (Available Models, Model ID)",
+        ),
+        (
+            "cerebras",
+            "qwen-3.8-27b",
+            "inference-docs.cerebras.ai/models/overview (Available Models, Model ID)",
+        ),
+        (
             "bedrock",
             "amazon.nova-pro-v1:0",
             "docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html (Model ID)",
@@ -1446,26 +1486,6 @@ mod tests {
             "bedrock",
             "amazon.nova-lite-v1:0",
             "docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html (Model ID)",
-        ),
-    ];
-
-    /// #1147: offered ids with no outside authority yet. Shrink-only: an id
-    /// here must still be offered (so a drop removes its row), and an offered
-    /// id with no authority must be here (so none is added). Both are each
-    /// provider's default, so dropping them is a default swap, its own slice.
-    const PENDING_SOURCE_1147: &[(&str, &str, &str)] = &[
-        (
-            "cerebras",
-            "llama-3.3-70b",
-            "the default; inference-docs.cerebras.ai/support/deprecation says \
-             'Deprecated qwen-3-32b and llama-3.3-70b' (2026-02-16); /models/overview \
-             lists gpt-oss-120b and qwen-3.8-27b only",
-        ),
-        (
-            "minimax",
-            "MiniMax-M2.7",
-            "the default; absent from the text-post model enum and the pricing page, \
-             present in /docs/release-notes/models",
         ),
     ];
 
@@ -1478,10 +1498,7 @@ mod tests {
         let mut failing = Vec::new();
         for (p, id) in &offered {
             let sourced = SOURCED_IDS.iter().any(|(sp, sid, _)| sp == p && sid == id);
-            let pending = PENDING_SOURCE_1147
-                .iter()
-                .any(|(pp, pid, _)| pp == p && pid == id);
-            if USER_RUN_PROVIDERS.contains(p) || yoagent_vouches(p, id) || sourced || pending {
+            if USER_RUN_PROVIDERS.contains(p) || yoagent_vouches(p, id) || sourced {
                 continue;
             }
             failing.push(format!(
@@ -1489,8 +1506,10 @@ mod tests {
             ));
         }
         assert!(failing.is_empty(), "{}", failing.join("\n"));
-        // Shrink-only, and no stale or redundant row in either table.
-        for (p, id, why) in SOURCED_IDS.iter().chain(PENDING_SOURCE_1147) {
+        // No stale or redundant row. #1147 (Day 275): the shrink-only
+        // PENDING_SOURCE_1147 table emptied and was deleted, so an unvouched
+        // id now has exactly two exits: a SOURCED_IDS row or removal.
+        for (p, id, why) in SOURCED_IDS {
             assert!(
                 offered.contains(&(*p, *id)),
                 "{p}/{id} is no longer offered: delete its row ({why})"
@@ -1500,16 +1519,6 @@ mod tests {
                 "{p}/{id}: yoagent now vouches; delete its row"
             );
         }
-        for (p, id, _) in PENDING_SOURCE_1147 {
-            assert!(
-                !SOURCED_IDS.iter().any(|(sp, sid, _)| sp == p && sid == id),
-                "{p}/{id} is both sourced and pending"
-            );
-        }
-        assert!(
-            PENDING_SOURCE_1147.len() <= 2,
-            "PENDING_SOURCE_1147 only shrinks"
-        );
         // Anti-vacuous: the walk saw every non-user-run provider except
         // openrouter, which hand-lists no ids: it offers yoagent's own presets
         // (`known_model_ids_with_presets`), vouched for by construction.
@@ -1526,6 +1535,31 @@ mod tests {
         // Recall control: an id typed from memory fails the authority.
         assert!(!yoagent_vouches("openai", "gpt-made-up-1"));
         assert!(!yoagent_vouches("groq", "llama-4-maverick-17b"));
+    }
+
+    /// #1147 (Day 275): a fresh user with only `provider = ...` set runs on
+    /// the default, so the default needs an outside authority more than any
+    /// other offered id. Two defaults sat pending on retired/deprecated ids
+    /// (minimax MiniMax-M2.7, cerebras llama-3.3-70b) until this test.
+    #[test]
+    fn no_provider_default_is_pending_an_outside_authority() {
+        let mut failing = Vec::new();
+        for p in KNOWN_PROVIDERS
+            .iter()
+            .filter(|p| !USER_RUN_PROVIDERS.contains(p))
+        {
+            let id = default_model_for_provider(p);
+            let sourced = SOURCED_IDS.iter().any(|(sp, sid, _)| sp == p && *sid == id);
+            if !(yoagent_vouches(p, &id) || sourced) {
+                failing.push(format!(
+                    "{p}: default '{id}' has no yoagent row and no SOURCED_IDS row"
+                ));
+            }
+        }
+        assert!(failing.is_empty(), "{}", failing.join("\n"));
+        // Near-miss pins: the two swapped defaults, whole-value.
+        assert_eq!(default_model_for_provider("minimax"), "MiniMax-M3");
+        assert_eq!(default_model_for_provider("cerebras"), "gpt-oss-120b");
     }
 
     /// #1166: a retired provider is never also listed, and every retired row

@@ -46,7 +46,7 @@ yoyo supports multiple AI providers out of the box. Use the `--provider` flag to
 | Groq | `--provider groq` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
 | DeepSeek | `--provider deepseek` | `deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
 | Mistral | `--provider mistral` | `mistral-large-4` | `MISTRAL_API_KEY` |
-| Cerebras | `--provider cerebras` | `llama-3.3-70b` | `CEREBRAS_API_KEY` |
+| Cerebras | `--provider cerebras` | `gpt-oss-120b` | `CEREBRAS_API_KEY` |
 | Ollama | `--provider ollama` | `llama3.2` | *(none needed)* |
 | Custom | `--provider custom` | *(none)* | *(none needed)* |
 
