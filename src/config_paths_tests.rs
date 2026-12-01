@@ -1090,3 +1090,77 @@ fn skill_escape_refusal_message_sanitizes_names_and_caps_the_target() {
     );
     assert!(msg.contains('…'), "the cut must be marked in band: {msg}");
 }
+
+/// #1184 (Day 276): the `mcp` and `notify_command` rows read the executor's
+/// readers, so the prompt lists exactly what would run. The second half are
+/// shapes the old `lines()` walker listed although nothing runs them (its
+/// Day-276 differential, posted on #1184 before the edit).
+const MCP_ROW: &str = "MCP servers (external processes yoyo would start)";
+const NOTIFY_ROW: &str = "notify_command (a shell command run when a prompt finishes)";
+
+fn grants_of(text: &str) -> Vec<&'static str> {
+    project_trust_grants(text, false, false, false)
+}
+
+#[test]
+fn trust_prompt_lists_mcp_list_shapes_the_server_starter_runs() {
+    for text in [
+        "mcp = [\n  \"npx srv\",\n]\n",
+        "mcp = [\"npx srv\"] # filesystem\n",
+        "\"mcp\" = [\"npx srv\"]\n",
+    ] {
+        assert!(
+            !crate::config::parse_mcp_list_from_config(text).is_empty(),
+            "{text:?}"
+        );
+        assert_eq!(grants_of(text), vec![MCP_ROW], "{text:?}");
+    }
+}
+
+#[test]
+fn trust_prompt_omits_mcp_shapes_that_start_no_server() {
+    for text in [
+        "mcp = \"npx srv\"\n",
+        "mcp = []\n",
+        "[tools]\nmcp = [\"npx srv\"]\n",
+        "# mcp = [\"npx srv\"]\n",
+        "system_prompt = \"\"\"\nmcp = [\"npx srv\"]\n\"\"\"\n",
+    ] {
+        assert!(
+            crate::config::parse_mcp_list_from_config(text).is_empty(),
+            "{text:?}"
+        );
+        assert!(!grants_of(text).contains(&MCP_ROW), "{text:?}");
+    }
+}
+
+#[test]
+fn trust_prompt_lists_a_top_level_notify_command_in_either_key_spelling() {
+    for text in [
+        "notify_command = \"say done\"\n",
+        "\"notify_command\" = \"say done\"\n",
+    ] {
+        assert_eq!(grants_of(text), vec![NOTIFY_ROW], "{text:?}");
+    }
+}
+
+#[test]
+fn trust_prompt_omits_a_notify_command_yoyo_never_runs() {
+    for text in [
+        "[hooks]\nnotify_command = \"say done\"\n",
+        "[ui]\nnotify_command = \"say done\"\n",
+        "notify_command = { cmd = \"say done\" }\n",
+        "notify_command = \"\"\n",
+        "# notify_command = \"say done\"\n",
+        "system_prompt = \"\"\"\nnotify_command = \"say done\"\n\"\"\"\n",
+    ] {
+        assert_eq!(
+            crate::config::parse_notify_command_from_config(&crate::config::parse_config_file(
+                text
+            )),
+            None,
+            "{text:?}"
+        );
+        assert!(!grants_of(text).contains(&NOTIFY_ROW), "{text:?}");
+    }
+}

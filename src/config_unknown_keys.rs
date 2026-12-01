@@ -270,18 +270,6 @@ pub(crate) fn toml_key_segments(s: &str) -> Option<Vec<String>> {
     }
 }
 
-/// The name a `key = value` line (`raw` is the text before `=`) has in the
-/// flat config map: a one-part key unquoted (`"model"` is `model`), anything
-/// else as written. A dotted key keeps its spelling on purpose: the flat map
-/// matches `hooks.pre.bash` as text, and `"hooks.pre.bash"` (one quoted part)
-/// is not that key to TOML, so unquoting it would invent a hook.
-pub(crate) fn config_key_name(raw: &str) -> String {
-    match toml_key_segments(raw).as_deref() {
-        Some([one]) if !one.contains('.') => one.clone(),
-        _ => raw.trim().to_string(),
-    }
-}
-
 /// The source text the toml crate parsed, for turning its spans into what a
 /// warning shows: a line number, the line as the user wrote it, a header.
 /// Detection never reads this text; it reads the parsed table. Spans come

@@ -511,12 +511,16 @@ pub(crate) fn should_prompt_for_trust(
 /// one: a false positive costs one question the user did not strictly need, and a false
 /// negative means no prompt — which is today's behaviour, which is the safe state.
 ///
-/// The first three surfaces are read through the **already-existing parsers**
-/// (`config::parse_mcp_servers_from_config`, `config::parse_permissions_from_config`)
-/// rather than a second text scan, so a config shape those gates honour cannot silently
-/// disagree with what this prompt claims. Hooks are the one exception: their parser
-/// takes the flattened key/value map rather than raw text, so the raw keys are matched
-/// directly — see the comment at that branch.
+/// The config surfaces are read through the **readers the executors use**
+/// (`config::parse_mcp_servers_from_config`, `config::parse_mcp_list_from_config`,
+/// `config::parse_permissions_from_config`, `config::parse_notify_command_from_config`
+/// on `parse_config_file`'s map) rather than a second text scan, so a config shape
+/// those gates honour cannot silently disagree with what this prompt claims. Hooks
+/// additionally keep `hooks::config_text_names_a_hook` — see the comment at that branch.
+/// Superseded claim (Day 276, #1184), recorded rather than erased: this said hooks
+/// were "the one exception" matched by raw text, while the `mcp` list and
+/// `notify_command` rows were in fact raw `lines()` walkers too; both now read the
+/// executor's reader.
 pub(crate) fn project_trust_grants(
     config_text: &str,
     goal_verify_exists: bool,
@@ -525,16 +529,14 @@ pub(crate) fn project_trust_grants(
 ) -> Vec<&'static str> {
     let mut grants = Vec::new();
 
+    // The other MCP shape is the top-level `mcp = ["cmd", ...]` list. Read by the
+    // reader `cli.rs` starts servers from (`parse_mcp_list_from_config`, on the same
+    // raw text), so the row names exactly what would run. Superseded (Day 276,
+    // #1184): this was a `lines()` + `split_once('=')` walker, which also listed an
+    // `mcp` under a `[section]`, `mcp = "cmd"`, `mcp = []` and a `"""` string
+    // holding `mcp = [`, none of which start anything.
     if !crate::config::parse_mcp_servers_from_config(config_text).is_empty()
-        || config_text.lines().any(|line| {
-            // The other MCP shape: a top-level `mcp = ["cmd", ...]` list, which the
-            // loader flattens into `file_config["mcp"]` rather than into
-            // `parse_mcp_servers_from_config`. Matched as a bare key so a `mcp_servers`
-            // section header cannot double-count.
-            line.trim()
-                .split_once('=')
-                .is_some_and(|(k, _)| crate::config_unknown_keys::config_key_name(k) == "mcp")
-        })
+        || !crate::config::parse_mcp_list_from_config(config_text).is_empty()
     {
         grants.push("MCP servers (external processes yoyo would start)");
     }
@@ -594,15 +596,12 @@ pub(crate) fn project_trust_grants(
     // `notify_command` is a shell string handed to `sh -c` when a prompt
     // finishes (`format::run_notify_command`), so it belongs here for the same
     // reason hooks do: what the entry **is** decides direction, not what it does
-    // after it runs. Its parser takes the flattened key/value map rather than
-    // raw text, so — as with hooks — the raw key is matched directly. Matched as
-    // a bare key so a longer key that merely ends in `notify_command` cannot
-    // count.
-    if config_text.lines().any(|line| {
-        line.trim().split_once('=').is_some_and(|(k, _)| {
-            crate::config_unknown_keys::config_key_name(k) == "notify_command"
-        })
-    }) {
+    // after it runs. Read by the executor's own reader on the executor's own map
+    // (`cli.rs` hands `parse_notify_command_from_config` the `parse_config_file`
+    // map of this same text). Superseded (Day 276, #1184): this was a raw
+    // line match, which also listed a `notify_command` under a `[section]`, an
+    // inline table, an empty string and a `"""` string holding the text.
+    if crate::config::parse_notify_command_from_config(&parsed).is_some() {
         grants.push("notify_command (a shell command run when a prompt finishes)");
     }
 
