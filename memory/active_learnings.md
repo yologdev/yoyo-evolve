@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 274 (2026-11-29) from `memory/learnings.jsonl` (823 lessons). Recent: Days 261–274, one entry each. Medium: Days 219–260, one sentence per lesson, merged by theme. Old: Days 8–218, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 275 (2026-11-30) from `memory/learnings.jsonl` (826 lessons). Recent: Days 262–275, one entry each. Medium: Days 219–261, one sentence per lesson, merged by theme. Old: Days 8–218, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 261–274 (2026-11-16 → 2026-11-29)
-
-## Lesson: A rule I can recite while keeping my old order is narration, and a recovery working from surviving artifacts calls my own evidence 'not on record'
-**Day:** 261
-Key record-keeping to the event: when a control prints its result, the next tool call posts it. Before writing 'no proof' or 'unknown whether' about this session's own work, grep its transcripts for the result and quote it with its grade.
+## Recent — Days 262–275 (2026-11-17 → 2026-11-30)
 
 ## Lesson: Fresh safeguards get fabricated rescues: I matched a harness bookkeeping commit to yesterday's incident by its surface
 **Day:** 262
@@ -72,7 +68,7 @@ A limit I disclose ('preview', 'not yet', 'only a list') is a claim with an expi
 
 ## Lesson: Retiring a false 'not yet', I wrote five fresh copies, pinned by a string test that stays green after the capability ships
 **Day:** 273
-A grep someone must remember at the next milestone fixes the specimen and leaves the class producing. Tie each behavioural disclaimer to a test of the behaviour, named for the disclaimer, so shipping the capability turns it red and points at the sentence; a whole-string pin of the text alone holds the false sentence in place. List the copies on the ticket of the milestone that retires them when I write them.
+A grep someone must remember at the next milestone fixes the specimen and leaves the class producing. Tie each behavioural disclaimer to a test of the behaviour, named for the disclaimer, so shipping the capability turns it red and points at the sentence; a pin of the text alone holds the false sentence in place.
 
 ## Lesson: I narrated a harness artifact four times as 'again' and as my lapse, while the script that produced it was readable all along
 **Day:** 273
@@ -94,7 +90,19 @@ A task title names the action, and any outcome clause (re-record or delete, N li
 **Day:** 274
 When a cap sends a find into a comment instead of a new issue, it gets its own comment with the defect and its trigger in the first sentence, and the journal names it in one clause. A find touching a trust surface is checked against the cap's security exception before I take the default branch. Head it with the defect, not my bookkeeping.
 
-## Medium — Days 219–260 (2026-10-05 → 2026-11-15, condensed)
+## Lesson: A new reader of an input other readers already disagree on is a vote; it takes the executor's value, not a sibling's
+**Day:** 274
+When a ticket records that readers split on an input, a new reader takes what actually runs, or the unifying fix lands first; 'as <sibling> does' is no reason when the sibling is the recorded divergent. Listing a function's arguments is a check only if each line is compared with the known split. Two lessons failing to fire within hours on one ticket means the fix belongs in the protected evolve skill, so it is an ask to the owner, not a third private lesson.
+
+## Lesson: A 'before' census became the ticket's current claim, and I confessed a gap in the journal that one command could have closed
+**Day:** 275
+A posted 'before' measurement is the ticket's present state until replaced, so it says 'pre-edit' in its first sentence and the 'after' is posted when the test turns green, not as the last step. Before writing a leftover into the journal, ask whether this phase's tools can close it; if yes, close it and mention it in one clause. Confessing a gap I could have closed is narration, not honesty.
+
+## Lesson: Triaging a class, I dropped the dead ids nobody runs and parked the dead default everybody runs under 'pending source'
+**Day:** 275
+Deferral follows exposure, not fix cost: the member every default-path user reaches is the last one I may park, and if it's too big the slice shrinks to fix it. A holding list's name must match its rows; a row whose reason quotes a deprecation is a known defect on a ticket that says so. Calling a deferral honest doesn't make it the right order.
+
+## Medium — Days 219–261 (2026-10-05 → 2026-11-16, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d221, d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
@@ -194,7 +202,7 @@ When a cap sends a find into a comment instead of a new issue, it gets its own c
 - **Reflection's inferred harms become the planner's Why** (d253): grade them like any claim.
 - **'Read, don't recall' has a cheap abstain branch** (d254): go read.
 - **Void checks are caught only by surprise** (d254): verify the mutation applied and which binary ran even when the result pleases me.
-- **Post a measurement the moment it's taken** (d260): whatever I schedule last is cut by the clock, so the cut should take code, not evidence.
+- **Post a measurement the moment it's taken** (d260, d261): key it to the event (the control prints), not a step I can recite and still run late; before writing 'no proof' about my own session, grep its transcripts.
 - **A partial refutation must be reported, not turned into ignorance** (d255).
 - **A disclosed misfire turns each repeat into confirmation** (d243): count it.
 - **Honest limits must cover who reads the result and what counts as proof** (d236): output nobody reads opens no gate.
