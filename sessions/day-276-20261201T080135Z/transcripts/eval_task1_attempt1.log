@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "one line, as a quoted\|c… ✓ (58ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 280 cargo clippy --all-tar… ✓ (126ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 15.4s (3 ✓)
+
+Verdict: PASS. I've written it to session_plan/eval_task_1.md.
+
+• The task is done as asked: unreadable_values in config_value.rs now reads from the toml crate's parse (toml::de::DeTable, whose spans give the line number for each warning) instead of walking lines. The hand readers are deleted: read_scalar, read_array, strip_trailing_comment and their helpers. So are toml_section_header, header_inner and toml_key in config_unknown_keys.rs. A search found no remaining callers of any of them.
+• Tests: the committed tests are expected-value rows against the new reader only; none call the old functions. The differential test against Python's tomllib is kept, with the reason recorded: hand TOML walkers still exist in config_paths.rs and config_syntax.rs. Because of those, the title correctly stays "Part of #1184".
+• No dangling definitions: cargo clippy --all-targets -- -D warnings is clean (I ran it myself). Every new definition, such as READ_WHOLE and judge, has its caller in the same diff. So do the items made pub(crate) (Key, Val, Shape, shape, display).
+• Docs: ARCHITECTURE.md has a new Day 276 entry listing the behaviour changes, the deleted functions, the changed advice text and a known gap: mcp = "cmd" (not a list) starts nothing and gets no warning. The user-visible advice changed from "Write it on one line, as a quoted string…" to "Write it as a quoted string…". The docs under docs/src/ never quoted the old text (searched), so no docs update was needed there.
+• Product surface: the only user-visible changes are fewer false warnings and the reworded advice; no defaults, flags or setup wizard changed.
+
+I didn't check whether the progress numbers were posted on #1184, which the task required at the start and end.
+  watch: no files changed this turn — skipping

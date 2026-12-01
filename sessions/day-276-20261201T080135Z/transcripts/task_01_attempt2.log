@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --porcelain | head; g… ✓ (51ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The commit is in. What's left is to check fmt/clippy/tests and see whether the metric comments made it onto #1184.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (2.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both comments are posted. One last clippy and test pass on HEAD:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (4m 16s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -cE 'FAIL… ✓ (4m 17s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8m 43s (2 ✓)
+
+The task was already finished before the interruption. It is committed as c475f521, and I didn't need to redo anything. I re-ran the checks on that commit: cargo fmt --check, cargo clippy --all-targets -- -D warnings and cargo test all pass with no failures, and the working tree is clean.
+
+What the commit does:
+• New reader: unreadable_values no longer reads .yoyo.toml line by line. It now uses the toml crate's own parse (toml::de::DeTable, which keeps the line numbers the warnings need).
+• Deleted helpers: read_array and its helpers in config_value.rs, plus toml_section_header, header_inner and toml_key in config_unknown_keys.rs. None of them had a caller left.
+• Old test helper removed: legacy_flat_map called the old readers, so its checks became fixed expected values.
+• Tomllib differential test kept: it now checks the real readers, because some hand-written TOML readers still exist.
+• Comparison: the commit body has the old-vs-new table over a 50-document test set. 35 documents give the same result.
+• Behaviour changes:
+  • Strings written over several lines no longer trigger a false "unreadable" warning.
+  • Invalid TOML now gets the parser's own error message, instead of a guess from the line reader.
+  • Hooks are left to the hook reader to judge.
+  • The advice in the warning no longer says the value must be on one line, because that was no longer true.
+• Positive control: with the new reader neutered, the two relevant tests failed by name. After restoring it, all 406 config tests passed and the NEUTERED marker was gone.
+
+On #1184: the "pre-edit" count (3) and the "after" count (3 → 1) are both posted, plus a correction giving the commit hash after an amend. The one site left, config.rs:1736, splits the toml crate's error text for display and doesn't read config TOML.
+
+The title stays "Part of #1184" because three places still read TOML by hand, line by line: config_paths.rs:529 and :601 (the scans that decide what the trust prompt grants) and config_syntax.rs:41.
+  watch: no files changed this turn — skipping

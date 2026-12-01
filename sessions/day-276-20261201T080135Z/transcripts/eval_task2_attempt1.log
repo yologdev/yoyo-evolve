@@ -1,0 +1,37 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "build_agent_dispatch_t… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "build_agent_dispatch_t… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1570,1595p src/agent_buil… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR<=1588 && /^\s*(pub(\(cra…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1740,1760p src/agent_buil… ✓ (4ms)
+ ✓ (6ms)
+  ▶ $ cd /tmp && rm -rf evA evB && mkdir -p evA/.yoyo/agents evB/.yoyo/agents && git -… ✓ (12.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 45.8s (7 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+What changed:
+• When the session's agent tool is built, it now saves the directory it searched and what it found.
+• Inside a session, /doctor reads that record instead of searching the current directory again. It uses the tool's own live trust setting.
+• yoyo doctor, yoyo agents and --no-tools sessions have no record, so they still read the current directory.
+• /spawn workers don't overwrite the session's record.
+• commands_dev.rs is unchanged.
+
+Live run: I started the REPL in temp dir A (agent alpha) with --trust-project, ran /cd to dir B (agent beta plus a broken file), then /doctor. It printed Agents: 1 loaded; 1 need --trust-project (alpha). That names A's agent rather than B's, and says it needs trust because the /cd turned trust off.
+
+Checks:
+• Every new definition is used in this diff. The function that builds the agent tool is called from exactly one place, so the side, architect and editor agents can't overwrite the record.
+• Docs are updated in the same commit. That covers the "Known differences" section of docs/src/features/agents.md and the ARCHITECTURE.md entries for both changed files.
+• The tests match the task: a test that the row describes the tool's directory after /cd, a test for a declined trust prompt, and a near-miss check for each.
+
+Not checked here:
+• Positive control: I didn't rerun it.
+• #1261 comment: I didn't verify whether it was posted.
+
+Leftover: the in-session row still says see /agents , a REPL command that doesn't exist. This predates the change and ARCHITECTURE.md already records it.
+  watch: no files changed this turn — skipping
