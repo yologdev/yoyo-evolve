@@ -158,6 +158,17 @@ pub fn command_help(cmd: &str) -> Option<&'static str> {
              \x20 /docs serde\n\
              \x20 /docs tokio spawn",
         ),
+        "agents" => Some(
+            "/agents — List the named sub-agents this session's agent tool loaded\n\n\
+             Shows the .yoyo/agents/ and .claude/agents/ files the session's `agent`\n\
+             tool found when its tools were built: where each came from, whether it\n\
+             runs this session, and why any is held back (needs --trust-project,\n\
+             not usable, skipped, shadowed). Read-only.\n\n\
+             It reads the tool's own record, so after /cd it still describes the\n\
+             directory the tool searched. A session with no agent tool\n\
+             (--no-tools) says so. `yoyo agents` in a shell lists what a new\n\
+             session started in the current directory would load.",
+        ),
         "doctor" => Some(
             "/doctor — Run environment diagnostics\n\n\
              Checks your development environment and reports what's working,\n\
@@ -1419,6 +1430,7 @@ pub fn command_short_description(cmd: &str) -> Option<&'static str> {
         "def" => Some("Find where a symbol is defined"),
         "refs" => Some("Find where a symbol is used"),
         "diff" => Some("Show git changes"),
+        "agents" => Some("List the named sub-agents this session loaded"),
         "doctor" => Some("Run environment diagnostics"),
         "docs" => Some("Look up crate documentation"),
         "exit" => Some("Exit yoyo"),

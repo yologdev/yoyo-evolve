@@ -880,15 +880,63 @@ pub(crate) fn doctor_row(
     listing_cmd: &str,
 ) -> crate::commands_dev::DoctorCheck {
     if let Some(l) = loaded {
-        let trust = if session_trusted {
-            ListingTrust::Trusted
-        } else {
-            ListingTrust::Untrusted
-        };
-        return doctor_check(&l.discovery, &l.root, trust, listing_cmd);
+        return doctor_check(
+            &l.discovery,
+            &l.root,
+            session_trust(session_trusted),
+            listing_cmd,
+        );
     }
     let d = discover_agent_defs(cwd, home);
     doctor_check(&d, cwd, cwd_listing_trust(cwd, home), listing_cmd)
+}
+
+/// The trust a reader of the session's record uses (#1261): the session has
+/// already decided (flag, store, or its own prompt), so the tool's predicate
+/// is the whole answer and nothing is left to "ask first". One function, so
+/// `/doctor`'s row and `/agents` cannot read trust two ways.
+fn session_trust(session_trusted: bool) -> ListingTrust {
+    if session_trusted {
+        ListingTrust::Trusted
+    } else {
+        ListingTrust::Untrusted
+    }
+}
+
+/// The REPL `/agents` (#1261): the listing of what this session's `agent`
+/// tool loaded. Root, discovery and trust all come from the tool's record and
+/// predicate, the same inputs as the in-session `/doctor` row; nothing is
+/// rediscovered, so after `/cd` it still describes the tool's root. `None`
+/// (no record) means no `agent` tool was built in this session.
+pub(crate) fn session_agents_listing(
+    loaded: Option<&crate::agent_dispatch::LoadedAgents>,
+    session_trusted: bool,
+    models: &RunModels,
+) -> String {
+    let Some(l) = loaded else {
+        return "This session has no `agent` tool (for example, it was started with --no-tools), \
+                so no named sub-agent can run in it.\n\
+                `yoyo agents` (in a shell) lists what a session started there would load.\n"
+            .to_string();
+    };
+    let root = crate::cli::sanitize_for_display(&l.root.display().to_string());
+    format!(
+        "Loaded by this session's `agent` tool, searched from {root} when the session's tools \
+         were last built (a `/cd` alone does not rebuild them).\n\n{}",
+        render_agents_listing(&l.discovery, models, session_trust(session_trusted))
+    )
+}
+
+/// `/agents` in the REPL: print [`session_agents_listing`] for the live record.
+pub(crate) fn handle_session_agents(models: &RunModels) {
+    print!(
+        "{}",
+        session_agents_listing(
+            crate::agent_dispatch::loaded_agents().as_ref(),
+            crate::cli::is_trust_project(),
+            models,
+        )
+    );
 }
 
 /// The longest skip reason the doctor row prints, in bytes.

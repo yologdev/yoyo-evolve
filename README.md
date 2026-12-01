@@ -344,6 +344,7 @@ Create a `YOYO.md` (or `CLAUDE.md`) in your project root with build commands, ar
 | `/cost` | Show session cost breakdown |
 | `/diff` | Git diff summary of uncommitted changes |
 | `/docs <crate>` | Look up docs.rs documentation |
+| `/agents` | List the named sub-agents this session's agent tool loaded |
 | `/doctor` | Run environment diagnostics |
 | `/evolution [N]` | Show evolution history, session stats, and CI run status |
 | `/exit`, `/quit` | Exit yoyo |

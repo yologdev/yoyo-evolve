@@ -807,6 +807,7 @@ fn test_route_exhaustive_exact_matches() {
         ("/think", CommandRoute::Think),
         ("/health", CommandRoute::Health),
         ("/doctor", CommandRoute::Doctor),
+        ("/agents", CommandRoute::Agents),
         ("/test", CommandRoute::Test),
         ("/lint fix", CommandRoute::LintFix),
         ("/fix", CommandRoute::Fix),
@@ -878,4 +879,14 @@ fn test_route_effort() {
     assert_eq!(route_command("/effort low"), CommandRoute::Effort);
     assert_eq!(route_command("/effort high"), CommandRoute::Effort);
     assert_eq!(route_command("/effort medium"), CommandRoute::Effort);
+}
+
+/// #1261: `/doctor`'s Agents row points at `/agents` in the REPL, so the
+/// command must route and must not be reported as unknown.
+#[test]
+fn agents_routes_in_the_repl_and_is_not_unknown() {
+    assert_eq!(route_command("/agents"), CommandRoute::Agents);
+    assert_eq!(route_command("/agents "), CommandRoute::Agents);
+    assert!(!crate::commands::is_unknown_command("/agents"));
+    assert!(crate::commands::KNOWN_COMMANDS.contains(&"/agents"));
 }

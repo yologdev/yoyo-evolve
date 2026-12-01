@@ -69,6 +69,7 @@ pub const KNOWN_COMMANDS: &[&str] = &[
     "/commit",
     "/copy",
     "/cost",
+    "/agents",
     "/doctor",
     "/docs",
     "/export",

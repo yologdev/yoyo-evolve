@@ -628,6 +628,10 @@ pub fn cli_help_text() -> String {
         s,
         "    /cd <path>         Change the working directory (~ and relative paths)"
     );
+    let _ = writeln!(
+        s,
+        "    /agents            List the named sub-agents this session loaded"
+    );
     let _ = writeln!(s, "    /doctor            Run environment diagnostics");
     let _ = writeln!(
         s,
@@ -944,6 +948,9 @@ pub fn help_text() -> String {
     out.push_str("  /apply <file>      Apply a diff or patch file (--check for dry-run)\n");
     out.push_str("  /context [system|tokens|files]  Show loaded project context files\n");
     out.push_str("  /cd <path>         Change the working directory (~ and relative paths)\n");
+    out.push_str(
+        "  /agents            List the named sub-agents this session's agent tool loaded\n",
+    );
     out.push_str("  /doctor            Run environment diagnostics (git, API key, config, etc.)\n");
     out.push_str("  /init              Scan project and generate a YOYO.md context file\n");
     out.push_str(

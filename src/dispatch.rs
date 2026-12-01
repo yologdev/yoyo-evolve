@@ -53,6 +53,8 @@ pub(crate) enum CommandRoute {
     Undo,
     Health,
     Doctor,
+    /// #1261: what this session's `agent` tool loaded.
+    Agents,
     Test,
     LintFix,
     Lint,
@@ -158,6 +160,7 @@ pub(crate) fn route_command(input: &str) -> CommandRoute {
         "/think" => CommandRoute::Think,
         "/health" => CommandRoute::Health,
         "/doctor" => CommandRoute::Doctor,
+        "/agents" => CommandRoute::Agents,
         "/test" => CommandRoute::Test,
         "/security" => CommandRoute::Security,
         "/lint fix" => CommandRoute::LintFix,
@@ -667,6 +670,14 @@ async fn dispatch_dev_command(
                     api_key: ctx.agent_config.api_key.clone(),
                 },
             );
+            Some(CommandResult::Continue)
+        }
+        CommandRoute::Agents => {
+            crate::agent_defs::handle_session_agents(&crate::agent_defs::RunModels {
+                provider: ctx.agent_config.provider.clone(),
+                main_model: ctx.agent_config.model.clone(),
+                sub_agent_model: crate::config::configured_sub_agent_model(),
+            });
             Some(CommandResult::Continue)
         }
         CommandRoute::Test => {
@@ -1379,6 +1390,7 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
         // Dev/lint/test commands are handled by dispatch_dev_command above.
         CommandRoute::Health
         | CommandRoute::Doctor
+        | CommandRoute::Agents
         | CommandRoute::Test
         | CommandRoute::Security
         | CommandRoute::LintFix

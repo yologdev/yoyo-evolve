@@ -157,7 +157,9 @@ A status other than `runs` is followed by the full refusal and its remedy. The h
 
 The model is shown the way the `agent` tool would resolve it: `model: haiku → claude-…`, `model: llama3.1`, or `` model: haiku (falls back to deepseek-…: `haiku` is a Claude alias and the provider is deepseek) ``. `yoyo agents` reads `--provider`, `--model`, `--trust-project` and your config file the way a session does.
 
-There is no `/agents` command inside the REPL; run `yoyo agents` from a shell.
+### `/agents` (inside a session)
+
+Inside the REPL, `/agents` prints the same listing for what **this session's** `agent` tool loaded: the directory it searched from (the working directory when the session's tools were last built), the files it found, and each file's `status:` under the trust answer the session gave (after you decline the trust question, project agents say `needs --trust-project`, never "asks you first"). It reads the tool's own record rather than looking again, so after a `/cd` it still describes the directory the tool searched. A session started with `--no-tools` has no `agent` tool, and `/agents` says so instead of listing files. To see what a new session started in some directory would load, run `yoyo agents` there.
 
 ### The `yoyo doctor` Agents row
 
@@ -171,7 +173,7 @@ There is no `/agents` command inside the REPL; run `yoyo agents` from a shell.
 
 These are how yoyo behaves today:
 
-- **Which directory is read.** The `agent` tool finds agent files when the session's tools are built, from the working directory at that time, and `/cd` does not rebuild it. Inside a session, `/doctor`'s Agents row describes exactly what the tool loaded (same directory, same files, and the trust answer the session gave), even after a `/cd`. `yoyo agents` and `yoyo doctor` run outside any session and read the directory they run in, which is the directory a session started there would use. The exception is a session started with `--no-tools`: there is no `agent` tool, so its `/doctor` row reads the current directory. Tracked in [#1261](https://github.com/yologdev/yoyo-evolve/issues/1261).
-- **"asks first" after you said no.** In a session, `/doctor` reports the trust answer you gave, so after a no it says the agents need `--trust-project`. The exception is a `--no-tools` session: its row can still say that an interactive session here asks first. Tracked in [#1261](https://github.com/yologdev/yoyo-evolve/issues/1261).
+- **Which directory is read.** The `agent` tool finds agent files when the session's tools are built, from the working directory at that time, and `/cd` does not rebuild it. Inside a session, `/agents` and `/doctor`'s Agents row both describe exactly what the tool loaded (same directory, same files, and the trust answer the session gave), even after a `/cd`. `yoyo agents` and `yoyo doctor` run outside any session and read the directory they run in, which is the directory a session started there would use. The exception is a session started with `--no-tools`: there is no `agent` tool, so `/agents` says so, while its `/doctor` row reads the current directory. Tracked in [#1261](https://github.com/yologdev/yoyo-evolve/issues/1261).
+- **"asks first" after you said no.** In a session, `/agents` and `/doctor` report the trust answer you gave, so after a no they say the agents need `--trust-project`. The exception is the `/doctor` row of a `--no-tools` session: it can still say that an interactive session here asks first (`/agents` in that session lists nothing, so it cannot). Tracked in [#1261](https://github.com/yologdev/yoyo-evolve/issues/1261).
 - **No nested delegation.** A named agent cannot call another named agent; `Task` and `Agent` in a `tools` line are not granted.
 - **Ignored capabilities.** `mcpServers`, `skills`, `memory`, `background`, `effort` and the other keys in the ignored list have no effect; the agent runs without them.

@@ -1277,3 +1277,64 @@ fn in_session_doctor_row_after_a_declined_trust_prompt_does_not_say_asks_first()
     );
     assert_eq!(yes.detail, "1 loaded", "{yes:?}");
 }
+
+/// #1261: the REPL `/agents` lists what the session's `agent` tool loaded,
+/// from the tool's own record, so after `/cd B` it still describes A.
+#[test]
+fn repl_agents_listing_describes_the_tool_root_not_the_cwd_after_cd() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(a.path(), ".yoyo/agents/alpha.md", &agent("alpha", "d"));
+    write(b.path(), ".yoyo/agents/beta.md", &agent("beta", "d"));
+    let cell = std::sync::Mutex::new(None);
+    let tool_discovery = discover_agent_defs(a.path(), Some(home.path()));
+    crate::agent_dispatch::record_loaded(&cell, a.path(), &tool_discovery);
+    let loaded = cell.lock().unwrap().clone();
+    // `/cd B` moves the process cwd and not the tool. The cwd is not moved
+    // here (tests share one process): the listing takes the record as its
+    // only source, and the process cwd (the repo, no agents dir) is not A.
+    let out = super::session_agents_listing(loaded.as_ref(), true, &models());
+    assert!(out.contains("alpha"), "must list A's agent: {out}");
+    assert!(!out.contains("beta"), "must not list B's agent: {out}");
+    assert!(!out.contains("No named sub-agent files found"), "{out}");
+    // B, discovered from its own directory, is what a rediscovering reader
+    // would show instead: the near-miss the record must not turn into.
+    let from_b = discover_agent_defs(b.path(), Some(home.path()));
+    assert_eq!(from_b.agents[0].name, "beta");
+    assert!(
+        out.contains(&a.path().display().to_string()),
+        "must name the root the tool searched from: {out}"
+    );
+    assert!(out.contains("status: runs"), "{out}");
+}
+
+/// #1261: the listing's trust is the session's (the predicate the tool calls),
+/// not "a session here would ask": after a declined prompt it never says
+/// "asks you first".
+#[test]
+fn repl_agents_listing_uses_the_session_trust_verdict() {
+    let a = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(a.path(), ".yoyo/agents/alpha.md", &agent("alpha", "d"));
+    let cell = std::sync::Mutex::new(None);
+    let d = discover_agent_defs(a.path(), Some(home.path()));
+    crate::agent_dispatch::record_loaded(&cell, a.path(), &d);
+    let loaded = cell.lock().unwrap().clone();
+    let no = super::session_agents_listing(loaded.as_ref(), false, &models());
+    assert!(no.contains("status: needs --trust-project\n"), "{no}");
+    assert!(!no.contains("asks"), "{no}");
+    let yes = super::session_agents_listing(loaded.as_ref(), true, &models());
+    assert!(yes.contains("status: runs"), "{yes}");
+}
+
+/// #1261: a session with no `agent` tool (`--no-tools`) has no record. The
+/// listing says so, and does not describe what a session here would ask.
+#[test]
+fn repl_agents_listing_without_a_record_says_there_is_no_agent_tool() {
+    let out = super::session_agents_listing(None, false, &models());
+    assert!(out.contains("no `agent` tool"), "{out}");
+    assert!(out.contains("--no-tools"), "{out}");
+    assert!(!out.contains("asks"), "{out}");
+    assert!(!out.contains("status:"), "{out}");
+}

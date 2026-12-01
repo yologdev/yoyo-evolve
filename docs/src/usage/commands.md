@@ -320,6 +320,7 @@ Features:
 | `/spawn <task>` | Spawn a subagent with a fresh context to handle a task |
 | `/side <question>` | Quick question without tools — doesn't affect main conversation |
 | `/quick <question>` | Fast single-turn answer — no tools, no agent loop |
+| `/agents` | List the named sub-agents this session's `agent` tool loaded (see [Named agents](#named-agents)) |
 
 ### `/plan` — Architect mode & plan mode toggle
 
@@ -471,6 +472,8 @@ Replay re-launches the same task list as a fresh parallel fan-out (which records
 ### Named agents
 
 `yoyo agents` lists named agent files in Claude Code's format (Markdown with a `---` YAML frontmatter block holding `name` and `description`, and optionally `tools`, `disallowedTools`, `model` and `maxTurns`; the body is the agent's instructions), found in `.yoyo/agents/` and `.claude/agents/` from the current directory up to the repository root, then in `~/.yoyo/agents/` and `~/.claude/agents/`. Each file gets a `status:` line (`runs`, `needs --trust-project`, or `not usable: <reason>`), its resolved tools and model, and skipped or shadowed files are listed with the reason. When agent files exist, the model can delegate to one through a tool named `agent`. Project agent files run only in a trusted project (`--trust-project`, or a yes to the trust question). `yoyo doctor` has an `Agents` row summarising the same discovery. There is no REPL `/agents` command.
+
+Inside a session, `/agents` prints the same listing for what this session's `agent` tool loaded, from the tool's own record: the directory it searched when the session's tools were built (so a `/cd` does not change it) and the trust answer the session gave. A `--no-tools` session has no `agent` tool, and `/agents` says so.
 
 See [Named Agents](../features/agents.md) for the file format, where files are looked up, the trust rules, model and turn-limit resolution, and the frontmatter keys yoyo refuses.
 
