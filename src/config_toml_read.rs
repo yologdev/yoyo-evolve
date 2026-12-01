@@ -70,8 +70,9 @@ fn flat_text(v: &Value) -> String {
 /// The top-level `mcp = [...]` list (#1184): read from the parsed table, not
 /// from its flattened text. Kept as the hand reader left it: a string is its
 /// text, a bare value its TOML text (`1`, `true`); a list holding a list or
-/// table, or an `mcp` that is not a list, starts nothing (and
-/// `config_value`'s warning names the line).
+/// table starts nothing, and `config_value`'s warning names the line. An
+/// `mcp` that is not a list also starts nothing, and is NOT warned about
+/// (superseded claim, corrected Day 276: this comment said it was).
 pub(super) fn mcp_list_from_table(doc: &Table) -> Vec<String> {
     let Some(Value::Array(items)) = doc.get("mcp") else {
         return Vec::new();

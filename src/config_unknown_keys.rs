@@ -228,58 +228,6 @@ fn toml_key_part(p: &str) -> String {
     }
 }
 
-/// The header reader of `config_value`'s line walker, the last one left on
-/// #1184 (until Day 275 this module's own walker and, before that, every
-/// section parser used it; #1174): the text between the outer `[` and `]` of a header line, or `None`
-/// for a line that is not a header. A trailing `# comment` is legal TOML and is
-/// dropped first, but only outside quotes, so `[mcp_servers."a#b"]` keeps its
-/// name. `[[t]]` yields `[t]`, as the old `ends_with(']')` readers saw it, and
-/// `[x] y = 1` (not TOML) is still `None`. Before #1174 each parser required the
-/// line to END in `]`, so `[directories] # keep out` was no header at all and
-/// its `deny` list was dropped: a fence that failed open.
-///
-/// The name comes back the way TOML reads it (#1178): `[ directories ]`,
-/// `["directories"]` and `[mcp_servers . "fs"]` are `directories` and
-/// `mcp_servers.fs` (parts unquoted, joined by `.`). Text that is not a TOML
-/// key comes back trimmed, so the unknown-section warning still names it.
-pub(crate) fn toml_section_header(line: &str) -> Option<String> {
-    let inner = header_inner(line)?;
-    if inner.starts_with('[') && inner.ends_with(']') {
-        // An array table: the readers have always seen `[t]`; unchanged.
-        return Some(inner.to_string());
-    }
-    Some(toml_key(inner).unwrap_or_else(|| inner.trim().to_string()))
-}
-
-/// The text between a header line's brackets, as written.
-fn header_inner(line: &str) -> Option<&str> {
-    let line = line.trim();
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    let mut end = line.len();
-    for (i, c) in line.char_indices() {
-        match quote {
-            Some('"') if escaped => escaped = false,
-            Some('"') if c == '\\' => escaped = true,
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None => match c {
-                '"' | '\'' => quote = Some(c),
-                '#' => {
-                    end = i;
-                    break;
-                }
-                _ => {}
-            },
-        }
-    }
-    let head = line[..end].trim_end();
-    if head.len() < 2 || !head.starts_with('[') || !head.ends_with(']') {
-        return None;
-    }
-    Some(&head[1..head.len() - 1])
-}
-
 /// The parts of a TOML key as TOML reads them (#1178): bare
 /// (`A-Za-z0-9_-`), basic (`"..."`, escapes undone) or literal (`'...'`)
 /// parts joined by `.`, whitespace allowed around each. `None` if `s` is
@@ -320,11 +268,6 @@ pub(crate) fn toml_key_segments(s: &str) -> Option<Vec<String>> {
         }
         rest = after.strip_prefix('.')?.trim_start();
     }
-}
-
-/// A TOML key (or header) as one name: its parts joined by `.`.
-pub(crate) fn toml_key(s: &str) -> Option<String> {
-    toml_key_segments(s).map(|segs| segs.join("."))
 }
 
 /// The name a `key = value` line (`raw` is the text before `=`) has in the
@@ -370,22 +313,22 @@ impl Source<'_> {
     }
 }
 
-type Key<'i> = toml::Spanned<toml::de::DeString<'i>>;
-type Val<'i> = toml::Spanned<DeValue<'i>>;
+pub(crate) type Key<'i> = toml::Spanned<toml::de::DeString<'i>>;
+pub(crate) type Val<'i> = toml::Spanned<DeValue<'i>>;
 
 /// How a table (or value) was spelled, read off the parser's spans: a
 /// header's value span is the `[...]` / `[[...]]` that holds its key; a
 /// table named only by a dotted key (or implied by a deeper header) has the
 /// key's own span; an inline table or a plain value starts after its key.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Shape {
+pub(crate) enum Shape {
     Header,
     Dotted,
     Inline,
     Value,
 }
 
-fn shape(k: &Key, v: &Val) -> Shape {
+pub(crate) fn shape(k: &Key, v: &Val) -> Shape {
     let (ks, vs) = (k.span(), v.span());
     if vs.start < ks.start {
         Shape::Header
@@ -401,7 +344,7 @@ fn shape(k: &Key, v: &Val) -> Shape {
 /// A key path as the user would write it: one part as TOML read it (a part
 /// holding a `.` quoted, so it cannot read as a dotted key), several parts
 /// each bare when they can be, joined by `.`.
-fn display(path: &[String]) -> String {
+pub(crate) fn display(path: &[String]) -> String {
     match path {
         [one] if !one.contains('.') => one.clone(),
         _ => path
@@ -998,47 +941,6 @@ mod tests {
             &unknown_config_keys("[directories] # keep out\ndeyn = [\"/tmp\"]\n")[..],
             [UnknownKey::Key { key, section: Some(s), .. }] if key == "deyn" && s == "directories"
         ));
-    }
-
-    #[test]
-    fn toml_section_header_table() {
-        let rows: &[(&str, Option<&str>)] = &[
-            ("[directories]", Some("directories")),
-            ("  [directories]  ", Some("directories")),
-            ("[directories] # keep out", Some("directories")),
-            ("[directories]   #", Some("directories")),
-            ("[directories]#tight", Some("directories")),
-            // Old predicate: ends in `]`, so a header named `directories] # see [x`.
-            ("[directories] # see [x]", Some("directories")),
-            // The name as TOML reads it (#1178): parts unquoted and joined.
-            ("[mcp_servers.\"a#b\"]", Some("mcp_servers.a#b")),
-            ("[mcp_servers.\"a#b\"] # c", Some("mcp_servers.a#b")),
-            ("[mcp_servers.'a#b'] # c", Some("mcp_servers.a#b")),
-            (
-                "[model_pricing.\"a\\\"#b\"] # c",
-                Some("model_pricing.a\"#b"),
-            ),
-            ("[ directories ]", Some("directories")),
-            ("[\tdirectories ] # c", Some("directories")),
-            ("[\"directories\"]", Some("directories")),
-            ("[ mcp_servers . 'my fs' ]", Some("mcp_servers.my fs")),
-            // Not a TOML key: trimmed, so the warning can still name it.
-            ("[ my table ]", Some("my table")),
-            // Array tables: the old readers saw `[t]` as the inner text; unchanged.
-            ("[[array]]", Some("[array]")),
-            ("[[array]] # c", Some("[array]")),
-            ("[x] y = 1", None),
-            ("[x] = 1", None),
-            ("# [directories]", None),
-            ("deny = [\"[a]\"]", None),
-            ("[", None),
-            ("]", None),
-            ("", None),
-            ("[ñ] # ✓", Some("ñ")),
-        ];
-        for (line, want) in rows {
-            assert_eq!(toml_section_header(line).as_deref(), *want, "line {line:?}");
-        }
     }
 
     /// End to end through every section parser in config.rs (#1174): a

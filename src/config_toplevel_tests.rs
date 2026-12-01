@@ -7,31 +7,6 @@
 //! the key AND that the section's copy did not reach it.
 
 use super::parse_config_file;
-use std::collections::HashMap;
-
-/// HEAD's line loop, kept verbatim as the baseline the near-miss rows must
-/// still match (the reader it described is gone from production).
-fn legacy_flat_map(content: &str) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for line in content.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once('=') {
-            let key = crate::config_unknown_keys::config_key_name(key);
-            let value = crate::config_value::strip_trailing_comment(value);
-            let read = if value.starts_with('[') {
-                Ok(value.to_string())
-            } else {
-                crate::config_value::read_scalar(value)
-            };
-            let Ok(value) = read else { continue };
-            map.insert(key, value);
-        }
-    }
-    map
-}
 
 fn get(content: &str, key: &str) -> Option<String> {
     parse_config_file(content).get(key).cloned()
@@ -44,7 +19,6 @@ fn a_key_under_a_section_never_overrides_the_top_level_one() {
     assert_eq!(get(doc, "model").as_deref(), Some("claude-a"));
     // The section's own keys are not top-level keys either.
     assert_eq!(get(doc, "command"), None);
-    assert_eq!(legacy_flat_map(doc)["model"], "claude-b", "HEAD's reading");
 }
 
 #[test]
@@ -59,10 +33,6 @@ fn a_key_only_under_a_header_is_absent() {
         ("[[servers]]\nmodel = \"x\"\n", "model"),
     ] {
         assert_eq!(get(doc, key), None, "{doc:?}");
-        assert!(
-            legacy_flat_map(doc).contains_key(key),
-            "HEAD leaked {doc:?}"
-        );
     }
 }
 
@@ -87,18 +57,19 @@ fn plain_top_level_keys_read_as_they_did_at_head() {
                fallback = \"\"\n\
                mcp = [\"npx a\", \"b, c\"] # servers\n";
     let new = parse_config_file(doc);
-    let old = legacy_flat_map(doc);
-    for key in [
-        "provider",
-        "model",
-        "base_url",
-        "max_tokens",
-        "temperature",
-        "auto_watch",
-        "api_key",
-        "fallback",
+    // What HEAD's line loop read for each key (its baseline function went
+    // with config_value's hand readers, Day 276; these are its outputs).
+    for (key, want) in [
+        ("provider", "anthropic"),
+        ("model", "claude-opus-5-5"),
+        ("base_url", "http://127.0.0.1:9/v1"),
+        ("max_tokens", "4096"),
+        ("temperature", "0.5"),
+        ("auto_watch", "true"),
+        ("api_key", "sk-A"),
+        ("fallback", ""),
     ] {
-        assert_eq!(new.get(key), old.get(key), "{key}");
+        assert_eq!(new.get(key).map(String::as_str), Some(want), "{key}");
     }
     assert_eq!(
         new["fallback"], "",
@@ -135,11 +106,6 @@ fn hook_keys_reach_the_hook_reader_in_every_toml_spelling() {
     ] {
         assert_eq!(get(doc, "hooks.pre.bash"), want, "{doc:?}");
     }
-    // HEAD read the documented spelling the same way.
-    assert_eq!(
-        legacy_flat_map("hooks.pre.bash = \"echo hi\"\n").get("hooks.pre.bash"),
-        want.as_ref()
-    );
     // A hook-looking key under another section is that section's key.
     assert_eq!(
         get("[x]\nhooks.pre.bash = \"echo hi\"\n", "hooks.pre.bash"),
@@ -148,11 +114,23 @@ fn hook_keys_reach_the_hook_reader_in_every_toml_spelling() {
 }
 
 #[test]
-fn the_repos_own_config_reads_identically() {
+fn the_repos_own_config_reads_only_top_level_values() {
+    // Superseded (Day 276): this compared against HEAD's line loop, which
+    // went with config_value's hand readers. What it guarded, stated directly:
+    // provider and model are read, and every key is a top-level value.
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/.yoyo.toml"))
         .expect("the repo's .yoyo.toml");
-    assert_eq!(parse_config_file(&text), legacy_flat_map(&text));
-    assert!(parse_config_file(&text).contains_key("model"));
+    let map = parse_config_file(&text);
+    let table: toml::Table = text.parse().expect("the repo's .yoyo.toml is TOML");
+    for key in ["provider", "model"] {
+        assert!(map.get(key).is_some_and(|v| !v.is_empty()), "{key}");
+    }
+    for key in map.keys().filter(|k| !k.starts_with("hooks.")) {
+        assert!(
+            table.get(key).is_some_and(|v| !v.is_table()),
+            "{key} is not a top-level value"
+        );
+    }
 }
 
 #[test]

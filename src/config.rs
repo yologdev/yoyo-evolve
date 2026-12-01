@@ -2512,14 +2512,11 @@ env = { API_KEY = "secret" }
     #[test]
     fn test_parse_config_file_lone_quote_does_not_panic() {
         // `value[1..value.len() - 1]` panicked on a one-char value. Since
-        // #1177 an unterminated string is refused (left out, warned about at
-        // load) rather than read as the quote character itself.
+        // #1184 the file is not TOML, so it configures nothing (the loader
+        // refuses it with the parser's error) rather than reading the quote.
         let parsed = parse_config_file("k = \"");
         assert_eq!(parsed.get("k"), None);
-        assert_eq!(
-            crate::config_value::read_scalar("\""),
-            Err("an unterminated string")
-        );
+        assert!(toml_parse_error(".yoyo.toml", "k = \"").is_some());
     }
 
     #[test]
