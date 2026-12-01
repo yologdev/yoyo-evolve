@@ -251,7 +251,7 @@ pub struct Shadowed {
     pub by: PathBuf,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Discovery {
     pub agents: Vec<AgentDef>,
     pub skipped: Vec<Skipped>,
@@ -848,15 +848,47 @@ pub(crate) fn listing_trust(
     }
 }
 
-/// The doctor row for a reader started in the process cwd: the same root
-/// (`std::env::current_dir`) and trust input ([`cwd_listing_trust`])
-/// `handle_agents_command` uses, so the row and `yoyo agents` agree.
+/// The doctor row. Inside a session (#1261) it describes what the session's
+/// `agent` tool loaded ([`crate::agent_dispatch::loaded_agents`]): `/cd` moves
+/// the process cwd without rebuilding that tool, so rediscovering from the cwd
+/// could list agents the model cannot call. With no session (`yoyo doctor`) it
+/// uses the process cwd, the root a session started here would use.
 pub(crate) fn doctor_check_here(listing_cmd: &str) -> crate::commands_dev::DoctorCheck {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = crate::config::home_dir();
-    let d = discover_agent_defs(&cwd, home.as_deref());
-    let trust = cwd_listing_trust(&cwd, home.as_deref());
-    doctor_check(&d, &cwd, trust, listing_cmd)
+    let loaded = crate::agent_dispatch::loaded_agents();
+    let session_trusted = crate::cli::is_trust_project();
+    doctor_row(
+        loaded.as_ref(),
+        &cwd,
+        home.as_deref(),
+        session_trusted,
+        listing_cmd,
+    )
+}
+
+/// The row from explicit inputs, so a test can move "the cwd" without moving
+/// the process's. `loaded` is the session tool's record; when present, the
+/// root, the discovery and the trust (the tool's own live predicate,
+/// `cli::is_trust_project`, passed as `session_trusted`) all come from the
+/// session, never from `cwd`. Without it: the `yoyo agents` inputs.
+pub(crate) fn doctor_row(
+    loaded: Option<&crate::agent_dispatch::LoadedAgents>,
+    cwd: &Path,
+    home: Option<&Path>,
+    session_trusted: bool,
+    listing_cmd: &str,
+) -> crate::commands_dev::DoctorCheck {
+    if let Some(l) = loaded {
+        let trust = if session_trusted {
+            ListingTrust::Trusted
+        } else {
+            ListingTrust::Untrusted
+        };
+        return doctor_check(&l.discovery, &l.root, trust, listing_cmd);
+    }
+    let d = discover_agent_defs(cwd, home);
+    doctor_check(&d, cwd, cwd_listing_trust(cwd, home), listing_cmd)
 }
 
 /// The longest skip reason the doctor row prints, in bytes.

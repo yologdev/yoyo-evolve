@@ -36,7 +36,9 @@
 //! "every named agent runs on the `sub_agent` child model". Not here yet: a
 //! REPL `/agents`, nested delegation, and the docs page (milestone 4).
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use yoagent::types::{AgentTool, Content, ToolContext, ToolError, ToolResult};
 use yoagent::SharedState;
@@ -487,10 +489,60 @@ pub(crate) fn build_agent_dispatch_tool(
         None => std::env::current_dir().ok()?,
     };
     let discovery = discover_agent_defs(&start, crate::config::home_dir().as_deref());
+    if !BUILDING_WORKER.with(Cell::get) {
+        record_loaded(&LOADED_AGENTS, &start, &discovery);
+    }
     let tool = AgentDispatchTool::new(discovery.agents, crate::cli::is_trust_project, |def, r| {
         Some(build_child(config, def, r, shared_state))
     })?;
     Some(Box::new(tool))
+}
+
+/// What the session's `agent` tool discovered (#1261): the root and the
+/// discovery, recorded each time the session's agent is built (startup, and
+/// every rebuild such as `/model`). `/cd` does not rebuild, so this, not the
+/// process cwd, is what the in-session `/doctor` Agents row must describe.
+#[derive(Debug, Clone)]
+pub(crate) struct LoadedAgents {
+    pub root: PathBuf,
+    pub discovery: crate::agent_defs::Discovery,
+}
+
+static LOADED_AGENTS: Mutex<Option<LoadedAgents>> = Mutex::new(None);
+
+thread_local! {
+    /// Set while a `/spawn` worker's agent is built: that tool is not the
+    /// session's, so its discovery must not replace the session's record.
+    static BUILDING_WORKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Write one build's discovery into `cell` (the session record in
+/// production, a local cell in tests: other tests build agents in parallel).
+pub(crate) fn record_loaded(
+    cell: &Mutex<Option<LoadedAgents>>,
+    root: &std::path::Path,
+    discovery: &crate::agent_defs::Discovery,
+) {
+    if let Ok(mut slot) = cell.lock() {
+        *slot = Some(LoadedAgents {
+            root: root.to_path_buf(),
+            discovery: discovery.clone(),
+        });
+    }
+}
+
+/// The session tool's record, or `None` when no session agent was built in
+/// this process (`yoyo doctor`, `yoyo agents`, `--no-tools`).
+pub(crate) fn loaded_agents() -> Option<LoadedAgents> {
+    LOADED_AGENTS.lock().ok()?.clone()
+}
+
+/// Build a `/spawn` worker's agent without touching the session's record.
+pub(crate) fn build_worker_agent(config: &AgentConfig) -> yoagent::agent::Agent {
+    BUILDING_WORKER.with(|w| w.set(true));
+    let agent = config.build_agent();
+    BUILDING_WORKER.with(|w| w.set(false));
+    agent
 }
 
 /// The inner tool's flavor. Its name and description are never shown to the

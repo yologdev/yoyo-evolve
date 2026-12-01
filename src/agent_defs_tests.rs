@@ -1209,3 +1209,71 @@ fn doctor_row_never_carries_a_body_or_description() {
         assert!(!row.detail.contains(desc), "{}", row.detail);
     }
 }
+
+// ---- #1261: the in-session row describes what the agent tool loaded ----
+
+#[test]
+fn in_session_doctor_row_describes_the_tool_root_not_the_cwd_after_cd() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(a.path(), ".yoyo/agents/alpha.md", &agent("alpha", "d"));
+    write(b.path(), ".yoyo/agents/beta.md", &agent("beta", "d"));
+    write(b.path(), ".yoyo/agents/gamma.md", &agent("gamma", "d"));
+    write(b.path(), ".yoyo/agents/broken.md", "no frontmatter\n");
+    // What the tool's build records when the session starts in A ...
+    let cell = std::sync::Mutex::new(None);
+    let tool_discovery = discover_agent_defs(a.path(), Some(home.path()));
+    crate::agent_dispatch::record_loaded(&cell, a.path(), &tool_discovery);
+    let loaded = cell.lock().unwrap().clone();
+    // ... then `/cd B`: the cwd moves, the tool does not.
+    let row = super::doctor_row(
+        loaded.as_ref(),
+        b.path(),
+        Some(home.path()),
+        true,
+        "/agents",
+    );
+    assert_eq!(row.status, DoctorStatus::Pass, "{row:?}");
+    assert_eq!(
+        row.detail, "1 loaded",
+        "row must describe A, not B: {row:?}"
+    );
+    // Near-miss that must still read the cwd: no session record (`yoyo doctor`).
+    let shell = super::doctor_row(None, b.path(), Some(home.path()), true, "yoyo agents");
+    assert!(shell.detail.starts_with("2 loaded; "), "{shell:?}");
+    assert!(shell.detail.contains("broken.md"), "{shell:?}");
+}
+
+#[test]
+fn in_session_doctor_row_after_a_declined_trust_prompt_does_not_say_asks_first() {
+    let a = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(a.path(), ".yoyo/agents/alpha.md", &agent("alpha", "d"));
+    let cell = std::sync::Mutex::new(None);
+    let d = discover_agent_defs(a.path(), Some(home.path()));
+    crate::agent_dispatch::record_loaded(&cell, a.path(), &d);
+    let loaded = cell.lock().unwrap().clone();
+    // The session answered no: the tool's predicate is false, and the row
+    // must say what the tool will do, not that a session here would ask.
+    let row = super::doctor_row(
+        loaded.as_ref(),
+        a.path(),
+        Some(home.path()),
+        false,
+        "/agents",
+    );
+    assert_eq!(
+        row.detail, "1 loaded; 1 need --trust-project (alpha); see `/agents`",
+        "{row:?}"
+    );
+    // Near-miss: a session that said yes sees the agent as callable.
+    let yes = super::doctor_row(
+        loaded.as_ref(),
+        a.path(),
+        Some(home.path()),
+        true,
+        "/agents",
+    );
+    assert_eq!(yes.detail, "1 loaded", "{yes:?}");
+}

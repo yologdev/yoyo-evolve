@@ -946,7 +946,7 @@ pub async fn handle_spawn(
     }
 
     // Subagent inherits the same tools and permissions
-    let mut sub_agent = sub_config.build_agent();
+    let mut sub_agent = crate::agent_dispatch::build_worker_agent(&sub_config);
 
     // Run the task, bracketed by the write tap (#1014): what changed in the
     // main checkout outside the worktree while it ran. Before `-o` writes.
@@ -1122,7 +1122,7 @@ fn handle_spawn_bg(
 
     let handle = tokio::spawn(async move {
         let _wt_lock = wt_lock;
-        let mut sub_agent = sub_config.build_agent();
+        let mut sub_agent = crate::agent_dispatch::build_worker_agent(&sub_config);
         let mut bg_usage = Usage::default();
 
         let response = run_prompt(&mut sub_agent, &task_text, &mut bg_usage, &model)
