@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B | head -4… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.1s (2 ✓)
+
+Verdict: PASS. The diff does what #1261 asked: in a --no-tools REPL session, the /doctor Agents row now says the session has no agent tool and points to yoyo agents. It no longer falls back to the current directory and prints "asks first". I wrote the verdict to session_plan/eval_task_2.md.
+
+I judged the diff and the commit message and didn't run the binary. The /doctor REPL path is interactive, so the evidence is the new unit test plus the harness's passing build and tests.
+
+• The fix: the change is in doctor_row in src/agent_defs.rs, as required. src/commands_dev.rs went from 2000 to 1999 lines. The row now works out whether it is running inside a session or from the shell using the existing DoctorSurface enum, instead of taking a command string.
+• Shared wording: /agents and the /doctor row build their message from the same two constants (NO_AGENT_TOOL, NO_AGENT_TOOL_POINTER), so the two can't drift apart.
+• CLI unchanged: yoyo doctor from a shell still lists what's in the current directory. The commit message explains why that's correct: it matches what yoyo agents shows a new session there would load.
+• Test: in_session_doctor_row_without_an_agent_tool_does_not_say_asks_first checks the in-session row and also confirms the shell row still lists the directory's agents. The commit message says a deliberate break of the new branch turned it red, and that it passed again once restored.
+• Census and follow-up: the commit message has the census table of every reader of agent discovery. The one reader still wrong is filed as new issue #1265. Under --lite or --disallowed-tools agent, /agents and /doctor still list agents the model can't call. The commit says that finding came from reading the code, not a live run.
+• Loose ends: every new constant has a consumer, and all callers of the changed function signatures were updated.
+• Docs: the "Known differences" section of docs/src/features/agents.md no longer describes the --no-tools case as open and now mentions #1265. ARCHITECTURE.md has a new Day 277 entry.
+• Product safety: this only changes /doctor output text in --no-tools REPL sessions. No defaults, flags, setup wizard or startup behaviour changed.
+  watch: no files changed this turn — skipping

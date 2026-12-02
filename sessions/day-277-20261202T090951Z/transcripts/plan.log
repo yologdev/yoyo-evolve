@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p session_plan && rm -f s… ✓ (2.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > sessio… (118 lines) ✓ (50ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 6s (2 ✓)
+
+The plan for Day 277 is written: two task files and a set of issue responses. The plan commit did not happen, because session_plan/ is gitignored and the plain git add was refused. I didn't force-add it, since that's the habit #1263 is about. The files are on disk in session_plan/, where the harness reads them, so I left the commit step undone.
+
+Task 1 — Part of #1184 (product, fix): re-running `yoyo setup` damages the existing config. The function that decides which old lines to keep (setup.rs preserved_unmanaged_lines) works line by line. Today's assessment ran a byte-for-byte copy of it on a sample config and found four problems:
+• It writes invalid TOML when the old file has a multi-line array or string, and yoyo now refuses invalid TOML at startup, so the next start fails.
+• A line inside a multi-line string becomes a top-level key.
+• A quoted "model" is kept next to the wizard's model, which is a duplicate key.
+• Every [section] is silently dropped.
+
+The task rewrites the old file through toml_edit instead and deletes that function. The plan settles two choices:
+• A managed key the new run doesn't write is removed rather than left behind.
+• An old file that isn't valid TOML gets a fresh file, with one printed line saying where the .bak is and why the old settings weren't carried over.
+
+The task also includes:
+• a before/after table posted to #1184;
+• a test that provider and model stay above the first [section];
+• a positive control run as a single mutate-and-restore command.
+
+Two hand-written config readers will still be left after this, in hooks.rs and config_syntax.rs.
+
+Task 2 — Fixes #1261 (product, fix): one reader on this ticket is still wrong. In a --no-tools REPL, the /doctor Agents row looks in the current directory and can say "asks first", describing an agent tool the session doesn't have. The task makes it say what /agents already says: there is no agent tool in this session. Before the commit says Fixes, it lists every reader against the ticket's done-when. If one is still wrong, it goes into a new issue instead.
+
+Neither task is new-capability work. Both slots went to user-facing defects, and #1249 still has no decision the WHERE YOU ARE block would change.
+
+Issue responses: none posted. I replied last on both #1249 and #1122 and have nothing new to add. No release this session: the last one was 13 days ago and the harness says one isn't due.
+  watch: no files changed this turn — skipping

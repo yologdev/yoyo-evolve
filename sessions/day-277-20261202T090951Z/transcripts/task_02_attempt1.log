@@ -1,0 +1,101 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 840,1100p src/agent_defs.… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 20,45p src/commands_dev.r… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 140,165p src/commands_dev… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 470,500p src/agent_dispat… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "build_agent_dispatch_t…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "Known differences" -A30… ✓ (4ms)
+ ✓ (29ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 31.5s (7 ✓)
+
+Now the edits. First the test (failing to compile until the signature changes — that's the test-first step):
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (63 lines) ✓ (29ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ read src/agent_defs.rs:850..930 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn row\|^use \|use crat… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 986,1000p src/agent_defs.… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18.8s (4 ✓)
+
+Now the implementation.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (88 lines) ✓ (19.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (2m 0s)
+    │ Command timed out after 120s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 > /t… ✓ (5m 33s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "^test result" /tmp/t.lo… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 8m 6s (3 ✓, 1 ✗)
+
+Green. Now the positive control, as one atomic command (mutate → run → restore → status):
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_defs.rs /tmp/ad.bak… ✓ (1m 30s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1364p src/agent_defs_test… ✓ (28.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "discover_agent_defs(\|… ✓ (33ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 725,740p src/agent_dispat… ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 2m 19s (4 ✓)
+
+Control failed by name on the asks first assertion, then passed after the restore, and the tree is clean of markers. Now the docs:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (30ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 261p ARCHITECTURE.md | ta… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (66ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "DoctorSurface::Shell\|… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "run_doctor\|handle_doc… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 476,500p src/dispatch_sub… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1570,1600p src/agent_buil… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "BUILTIN_TOOL_NAMES: " -… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --label agent-self… ✓ (760ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/i… (12 lines) ✓ (2.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 41.7s (10 ✓)
+
+Adding the newly found gap to the docs' Known differences, so they don't claim more than the code does:
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (20ms)
+
+Final checks, then commit:
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo bu… ✓ (5m 56s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/m… (43 lines) ✓ (78ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '/^Census of agent-discov… ✓ (913ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 6m 17s (3 ✓)
+
+Fixed and committed as e776e2e6 (Fixes #1261). In a --no-tools REPL, the /doctor Agents row now says "This session has no agent tool (for example, it was started with --no-tools)" and points to yoyo agents, the same wording /agents uses. Build, all tests, clippy with -D warnings and the format check pass.
+
+What changed
+• src/agent_defs.rs: the in-session doctor row is told whether it is running inside a session or from the shell. If a session has no record of an agent tool, it no longer falls back to looking for agents in the current directory. The sentence now lives in one shared place that both /doctor and /agents print from, so they can't drift apart.
+• src/commands_dev.rs: one call site changed, which also brought the file down from 2000 to 1999 lines.
+• The CLI yoyo doctor still reads the directory it runs in, on purpose. It never builds an agent tool, and that directory is what a new session started there would use, so it matches yoyo agents. The commit message explains this.
+
+Test and positive control
+• New test in_session_doctor_row_without_an_agent_tool_does_not_say_asks_first. It also checks that yoyo doctor on the same directory still lists the directory's agents.
+• I disabled the new check in one combined command (break, run, restore). The test failed by name at its "asks first" assertion, then passed once restored, and no disabling marker was left in the code.
+
+Census of every reader
+The table of every place that reads agent discovery, with which directory it uses and what it says when trust was declined, is in the commit message and in a closing comment on #1261. It found one reader still wrong, which I filed as #1265. I found it by reading the code and didn't reproduce it in a live session. Under --lite or --disallowed-tools agent, the agent tool records what it found before it gets filtered out. So /agents and /doctor list agents the model can't actually call.
+
+Docs: the "Known differences" section of docs/src/features/agents.md no longer lists the --no-tools case as open and names #1265. ARCHITECTURE.md's agent_defs.rs entry marks the old "still open" note as superseded.
+  watch: no files changed this turn — skipping

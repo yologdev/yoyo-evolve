@@ -1,0 +1,184 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && gre… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,275p src/setup.rs && s… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 145,262p src/setup.rs; gr… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1140,1290p src/setup.rs; … ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 16,60p src/config_toml_wr… ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 31.8s (5 ✓)
+
+Pre-edit table first, with a scratch test (not committed) over the old function.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/s… (27 lines) ✓ (149ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash li… (28 lines) ✓ (48.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/setup.rs /tmp/setup.orig … ✓ (50.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -n 2p /tmp/pre_table.txt; echo ---; sed -n 3p /tmp/pre_table.txt; echo ---; … ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/p… (15 lines) ✓ (783ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 2m 2s (5 ✓)
+
+Now the helper. Let me check the end of the tests module in config_toml_write.rs.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 125,145p src/config_toml_… ✓ (22ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit src/config_toml_write.rs (1 → 33 lines)
+  + /// Rewrite an existing config for a `yoyo setup` re-run: every `(key, Some(v))`
+  + /// in `managed` becomes the top-level string `key = "v"`, every `(key, None)`
+  + /// is removed (a stale `api_key` or `base_url` the new run did not write is a
+  + /// defect, not caution), and everything else — comments, order, sections,
+  + /// multi-line strings and arrays — is kept byte-identical (#1184).
+  + ///
+  + /// An existing top-level value keeps its place and its comments; a new key is
+  + /// a root value, which `toml_edit` renders before the first `[section]` header.
+  + /// A managed key that names a table (`[model]`) or a dotted group is replaced
+  + /// by the plain value, because the wizard's answer is what the user just chose.
+  + pub fn rewrite_managed_keys(old: &str, managed: &[(&str, Option<&str>)]) -> Result<String, String> {
+  +     let mut doc = parse_for_edit(old)?;
+  +     for (key, value) in managed {
+  +         let Some(value) = value else {
+  +             doc.remove(key);
+  +             continue;
+  +         };
+  +         let mut new = Value::from(*value);
+  +         match doc.get_mut(key) {
+  +             Some(Item::Value(old)) => {
+  ... (13 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (97 lines) ✓ (1m 16s)
+  + /// Rewrite an existing config for a `yoyo setup` re-run: every `(key, Some(v))`
+  + /// in `managed` becomes the top-level string `key = "v"`, every `(key, None)`
+  + /// is removed (a stale `api_key` or `base_url` the new run did not write is a
+  + /// defect, not caution), and everything else — comments, order, sections,
+  + /// multi-line strings and arrays — is kept byte-identical (#1184).
+  + ///
+  + /// An existing top-level value keeps its place and its comments; a new key is
+  + /// a root value, which `toml_edit` renders before the first `[section]` header.
+  ... (13 more lines)
+ ✓ (1m 16s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 56s (3 ✓)
+
+Helper passes its tests. Now make the error one-line-friendly and wire it into setup.rs.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (28 lines) ✓ (32ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (63 lines) ✓ (37ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 105,108p src/setup.rs; se… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=105&&NR<=108{print NR":… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (15.9s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 38.7s (6 ✓)
+
+Builds. Now the existing setup tests that pinned the old behaviour:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo setup:: 2>… ✓ (27.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo setup:: 2>… ✓ (26.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (98 lines) ✓ (49.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 2m 8s (3 ✓)
+
+All 68 setup tests green. Positive control, one atomic command:
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/confi… (12 lines) ✓ (1m 31s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Sabotaged: rewrite_keeps_every_section ... FAILED; restored: 2 passed. Confirm restore, then docs and the size gate.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c SABOTAGE src/config_toml… ✓ (17ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 18,26p docs/src/getting-s… ✓ (14.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test module_size 2>… ✓ (376ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 24.9s (3 ✓)
+
+Setup.rs grew 95 (mostly the new end-to-end tests). I'll record that honestly in the register after fmt. Docs first:
+  ╭─ Turn 26 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "bak" docs/src/getting-s… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=21&&NR<=23{print NR": "… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (2.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (31ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^- \`setup.rs\`\|^- \`s… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (71ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 30.7s (6 ✓)
+
+The wizard's success line says "(unmanaged settings preserved)" — false in the invalid-old branch. Let me look:
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "unmanaged settings pres… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "save_config_to_file(\|…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "save_config_to_file(\|… ✓ (17ms)
+ ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "result" src/setup.rs | … ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 21.2s (4 ✓)
+
+I'll return the notice to the wizard so it replaces the "(unmanaged settings preserved)" line instead of contradicting it.
+  ╭─ Turn 35 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (69 lines) ✓ (37ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now make the invalid-old test assert the notice actually returned:
+  ╭─ Turn 36 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (16 lines) ✓ (26ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (1m 18s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 25s (2 ✓)
+
+My guess of the line number was wrong; the parser says line 2. Fix the expected values to what the parser reports:
+  ╭─ Turn 38 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/assert!(err.contains("… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (38.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (32.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (32.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (26.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && pkill -f "cargo test" ; sleep 2;… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 138p src/config_toml_writ… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '138s/lines.last()/lines.… ✓ (46.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup sh -c 'cargo test > /tmp/t… ✓ (2.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 13m 17s (8 ✓, 1 ✗)
+
+While that runs, the size register: setup.rs is now:
+  ╭─ Turn 47 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/setup.rs; grep -n '"sr… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '711s/("src\/setup.rs", 2… ✓ (39ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (4m 0s)
+  ▶ $ sleep 300; grep -E "EXIT=|FAILED|panicked" /tmp/test.log | head; grep -c "test r…
+  (interrupted)
+
