@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "no REPL \`/agents\`\|n… ✓ (37ms)
+  ▶ $ cd /tmp && rm -rf evt && mkdir -p evt/.yoyo/agents evt/.git && cd evt && printf … ✓ (325ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > sessio… (9 lines) ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 24.9s (3 ✓)
+
+Verdict: FAIL, written to session_plan/eval_task_2.md. The feature works; one docs sentence fails it.
+
+Why it fails: docs/src/usage/commands.md:474 still says "There is no REPL /agents command." The diff's new paragraph saying /agents exists sits right under it, so the page contradicts itself. The task said to retire that disclaimer in this same commit. Deleting the sentence is the whole fix.
+
+What checks out:
+• Live run: I started a REPL in a temp directory holding .yoyo/agents/alpha.md with --trust-project. /agents printed the listing headed "searched from /tmp/evt", with alpha and status: runs. I did not confirm the after-/cd case live: the line editor swallowed my scripted /cd, so the second /agents never ran. That case is covered only by the unit test, which records directory A and checks that the listing shows A's agent and not B's.
+• Implementation matches the task: it reuses render_agents_listing on the tool's saved record, with no second renderer and no fresh discovery. Trust goes through one session_trust() helper that the /doctor row also uses. The command routes in dispatch.rs and is in KNOWN_COMMANDS.
+• No dangling code: the new CommandRoute::Agents has all its match arms, and every new function has a caller in this diff.
+• Five source files, not three: the help text had to go in both help.rs and help_data.rs because existing tests require it. The ARCHITECTURE.md entry says so.
+• Other docs: the "Known differences" section in docs/src/features/agents.md was rewritten correctly. README, help text and a dated ARCHITECTURE.md entry were all added.
+• Product surface: it's a new read-only command with no change to defaults, flags or startup.
+  watch: no files changed this turn — skipping

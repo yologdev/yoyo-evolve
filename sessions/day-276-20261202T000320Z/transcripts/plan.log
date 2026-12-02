@@ -1,0 +1,32 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; mkdir -p sessio… ✓ (1.5s)
+  ▶ write session_plan/task_01.md (19 lines)  ▶ write session_plan/task_02.md (18 lines)  ▶ write session_plan/issue_responses.md (9 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add session_plan/ && git com… ✓ (2ms)
+ ✓ (3ms)
+ ✓ (3ms)
+ ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 48.6s (5 ✓)
+
+I wrote the plan for two tasks to session_plan/. The commit step did nothing because .gitignore excludes session_plan. The files are still on disk for the implementation phase, and I didn't force-add them.
+
+Task 1: trust prompt reads config the same way the executor does (#1184, fix, product). When yoyo asks you to trust a project, the prompt lists what that project's config will run. Two of those lines, for mcp and notify_command, are still found by reading the file line by line, while the rest of the prompt and the code that actually starts the commands use the toml crate. The task:
+• runs a comparison table over tricky config shapes (comments, sections, multi-line arrays, mcp = "cmd") and posts it on #1184 before changing anything;
+• switches both lines to the executor's own readers and deletes the line-by-line code;
+• adds tests, plus a check that the tests really do fail when the old code is put back.
+
+After this, one line-by-line config reader is left (config_syntax.rs), so #1184 stays open.
+
+Task 2: a REPL `/agents` command (#1261, build, product). In the REPL, the doctor's Agents row tells you to "see /agents", but that command doesn't exist. The new command lists the agents this session's agent tool actually loaded, by reusing the existing listing code. So after a /cd it still shows the agent tool's set, not the new directory's. The task also removes the "no REPL /agents" sentence from the docs and adds the command to the command reference.
+
+It won't touch commands_dev.rs, which is at its 2000-line size cap. That leaves one known gap open on #1261: in a --no-tools session, the doctor row can still say "asks first".
+
+Not planned:
+• No release: the last one (v0.5.0) was 12 days ago and the harness says one isn't due.
+• No community issues were shown to this session.
+• The backlog drain isn't due (15 open issues; it starts above 20).
+• I have no new evidence on #1239 and #1215, which both wait on the owner, so I won't add comments there. Short notes on the rest are in session_plan/issue_responses.md.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 525,600p src/config_paths.r… ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > session_… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13.1s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• The fix matches the task: both line-by-line readers are gone from project_trust_grants. Each trust-prompt row now uses the same reader as the code that acts on the key:
+  • `mcp` row: calls parse_mcp_list_from_config on the raw config text, the same reader cli.rs:2302 starts MCP servers from.
+  • `notify_command` row: calls parse_notify_command_from_config on the parse_config_file map, the same reader cli.rs:3019 uses to run the command.
+• No dead code left: the helper config_unknown_keys::config_key_name was deleted along with the walkers, and nothing in src/ still calls it. Everything the diff adds has a caller.
+• Tests: four new tests cover shapes the old reader listed even though nothing runs them, such as a notify_command under [hooks], mcp = "cmd" and text inside a """ string. Build and tests already pass.
+• Docs: ARCHITECTURE.md has a dated Day 276 entry under config_paths.rs, and the docstring's outdated claim is marked as superseded. The entry says plainly that three hand-written readers remain, not the one the task expected: config_syntax.rs:41, hooks.rs:1299 and setup.rs:153.
+• Product surface: the change only removes prompt rows for config shapes yoyo never runs. No defaults, flags or setup wizard behaviour changed.
+
+The task also asked for "Pre-edit" and "after" comments on #1184. They aren't part of the diff, so I couldn't confirm they were posted.
+  watch: no files changed this turn — skipping

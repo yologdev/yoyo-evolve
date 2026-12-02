@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && d=$(mkte… ✓ (46ms)
+  ▶ $ cd $(mktemp -d) && d=$PWD && mkdir -p .yoyo/agents && printf -- '---\nname: rev\… ✓ (11.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > sessio… (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 30.0s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+Live run. I started a real REPL against a temp directory containing one agent file, rev, launched with --trust-project:
+
+• First `/agents`: it listed rev with status: runs, searched from the temp directory.
+• `/cd /tmp`, then `/agents` again: it still showed the original directory as the search root, which is the bug the task was meant to fix. Because /cd turns project trust off, rev now showed needs --trust-project and the full reason, and never said "asks first".
+
+Code. It reuses render_agents_listing and the session's own record of what the agent tool loaded, so nothing is looked up again from the current directory and there is no second renderer. /doctor and /agents now get trust from one shared function. The new route has a match arm everywhere it needs one. /agents is in KNOWN_COMMANDS, both help texts and the per-command help, and it showed up in tab completion during the live run. All three requested tests are there, plus a routing test.
+
+Docs. The "no REPL /agents" line is gone from both docs pages and replaced with a description of the command. README has a table row, and ARCHITECTURE.md has a dated entry that says what is still open on #1261.
+
+Scope. The change touched 5 source files rather than the planned 3, because the help tests also require entries in help.rs and help_data.rs. The ARCHITECTURE.md entry says so.
+
+Not checked. I didn't run a --no-tools session live; that case is covered only by its unit test.
+  watch: no files changed this turn — skipping
