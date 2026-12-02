@@ -19,8 +19,11 @@ yoyo --api-key sk-ant-...
 > go straight into the REPL — no restart needed. You can also run the wizard
 > anytime with `yoyo setup`. If you prefer to skip it, pass `--api-key`, set
 > your API key environment variable first, or press Ctrl+C to cancel. Re-running setup over
-> an existing config backs it up to `.yoyo.toml.bak` and preserves any settings
-> the wizard doesn't manage (e.g. `auto_watch`).
+> an existing config backs it up to `.yoyo.toml.bak`, then changes only the keys the wizard
+> manages (`provider`, `model`, `base_url`, `api_key`; one the new answers don't set is removed).
+> Everything else stays as you wrote it — other keys, comments, multi-line values and sections
+> such as `[permissions]` or `[mcp_servers.*]`. If the old file wasn't valid TOML, the new file
+> holds only the wizard's settings and yoyo prints the parse error and the `.bak` path.
 >
 > **AWS Bedrock** needs *both* halves of the credential. If you fill in only the
 > Access Key ID or only the Secret Access Key, the wizard names the blank half

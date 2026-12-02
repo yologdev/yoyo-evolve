@@ -708,7 +708,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // the refuse/proceed unit tests, pasted.
     // Day 242 (#1062): 2101 -> 2054 -- the needs_setup_from matrix moved to
     // src/setup_needs_tests.rs and gained the --api-key column.
-    ("src/setup.rs", 2054),
+    ("src/setup.rs", 2155), // Day 277: #1184 — the preserve-by-lines walker is deleted and a re-run edits the old file through config_toml_write::rewrite_managed_keys; +101 is wizard_managed_keys, the invalid-old notice (returned to the wizard, replacing its "settings preserved" line), and three end-to-end tests (sections + multi-line values, comments in place, invalid old -> fresh file + .bak).
     ("src/symbols.rs", 3804),
     // Day 161 (#662 half 1): +10 lines — pub REFUSAL_STEM_* consts that the
     // wrapper messages and prompt_retry::is_deterministic_tool_error share.

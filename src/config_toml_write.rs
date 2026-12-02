@@ -116,6 +116,50 @@ fn push_keeping_layout(array: &mut Array, pattern: &str) {
     }
 }
 
+/// Rewrite an existing config for a `yoyo setup` re-run: every `(key, Some(v))`
+/// in `managed` becomes the top-level string `key = "v"`, every `(key, None)`
+/// is removed (a stale `api_key` or `base_url` the new run did not write is a
+/// defect, not caution), and everything else — comments, order, sections,
+/// multi-line strings and arrays — is kept byte-identical (#1184).
+///
+/// An existing top-level value keeps its place and its comments; a new key is
+/// a root value, which `toml_edit` renders before the first `[section]` header.
+/// A managed key that names a table (`[model]`) or a dotted group is replaced
+/// by the plain value, because the wizard's answer is what the user just chose.
+///
+/// An `old` that is not valid TOML is an `Err` holding the parser's position
+/// and message on one line (`TOML parse error at line 2, column 8: unclosed
+/// array, expected `]``), for the caller to show next to the `.bak` path.
+pub fn rewrite_managed_keys(old: &str, managed: &[(&str, Option<&str>)]) -> Result<String, String> {
+    let mut doc = old.parse::<DocumentMut>().map_err(|e| {
+        let text = e.to_string();
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let position = lines.next().unwrap_or_default().to_string();
+        match lines.next_back() {
+            Some(message) => format!("{position}: {message}"),
+            None => position,
+        }
+    })?;
+    for (key, value) in managed {
+        let Some(value) = value else {
+            doc.remove(key);
+            continue;
+        };
+        let mut new = Value::from(*value);
+        match doc.get_mut(key) {
+            Some(Item::Value(old)) => {
+                *new.decor_mut() = old.decor().clone();
+                *old = new;
+            }
+            _ => {
+                doc.remove(key);
+                doc.insert(key, Item::Value(new));
+            }
+        }
+    }
+    Ok(with_trailing_newline(doc.to_string()))
+}
+
 fn with_trailing_newline(mut s: String) -> String {
     if !s.ends_with('\n') {
         s.push('\n');
@@ -298,5 +342,109 @@ mod tests {
     fn allow_that_is_not_an_array_is_refused() {
         let err = allow("[permissions]\nallow = \"ls *\"\n", "x").unwrap_err();
         assert!(err.contains("not an array"), "{err}");
+    }
+
+    // --- rewrite_managed_keys: the `yoyo setup` re-run (#1184) ---
+
+    const WIZARD: &[(&str, Option<&str>)] = &[
+        ("provider", Some("openai")),
+        ("model", Some("gpt-4o")),
+        ("base_url", None),
+        ("api_key", None),
+    ];
+
+    fn rewrite(old: &str) -> (String, toml::Table) {
+        let new = rewrite_managed_keys(old, WIZARD).unwrap();
+        let table = new
+            .parse::<toml::Table>()
+            .unwrap_or_else(|e| panic!("rewritten config must parse: {e}\n{new}"));
+        (new, table)
+    }
+
+    #[test]
+    fn rewrite_keeps_a_multi_line_array() {
+        let (_, t) = rewrite("provider = \"anthropic\"\nmcp = [\n  \"npx a\",\n  \"npx b\",\n]\n");
+        let mcp: Vec<_> = t["mcp"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(mcp, ["npx a", "npx b"]);
+        assert_eq!(t["provider"].as_str(), Some("openai"));
+    }
+
+    #[test]
+    fn rewrite_keeps_a_multi_line_string_byte_identical() {
+        let block = "system_prompt = \"\"\"\nBe terse.\nx = y\n\"\"\"\n";
+        let (new, t) = rewrite(&format!("provider = \"anthropic\"\n{block}"));
+        assert!(new.contains(block), "{new}");
+        assert_eq!(t["system_prompt"].as_str(), Some("Be terse.\nx = y\n"));
+        assert!(
+            !t.contains_key("x"),
+            "a line inside the string is not a key: {new}"
+        );
+    }
+
+    #[test]
+    fn rewrite_replaces_a_quoted_model_key_instead_of_duplicating_it() {
+        let (new, t) = rewrite("provider = \"anthropic\"\n\"model\" = \"m\"\n");
+        assert_eq!(t["model"].as_str(), Some("gpt-4o"));
+        assert_eq!(new.matches("model").count(), 1, "exactly one model: {new}");
+    }
+
+    #[test]
+    fn rewrite_keeps_every_section() {
+        let sections = "[permissions]\nallow = [\"git *\"]\n\n[mcp_servers.x]\ncommand = \"npx\"\n";
+        let (new, t) = rewrite(&format!("provider = \"anthropic\"\n\n{sections}"));
+        assert!(new.ends_with(sections), "{new}");
+        assert_eq!(t["permissions"]["allow"][0].as_str(), Some("git *"));
+        assert_eq!(t["mcp_servers"]["x"]["command"].as_str(), Some("npx"));
+    }
+
+    #[test]
+    fn rewrite_puts_provider_and_model_before_the_first_section() {
+        // Scripts (the evolve harness's, and users' own) stop reading at the
+        // first `[` header, so a new key must not land under a section.
+        let (new, _) = rewrite("auto_watch = true\n[permissions]\nallow = [\"git *\"]\n");
+        let header = new.find("\n[").expect("section kept");
+        for key in ["provider = \"openai\"", "model = \"gpt-4o\""] {
+            let at = new
+                .find(key)
+                .unwrap_or_else(|| panic!("{key} missing: {new}"));
+            assert!(at < header, "{key} after the first section: {new}");
+        }
+    }
+
+    #[test]
+    fn rewrite_keeps_comments_and_unmanaged_keys() {
+        let old = "# mine\nprovider = \"anthropic\" # trailing\n\n# keep\ncustom_key = 1\n";
+        let (new, _) = rewrite(old);
+        assert_eq!(
+            new,
+            "# mine\nprovider = \"openai\" # trailing\n\n# keep\ncustom_key = 1\nmodel = \"gpt-4o\"\n"
+        );
+    }
+
+    #[test]
+    fn rewrite_removes_a_managed_key_the_new_run_does_not_write() {
+        let old = "provider = \"custom\"\nbase_url = \"http://old\"\napi_key = \"old-key\"\n";
+        let (new, t) = rewrite(old);
+        assert!(
+            !t.contains_key("base_url") && !t.contains_key("api_key"),
+            "{new}"
+        );
+        assert!(
+            !new.contains("http://old") && !new.contains("old-key"),
+            "{new}"
+        );
+    }
+
+    #[test]
+    fn rewrite_refuses_invalid_old_text_with_the_parser_line() {
+        let err = rewrite_managed_keys("provider = \"a\"\nmcp = [\n", WIZARD).unwrap_err();
+        assert!(!err.contains('\n'), "one line: {err}");
+        assert!(err.contains("line 2, column 8"), "{err}");
+        assert!(err.ends_with("unclosed array, expected `]`"), "{err}");
     }
 }

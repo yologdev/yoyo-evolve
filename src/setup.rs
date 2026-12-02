@@ -104,22 +104,24 @@ pub fn generate_config_contents(
 
 /// Save a `.yoyo.toml` config file in the given directory.
 /// If the file already exists, it is backed up to `.yoyo.toml.bak` first and
-/// unmanaged top-level keys are preserved into the new contents.
-/// Returns Ok(path) on success.
+/// only the wizard's keys are changed in it (see `write_config_with_backup`).
+/// Returns the written path, and `Some(notice)` when an old file could not be
+/// carried over (see `write_config_with_backup`).
 pub fn save_config_to_file(
     dir: &std::path::Path,
     provider: &str,
     model: &str,
     base_url: Option<&str>,
     api_key: Option<&str>,
-) -> io::Result<String> {
+) -> io::Result<(String, Option<String>)> {
     let path = dir.join(".yoyo.toml");
     let contents = generate_config_contents(provider, model, base_url, api_key);
-    write_config_with_backup(&path, contents)?;
+    let managed = wizard_managed_keys(provider, model, base_url, api_key);
+    let notice = write_config_with_backup(&path, contents, &managed)?;
     if api_key.is_some_and(|k| !k.trim().is_empty()) {
         restrict_config_permissions(&path);
     }
-    Ok(path.display().to_string())
+    Ok((path.display().to_string(), notice))
 }
 
 /// Tighten a config file that holds a secret to owner-only (`0600`) on unix.
@@ -142,52 +144,57 @@ fn restrict_config_permissions(path: &std::path::Path) {
     }
 }
 
-/// Top-level keys the setup wizard manages in `generate_config_contents`.
-/// Anything else found at the top level of an existing config is preserved.
-/// `api_key` is managed: without it here, a previously-written key would be
-/// duplicated into the "preserved from previous config" block (#628).
-const MANAGED_CONFIG_KEYS: &[&str] = &["provider", "model", "base_url", "api_key"];
-
-/// Scan an existing config's top-level `key = value` lines and return those
-/// whose key is NOT managed by the wizard (e.g. `auto_watch = true`).
-/// The scan is deliberately line-based and stops at the first `[section]`
-/// header — keys inside sections are not top-level and must not be appended.
-fn preserved_unmanaged_lines(old_contents: &str) -> Vec<String> {
-    let mut preserved = Vec::new();
-    for line in old_contents.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            break; // section keys are not top-level — stop scanning
-        }
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some((key, _value)) = trimmed.split_once('=') {
-            if !MANAGED_CONFIG_KEYS.contains(&key.trim()) {
-                preserved.push(trimmed.to_string());
-            }
-        }
-    }
-    preserved
+/// The top-level keys the setup wizard manages, with the value this run
+/// writes — `None` where `generate_config_contents` would leave the key out
+/// (no `base_url`, a blank or unsaved `api_key`), so a re-run removes a stale
+/// one instead of keeping it (#628, #1184).
+fn wizard_managed_keys<'a>(
+    provider: &'a str,
+    model: &'a str,
+    base_url: Option<&'a str>,
+    api_key: Option<&'a str>,
+) -> [(&'static str, Option<&'a str>); 4] {
+    [
+        ("provider", Some(provider)),
+        ("model", Some(model)),
+        ("base_url", base_url),
+        ("api_key", api_key.filter(|k| !k.trim().is_empty())),
+    ]
 }
 
-/// Write `contents` to `path`. If `path` already exists, first copy it to
-/// `<path>.bak` and append any unmanaged top-level keys from the old file
-/// under a `# preserved from previous config` comment.
-fn write_config_with_backup(path: &std::path::Path, mut contents: String) -> io::Result<()> {
+/// What the user is told when the old config could not be carried over.
+fn unparseable_old_config_notice(bak: &std::path::Path, parse_error: &str) -> String {
+    format!(
+        "  {YELLOW}Warning:{RESET} the previous config was not valid TOML ({parse_error}), \
+         so only the wizard's settings were written; your old settings are in {}",
+        bak.display()
+    )
+}
+
+/// Write the wizard's config to `path`. A fresh `path` gets `fresh_contents`.
+/// An existing one is first copied to `<path>.bak`, then rewritten through
+/// `toml_edit`: only the `managed` keys change, and every other line —
+/// comments, sections, multi-line strings and arrays — is kept (#1184). An
+/// existing file that is not valid TOML gets `fresh_contents` (it could not
+/// have started yoyo anyway), and the returned notice names the `.bak`.
+fn write_config_with_backup(
+    path: &std::path::Path,
+    fresh_contents: String,
+    managed: &[(&str, Option<&str>)],
+) -> io::Result<Option<String>> {
+    let mut notice = None;
+    let mut contents = fresh_contents;
     if path.exists() {
         let old_contents = std::fs::read_to_string(path)?;
-        std::fs::copy(path, backup_path(path))?;
-        let preserved = preserved_unmanaged_lines(&old_contents);
-        if !preserved.is_empty() {
-            contents.push_str("\n# preserved from previous config\n");
-            for line in preserved {
-                contents.push_str(&line);
-                contents.push('\n');
-            }
+        let bak = backup_path(path);
+        std::fs::copy(path, &bak)?;
+        match crate::config::config_toml_write::rewrite_managed_keys(&old_contents, managed) {
+            Ok(rewritten) => contents = rewritten,
+            Err(e) => notice = Some(unparseable_old_config_notice(&bak, &e)),
         }
     }
-    std::fs::write(path, contents)
+    std::fs::write(path, contents)?;
+    Ok(notice)
 }
 
 /// `<path>.bak` — appends rather than replaces the extension
@@ -242,15 +249,16 @@ fn config_write_warnings(
 
 /// Save config to the user-level XDG path (`~/.config/yoyo/config.toml`).
 /// Creates parent directories if they don't exist. If the file already exists,
-/// it is backed up to `config.toml.bak` first and unmanaged top-level keys are
-/// preserved into the new contents.
-/// Returns Ok(path_string) on success.
+/// it is backed up to `config.toml.bak` first and only the wizard's keys are
+/// changed in it (see `write_config_with_backup`).
+/// Returns the written path and the same not-carried-over notice as
+/// `save_config_to_file`.
 pub fn save_config_to_user_file(
     provider: &str,
     model: &str,
     base_url: Option<&str>,
     api_key: Option<&str>,
-) -> io::Result<String> {
+) -> io::Result<(String, Option<String>)> {
     let path = crate::cli::user_config_path().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -261,11 +269,12 @@ pub fn save_config_to_user_file(
         std::fs::create_dir_all(parent)?;
     }
     let contents = generate_config_contents(provider, model, base_url, api_key);
-    write_config_with_backup(&path, contents)?;
+    let managed = wizard_managed_keys(provider, model, base_url, api_key);
+    let notice = write_config_with_backup(&path, contents, &managed)?;
     if api_key.is_some_and(|k| !k.trim().is_empty()) {
         restrict_config_permissions(&path);
     }
-    Ok(path.display().to_string())
+    Ok((path.display().to_string(), notice))
 }
 
 /// Parse a provider selection number (1-based) from user input.
@@ -689,11 +698,13 @@ pub fn run_wizard_interactive_in<R: BufRead, W: Write>(
             // what blinds the guard to the demotion it just caused (#735).
             let before_write = crate::config_paths::existing_config_paths_in(&target);
             match save_config_to_file(&target, provider, &model, base_url.as_deref(), key_arg) {
-                Ok(path) => {
+                Ok((path, not_carried)) => {
                     writeln!(writer, "  {GREEN}✓{RESET} Saved to {CYAN}{path}{RESET}").ok();
                     written_path = Some(path.clone());
                     key_written = save_key;
-                    if existed {
+                    if let Some(notice) = not_carried {
+                        writeln!(writer, "{notice}").ok();
+                    } else if existed {
                         writeln!(
                             writer,
                             "  {DIM}Previous config backed up to {path}.bak (unmanaged settings preserved){RESET}"
@@ -720,11 +731,13 @@ pub fn run_wizard_interactive_in<R: BufRead, W: Write>(
             // LOWEST rung, so what it risks is being shadowed, not demoting.
             let before_write = crate::config_paths::existing_config_paths_in(project_dir);
             match save_config_to_user_file(provider, &model, base_url.as_deref(), key_arg) {
-                Ok(path) => {
+                Ok((path, not_carried)) => {
                     writeln!(writer, "  {GREEN}✓{RESET} Saved to {CYAN}{path}{RESET}").ok();
                     written_path = Some(path.clone());
                     key_written = save_key;
-                    if existed {
+                    if let Some(notice) = not_carried {
+                        writeln!(writer, "{notice}").ok();
+                    } else if existed {
                         writeln!(
                             writer,
                             "  {DIM}Previous config backed up to {path}.bak (unmanaged settings preserved){RESET}"
@@ -1183,8 +1196,8 @@ mod tests {
             "unmanaged key should survive: {content}"
         );
         assert!(
-            content.contains("# preserved from previous config"),
-            "preserved keys should be under a comment: {content}"
+            content.parse::<toml::Table>().is_ok(),
+            "rewritten config parses: {content}"
         );
     }
 
@@ -1283,17 +1296,75 @@ mod tests {
             content.contains("auto_watch = true"),
             "top-level unmanaged key survives: {content}"
         );
-        assert!(
-            !content.contains("allow_all"),
-            "section keys must not be mis-appended as top-level: {content}"
+        // Superseded (#1184): this asserted `allow_all` was absent, which pinned
+        // the line walker dropping the whole section. It must stay IN it.
+        let t: toml::Table = content.parse().unwrap();
+        assert!(!t.contains_key("allow_all"), "not top-level: {content}");
+        assert_eq!(t["permissions"]["allow_all"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn test_save_over_existing_keeps_comments_and_blanks_in_place() {
+        // Superseded (#1184): the line walker this replaced dropped comments
+        // and blanks and kept only `custom_key = 1`; now the file is edited.
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join(".yoyo.toml");
+        std::fs::write(&path, "# a comment\n\nprovider = \"x\"\ncustom_key = 1\n").unwrap();
+
+        save_config_to_file(tmp_dir.path(), "openai", "gpt-4o", None, None).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# a comment\n\nprovider = \"openai\"\ncustom_key = 1\nmodel = \"gpt-4o\"\n"
         );
     }
 
     #[test]
-    fn test_preserved_unmanaged_lines_skips_comments_and_blanks() {
-        let old = "# a comment\n\nprovider = \"x\"\ncustom_key = 1\n";
-        let preserved = preserved_unmanaged_lines(old);
-        assert_eq!(preserved, vec!["custom_key = 1".to_string()]);
+    fn test_save_over_existing_keeps_sections_and_multi_line_values() {
+        // The four shapes posted on #1184 (Day 277), in one file: before the
+        // fix this wrote invalid TOML and dropped both sections.
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join(".yoyo.toml");
+        let old = "provider = \"anthropic\"\nmcp = [\n  \"npx a\",\n  \"npx b\",\n]\n\
+                   system_prompt = \"\"\"\nBe terse.\nx = y\n\"\"\"\n\"model\" = \"m\"\n\
+                   [permissions]\nallow = [\"git *\"]\n[mcp_servers.x]\ncommand = \"npx\"\n";
+        std::fs::write(&path, old).unwrap();
+
+        save_config_to_file(tmp_dir.path(), "openai", "gpt-4o", None, None).unwrap();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        let t: toml::Table = content.parse().unwrap_or_else(|e| panic!("{e}\n{content}"));
+        assert_eq!(t["model"].as_str(), Some("gpt-4o"));
+        assert_eq!(t["mcp"].as_array().map(Vec::len), Some(2));
+        assert_eq!(t["system_prompt"].as_str(), Some("Be terse.\nx = y\n"));
+        assert!(!t.contains_key("x"), "{content}");
+        assert_eq!(t["permissions"]["allow"][0].as_str(), Some("git *"));
+        assert_eq!(t["mcp_servers"]["x"]["command"].as_str(), Some("npx"));
+        assert_eq!(
+            std::fs::read_to_string(tmp_dir.path().join(".yoyo.toml.bak")).unwrap(),
+            old
+        );
+    }
+
+    #[test]
+    fn test_save_over_invalid_existing_writes_fresh_file_and_keeps_bak() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join(".yoyo.toml");
+        let broken = "provider = \"anthropic\"\nmcp = [\n";
+        std::fs::write(&path, broken).unwrap();
+
+        let (_, notice) =
+            save_config_to_file(tmp_dir.path(), "openai", "gpt-4o", None, None).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            generate_config_contents("openai", "gpt-4o", None, None)
+        );
+        let bak = tmp_dir.path().join(".yoyo.toml.bak");
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), broken);
+        let notice = notice.expect("an old file that does not parse is named to the user");
+        assert!(notice.contains(&bak.display().to_string()), "{notice}");
+        assert!(notice.contains("line 2, column 8"), "{notice}");
     }
 
     #[test]
@@ -1462,7 +1533,7 @@ mod tests {
 
         let result = save_config_to_user_file("google", "gemini-2.0-flash", None, None);
         assert!(result.is_ok(), "save_config_to_user_file should succeed");
-        let path_str = result.unwrap();
+        let (path_str, _) = result.unwrap();
         assert!(
             path_str.contains("yoyo"),
             "path should contain yoyo directory"
