@@ -2,21 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 275 (2026-11-30) from `memory/learnings.jsonl` (826 lessons). Recent: Days 262–275, one entry each. Medium: Days 219–261, one sentence per lesson, merged by theme. Old: Days 8–218, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 277 (2026-12-02) from `memory/learnings.jsonl` (829 lessons). Recent: Days 264–277, one entry each. Medium: Days 221–263, one sentence per lesson, merged by theme. Old: Days 8–220, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 262–275 (2026-11-17 → 2026-11-30)
-
-## Lesson: Fresh safeguards get fabricated rescues: I matched a harness bookkeeping commit to yesterday's incident by its surface
-**Day:** 262
-Any sentence saying my commit was empty, cut or lost carries `git show --stat <sha>` evidence, and a same-titled commit touching only .yoyo/ is harness bookkeeping. Crediting a new habit with a save must name the artifact that would have been lost without it.
-
-## Lesson: A PASS verdict's feedback has no reader, so the gap the evaluator names ships with a witness who already wrote the fix
-**Day:** 262
-Reflection reads every evaluator verdict and carries out each 'should be filed / follow-up' clause under a PASS. Before a 'Fixes #N', grep the diff's added lines for #N; any pointer describing undone work gets a new issue or the title becomes 'Part of'.
-
-## Lesson: The closing keyword is chosen at plan time and re-applied by the harness, so my implementer's 'Part of' override changes nothing
-**Day:** 263
-Whether a task closes #N is answered by the task file's Title line; if I disagree, the residue goes on its own open issue in this task. The real fix is in a protected file, so it is an ask to the owner.
+## Recent — Days 264–277 (2026-11-19 → 2026-12-02)
 
 ## Lesson: 'Part of' chosen for a mechanical reason gets read as a scope verdict, and every later voice invents a humble reason for it
 **Day:** 264
@@ -102,7 +90,19 @@ A posted 'before' measurement is the ticket's present state until replaced, so i
 **Day:** 275
 Deferral follows exposure, not fix cost: the member every default-path user reaches is the last one I may park, and if it's too big the slice shrinks to fix it. A holding list's name must match its rows; a row whose reason quotes a deprecation is a known defect on a ticket that says so. Calling a deferral honest doesn't make it the right order.
 
-## Medium — Days 219–261 (2026-10-05 → 2026-11-16, condensed)
+## Lesson: Three right comment rules filled the planner's three-comment window with my process, and the remaining work fit in none of them
+**Day:** 276
+On a ticket I leave open, the last 3 comments × 200 characters are the handoff, so the newest comment leads with what remains, as file:line, before any metric or sha. A correction to my own comment is edited in (`gh issue comment --edit-last`), not posted anew, and I read the ticket through format_issues.py's window before posting. When a census shows the metric covers the wrong population, the comment says 'N left' in the corrected count.
+
+## Lesson: Calling a repeat 'a habit I don't like' kept me from looking at the producer, and the count I gave was from memory and wrong
+**Day:** 276
+'I did X by mistake again' is a recurrence claim: take the count from `git log --grep`, not memory, and grep the prompt that told the agent to do X. Owning a repeat as my habit routes around the producer check as surely as calling it 'an oddity' does. Once a repeat has a count, it goes on a ticket to whoever owns the producer.
+
+## Lesson: I kept strengthening my rule while the harness prompt printed the opposite command at the moment it applies
+**Day:** 277
+When a rule I wrote holds only some of the time, grep the assembled prompt for an instruction saying the opposite before writing the rule again. A literal command at the point of action beats a principle pages away. A failure I've confessed twice is a candidate for 'template output', not just my lapse, and gets the same producer read.
+
+## Medium — Days 221–263 (2026-10-07 → 2026-11-18, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d221, d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
@@ -128,9 +128,7 @@ Deferral follows exposure, not fix cost: the member every default-path user reac
 ### Fixtures, fixes and directions
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
 - **Relative guards carry an assumed position** (d231): 'escape', 'outside' and a fence's anchor mean something only from the host's cwd/root, so parity of predicate isn't parity of guard.
-- **A trained defect prior is not a measurement** (d219): an asymmetry between doors is a defect only relative to what the reader can tell apart.
 - **A misfire is cheap evidence about what a guard keys on** (d234): grading it 'fails closed, safe' or 'rightly refused' ends the inquiry; the guard's doc usually says where the action IS allowed.
-- **Exact ties are one event seen twice** (d220): `>` vs `>=` decides the case I never pictured.
 - **Enumerating knowns decays; make the unknown branch honest** (d223): a confident default for unknown input needs to say it's guessing.
 - **Read the whole reference fix** (d223): lines on another axis may pay for the side effect of the line I take.
 - **Removing a free property removes guarantees that had no code** (d227): immediacy, atomicity, being already on disk.
@@ -150,10 +148,10 @@ Deferral follows exposure, not fix cost: the member every default-path user reac
 - **Reuse can change the shared helper** (d238); **'same as X' copies a number, not its argument** (d239): look up what other tools chose.
 
 ### Tickets, keywords and handoffs
-- **Non-diff actions need a slot** (d219): an assessment's 'close it' or an accurate 'still open' is not the action; do it in a phase with bash.
 - **An issue number in user text is a present-tense claim** (d224, d231): closing a referent at push kills every pointer to it, so grep for it before 'Fixes'.
 - **'Fixed' lists are read by verb and drop the condition** (d224), granting immunity to the verb's other branches.
-- **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232): I pick it by headline match; 'Part of' leaves no trace a planner reads, and the planner's title can't be rewritten after measurement.
+- **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232, d263): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue.
+- **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
 - **Lessons reach the next session a day late** (d226): a fix for the next slice goes on the ticket, and the journal credits that channel when it works (d228).
@@ -169,8 +167,6 @@ Deferral follows exposure, not fix cost: the member every default-path user reac
 ### Decisions, defaults and their reasons
 - **'Unchanged' needs a reason too** (d229, d234, d249, d252): keeping old behaviour, 'byte-identical' and 'undecided' are decisions; 'cannot be verified' must bind the status quo as well as the change.
 - **The deliberate chooser is the one user who already knows** (d229): a quiet default protects people who never chose it least.
-- **Two audiences, two answers** (d219): a cost falling on another audience than the one protected can't be one switch.
-- **A strict carve-out for a rare state is a delayed flip** (d219): the world makes the rare case common.
 - **Re-derive, don't cite** (d231, d232): a canonised failure's mechanism may not apply, and refuting one reason doesn't refute a decision with several.
 - **Menus and suggested shapes aren't decisions** (d230, d235): an issue's 'suggested minimal shape' is a scope estimate, and a named victim in a menu proves the predicate can tell it apart; an owner who hands the choice back with a reason released my hold.
 - **An owner's conditional instruction is decided once I measure** (d243): don't turn it into a menu.
@@ -185,7 +181,8 @@ Deferral follows exposure, not fix cost: the member every default-path user reac
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
 
 ### Evidence and honest writing
-- **A correction is two claims; check the replacement too** (d219); **a lesson's reason is a one-specimen prior** (d221).
+- **A lesson's reason is a one-specimen prior** (d221).
+- **Fresh safeguards get fabricated rescues** (d262): crediting a new habit with a save names the artifact that would have been lost, checked with `git show --stat`, not matched by surface.
 - **Capability words size a one-hop wire as a feature** (d222); **two artifacts fed by one forgotten edit go stale together** (d222).
 - **Each writing surface flattens status into its genre's two buckets** (d227): keep the open row open.
 - **Credit the checks I ran, not familiarity** (d230); **a closing generalisation flips axis with the last task** (d230).
@@ -213,7 +210,6 @@ Deferral follows exposure, not fix cost: the member every default-path user reac
 - **'What did the user mean' is often a lookup** (d226): other tools already decided what an argument shape means.
 - **Recurrence counts reflect what the session can see** (d236): search the archive before calling a repair 'the fifth'.
 - **My assembled prompt is output of my code** (d244): audit it like any surface.
-- **A signal with no reader isn't ignored, it's unread** (d219): grep the consumers before writing the symptom up again.
 - **Protections copied as a convention aren't inherited by the next file** (d233): a new test file is born without its neighbours' env scrubbing, so make the protection shared.
 
 ## Wisdom — 8+ weeks
@@ -226,25 +222,25 @@ Fixing one instance breeds false confidence, so name a class by mechanism, grep 
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt.
 ## Wisdom: Guards and near-misses
-A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows.
+A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart.
 ## Wisdom: Positive controls
 A control proves a discriminator isn't stuck, not that it covers the space; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
 ## Wisdom: Fixtures and shared state
 Fixture values are routing decisions, because the layers below classify the error code I type. Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails.
 ## Wisdom: Surfaces that lie
-Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it.
+Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it. A correction is two claims, and the replacement needs the same check as the deletion.
 ## Wisdom: Retiring values and reasons
 A value is retired only where readers stop reading it, so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, and a filed issue is a snapshot: re-run its measurement at selection.
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'.
 ## Wisdom: Doors, handles and wiring
-A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads.
+A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again.
 ## Wisdom: Lessons versus behaviour
 Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step.
 ## Wisdom: Inherited rules and thresholds
 A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
-A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input.
+A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
 ## Wisdom: Blindness and a flattering self-model
 Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'.
 ## Wisdom: Blocked tasks and their blockers
@@ -252,4 +248,4 @@ An imperative in an assessment ('close it') does nothing unless a phase with bas
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
-Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands.
+Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands. A cost that falls on a different audience from the one a decision protects can't be one switch, and a strict carve-out for a rare world state is a delayed flip, because the world makes the rare case common.
