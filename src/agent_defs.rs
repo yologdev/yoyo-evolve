@@ -853,7 +853,9 @@ pub(crate) fn listing_trust(
 /// the process cwd without rebuilding that tool, so rediscovering from the cwd
 /// could list agents the model cannot call. With no session (`yoyo doctor`) it
 /// uses the process cwd, the root a session started here would use.
-pub(crate) fn doctor_check_here(listing_cmd: &str) -> crate::commands_dev::DoctorCheck {
+pub(crate) fn doctor_check_here(
+    surface: crate::commands_dev::DoctorSurface,
+) -> crate::commands_dev::DoctorCheck {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = crate::config::home_dir();
     let loaded = crate::agent_dispatch::loaded_agents();
@@ -863,7 +865,7 @@ pub(crate) fn doctor_check_here(listing_cmd: &str) -> crate::commands_dev::Docto
         &cwd,
         home.as_deref(),
         session_trusted,
-        listing_cmd,
+        surface,
     )
 }
 
@@ -871,25 +873,46 @@ pub(crate) fn doctor_check_here(listing_cmd: &str) -> crate::commands_dev::Docto
 /// the process's. `loaded` is the session tool's record; when present, the
 /// root, the discovery and the trust (the tool's own live predicate,
 /// `cli::is_trust_project`, passed as `session_trusted`) all come from the
-/// session, never from `cwd`. Without it: the `yoyo agents` inputs.
+/// session, never from `cwd`. Without it, the surface decides: in the REPL no
+/// record means this session built no `agent` tool (`--no-tools`), so the row
+/// says what `/agents` says; on the shell (`yoyo doctor`, which never builds
+/// one) it uses the `yoyo agents` inputs, what a session started here loads.
 pub(crate) fn doctor_row(
     loaded: Option<&crate::agent_dispatch::LoadedAgents>,
     cwd: &Path,
     home: Option<&Path>,
     session_trusted: bool,
-    listing_cmd: &str,
+    surface: crate::commands_dev::DoctorSurface,
 ) -> crate::commands_dev::DoctorCheck {
+    let listing_cmd = crate::commands_dev::command_form(surface, "agents");
     if let Some(l) = loaded {
         return doctor_check(
             &l.discovery,
             &l.root,
             session_trust(session_trusted),
-            listing_cmd,
+            &listing_cmd,
         );
     }
+    if surface == crate::commands_dev::DoctorSurface::Repl {
+        return crate::commands_dev::DoctorCheck {
+            name: "Agents".to_string(),
+            status: crate::commands_dev::DoctorStatus::Pass,
+            detail: format!("{NO_AGENT_TOOL}; {NO_AGENT_TOOL_POINTER}"),
+        };
+    }
     let d = discover_agent_defs(cwd, home);
-    doctor_check(&d, cwd, cwd_listing_trust(cwd, home), listing_cmd)
+    doctor_check(&d, cwd, cwd_listing_trust(cwd, home), &listing_cmd)
 }
+
+/// What a session with no `agent` tool says about named agents (#1261). One
+/// sentence for both in-session readers (`/agents` and the `/doctor` row), so
+/// they cannot drift apart.
+pub(crate) const NO_AGENT_TOOL: &str =
+    "This session has no `agent` tool (for example, it was started with --no-tools)";
+
+/// Where to look instead, for the same two readers as [`NO_AGENT_TOOL`].
+const NO_AGENT_TOOL_POINTER: &str =
+    "`yoyo agents` (in a shell) lists what a session started there would load";
 
 /// The trust a reader of the session's record uses (#1261): the session has
 /// already decided (flag, store, or its own prompt), so the tool's predicate
@@ -914,10 +937,9 @@ pub(crate) fn session_agents_listing(
     models: &RunModels,
 ) -> String {
     let Some(l) = loaded else {
-        return "This session has no `agent` tool (for example, it was started with --no-tools), \
-                so no named sub-agent can run in it.\n\
-                `yoyo agents` (in a shell) lists what a session started there would load.\n"
-            .to_string();
+        return format!(
+            "{NO_AGENT_TOOL}, so no named sub-agent can run in it.\n{NO_AGENT_TOOL_POINTER}.\n"
+        );
     };
     let root = crate::cli::sanitize_for_display(&l.root.display().to_string());
     format!(

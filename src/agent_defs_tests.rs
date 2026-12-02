@@ -1053,7 +1053,7 @@ fn doctor(proj: &Path, home: &Path, trust: ListingTrust) -> crate::commands_dev:
     doctor_check(&d, proj, trust, "yoyo agents")
 }
 
-use crate::commands_dev::DoctorStatus;
+use crate::commands_dev::{DoctorStatus, DoctorSurface};
 
 #[test]
 fn doctor_row_with_no_agents_dir_is_an_informational_pass() {
@@ -1232,7 +1232,7 @@ fn in_session_doctor_row_describes_the_tool_root_not_the_cwd_after_cd() {
         b.path(),
         Some(home.path()),
         true,
-        "/agents",
+        DoctorSurface::Repl,
     );
     assert_eq!(row.status, DoctorStatus::Pass, "{row:?}");
     assert_eq!(
@@ -1240,7 +1240,13 @@ fn in_session_doctor_row_describes_the_tool_root_not_the_cwd_after_cd() {
         "row must describe A, not B: {row:?}"
     );
     // Near-miss that must still read the cwd: no session record (`yoyo doctor`).
-    let shell = super::doctor_row(None, b.path(), Some(home.path()), true, "yoyo agents");
+    let shell = super::doctor_row(
+        None,
+        b.path(),
+        Some(home.path()),
+        true,
+        DoctorSurface::Shell,
+    );
     assert!(shell.detail.starts_with("2 loaded; "), "{shell:?}");
     assert!(shell.detail.contains("broken.md"), "{shell:?}");
 }
@@ -1261,7 +1267,7 @@ fn in_session_doctor_row_after_a_declined_trust_prompt_does_not_say_asks_first()
         a.path(),
         Some(home.path()),
         false,
-        "/agents",
+        DoctorSurface::Repl,
     );
     assert_eq!(
         row.detail, "1 loaded; 1 need --trust-project (alpha); see `/agents`",
@@ -1273,7 +1279,7 @@ fn in_session_doctor_row_after_a_declined_trust_prompt_does_not_say_asks_first()
         a.path(),
         Some(home.path()),
         true,
-        "/agents",
+        DoctorSurface::Repl,
     );
     assert_eq!(yes.detail, "1 loaded", "{yes:?}");
 }
@@ -1337,4 +1343,47 @@ fn repl_agents_listing_without_a_record_says_there_is_no_agent_tool() {
     assert!(out.contains("--no-tools"), "{out}");
     assert!(!out.contains("asks"), "{out}");
     assert!(!out.contains("status:"), "{out}");
+}
+
+/// #1261: an in-session `/doctor` with no record means this session built no
+/// `agent` tool (`--no-tools`). The row says so, as `/agents` does, and never
+/// describes what a session started in the cwd would ask.
+#[test]
+fn in_session_doctor_row_without_an_agent_tool_does_not_say_asks_first() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(proj.path(), ".yoyo/agents/alpha.md", &agent("alpha", "d"));
+    let row = super::doctor_row(
+        None,
+        proj.path(),
+        Some(home.path()),
+        false,
+        DoctorSurface::Repl,
+    );
+    assert_eq!(row.status, DoctorStatus::Pass, "{row:?}");
+    assert!(!row.detail.contains("asks first"), "{row:?}");
+    assert!(!row.detail.contains("loaded"), "{row:?}");
+    assert!(!row.detail.contains("alpha"), "{row:?}");
+    assert!(row.detail.contains("no `agent` tool"), "{row:?}");
+    assert!(row.detail.contains("`yoyo agents`"), "{row:?}");
+    // One sentence, two readers: `/agents` without a record says the same.
+    let listing = super::session_agents_listing(None, false, &models());
+    assert!(listing.contains(super::NO_AGENT_TOOL), "{listing}");
+    assert!(row.detail.contains(super::NO_AGENT_TOOL), "{row:?}");
+    // Must still hold: `yoyo doctor` (Shell, never a record) describes the
+    // cwd's discovery, which is what a session started there would load.
+    let shell = super::doctor_row(
+        None,
+        proj.path(),
+        Some(home.path()),
+        false,
+        DoctorSurface::Shell,
+    );
+    assert!(
+        shell
+            .detail
+            .starts_with("1 loaded; 1 need --trust-project (alpha"),
+        "{shell:?}"
+    );
+    assert!(!shell.detail.contains("no `agent` tool"), "{shell:?}");
 }
