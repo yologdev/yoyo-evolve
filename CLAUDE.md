@@ -87,7 +87,7 @@ yoyo has shared-state recursive sub-agent dispatch — the [Recursive Language M
 4. Parent recurses on `deeper_question` if confidence is low. Hard depth cap = 3 (counts each sub_agent dispatch toward the budget).
 5. On sub-agent failure / non-JSON response, fall back to direct read of a slice and produce a low-confidence diagnosis.
 
-For the broader capability roadmap (codebase archaeology, semantic git bisect, multi-source research synthesis, large-scale refactor coordination, etc.), see issue #341.
+For the broader capability roadmap (codebase archaeology, semantic git bisect, multi-source research synthesis, large-scale refactor coordination, etc.), see docs/parked-ideas.md (was issue #341, closed 2026-12-04 as not planned).
 
 ## MCP gotchas
 
