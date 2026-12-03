@@ -2267,84 +2267,194 @@ fi
 # ── #1263: no prompt asks the agent to commit a gitignored file ──
 # session_plan/ is in .gitignore, so "git add session_plan/..." failed and the
 # agent force-added it: six "untrack session_plan" commits by Day 276.
-check "prompts: no instruction to git add anything under session_plan/" \
-    "$(grep -cE 'git add (-f )?session_plan' "$SCRIPT")" "0"
+check "prompts: no instruction to git add anything under session_plan/, however it is spelled" \
+    "$(grep -cE 'git add[^|;&]*session_plan' "$SCRIPT")" "0"
+check "prompts: no commit template for the assessment or the session plan is left" \
+    "$(grep -cE 'git commit -m "Day \$DAY \(\$SESSION_TIME\): (assessment|session plan)"' "$SCRIPT")" "0"
+check "prompts: the assessment and the planner prompt each say not to commit" \
+    "$(grep -c '^Do not commit it: session_plan/ is gitignored and the harness reads the file$' "$SCRIPT") $(grep -c '^Do not commit these files: session_plan/ is gitignored and the harness reads$' "$SCRIPT")" "1 1"
 check "prompts: session_plan/ is still gitignored (the reason the instruction was wrong)" \
     "$(grep -cx 'session_plan/' "$ROOT/.gitignore")" "1"
 
 # ── #1215: a commit the harness makes for leftovers cannot close an issue ──
 NT_FN=$(awk '/^neutral_title\(\) \{/,/^\}/' "$SCRIPT")
+BODY_DEFS=$(grep -E '^(LEFTOVER_BODY|UNREAD_BODY)=' "$SCRIPT")
 if require "neutral_title extracted" "$NT_FN"; then
-    nt() { ( set -euo pipefail; eval "$NT_FN"; neutral_title "$1" ); }
-    check "neutral title: Fixes becomes inert" "$(nt 'Fixes #1211: stop the overwrite')" "re #1211: stop the overwrite"
-    check "neutral title: every keyword, any case, and a colon form" \
+    nt() { ( set -euo pipefail; eval "$NT_FN"; neutral_title "$1" ) 2>/dev/null; }
+    NT_KW=""
+    for kw in fix fixes fixed close closes closed resolve resolves resolved Fix FIXES Closed RESOLVES; do
+        [ "$(nt "$kw #7 x")" = "re #7 x" ] || NT_KW="$NT_KW $kw"
+    done
+    check "neutral title: each of the nine closing keywords, and mixed case, becomes inert" "${NT_KW:-all}" "all"
+    check "neutral title: several in one title, and the colon form" \
         "$(nt 'Part of #1, fixes #2, CLOSES #3, Resolved #4, fix: #5, closed #6')" "Part of #1, re #2, re #3, re #4, re: #5, re #6"
+    check "neutral title: no space, two spaces and a tab before the number" \
+        "$(nt "Fixes:#1 fixes  #2 closes	#3")" "re:#1 re  #2 re	#3"
+    check "neutral title: owner/repo#N and the issue URL form" \
+        "$(nt 'Fixes yologdev/yoyo-evolve#12, fixes: o/r#4, closes https://github.com/o/r/issues/5')" \
+        "re yologdev/yoyo-evolve#12, re: o/r#4, re https://github.com/o/r/issues/5"
     check "neutral title: a word that only ends in a keyword is left alone" \
         "$(nt 'prefixes #7 and suffixes #8, hotfix #9')" "prefixes #7 and suffixes #8, hotfix #9"
-    check "neutral title: no issue number, no change" "$(nt 'Fixes the parser; closes nothing')" "Fixes the parser; closes nothing"
+    check "neutral title: no issue reference, no change" "$(nt 'Fixes the parser; closes nothing')" "Fixes the parser; closes nothing"
+    # sed failing must not hand back the closing title: the references are broken up.
+    check "neutral title: when sed fails the title still comes back inert, with a warning" \
+        "$( ( set -uo pipefail; eval "$NT_FN"; sed() { return 1; }; neutral_title 'Fixes #12, fixes https://github.com/o/r/issues/5' ) 2>&1 | tr '\n' '|' )" \
+        "    WARNING: could not rewrite the closing keywords in a commit title; issue references in it were broken up instead|Fixes no. 12, fixes https://github.com/o/r/issue 5"
+    if require "LEFTOVER_BODY and UNREAD_BODY defined in evolve.sh" "$BODY_DEFS"; then
+        check "leftover bodies: both are defined, non-empty, and hold nothing that could close an issue" \
+            "$( eval "$BODY_DEFS"; [ -n "${LEFTOVER_BODY:-}" ] && [ -n "${UNREAD_BODY:-}" ] && [ "$(nt "$LEFTOVER_BODY")" = "$LEFTOVER_BODY" ] && [ "$(nt "$UNREAD_BODY")" = "$UNREAD_BODY" ] \
+                 && ! printf '%s%s' "$LEFTOVER_BODY" "$UNREAD_BODY" | grep -q '#' && echo inert || echo no )" "inert"
+    fi
 fi
 SC_FN=$(awk '/^safety_commit\(\) \{/,/^\}/' "$SCRIPT")
-sc_case() { # $1 = body ("" for none) -> "<subject>|<body lines>"
+sc_case() { # $1 = body, $2 = message file content ("-" for no file argument) -> "<subject>|<body lines>"
     local d; d=$(mktemp -d)
-    ( cd "$d" && git init -q -b main . && git config user.email t@t && git config user.name t \
+    ( cd "$d" && mkdir repo && cd repo && git init -q -b main . && git config user.email t@t && git config user.name t \
       && echo a > a && git add -A && git commit -q -m seed && echo b > b || { echo "setup failed"; exit 0; }
       PROTECTED_PATHS=( IDENTITY.md )
       eval "$SC_FN"
-      safety_commit "Day 1 (00:00): re #5 thing (Task 1, leftovers)" "$1" >/dev/null 2>&1
+      if [ "$2" = "-" ]; then safety_commit "Day 1 (00:00): re #5 thing (Task 1, leftovers)" "$1" >/dev/null 2>&1
+      else printf '%s' "$2" > "$d/msg.txt"; safety_commit "Day 1 (00:00): plan title (Task 1)" "$1" "$d/msg.txt" >/dev/null 2>&1; fi
       echo "$(git log -1 --format=%s)|$(git log -1 --format=%b | grep -c . || true)" )
     rm -rf "$d"
 }
 if require "safety_commit extracted" "$SC_FN"; then
-    check "safety commit: a body is written when one is given" "$(sc_case 'left by the task')" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|1"
-    check "safety commit: no body argument still commits, title only" "$(sc_case '')" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|0"
+    check "safety commit: a body is written when one is given" "$(sc_case 'left by the task' -)" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|1"
+    check "safety commit: no body argument still commits, title only" "$(sc_case '' -)" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|0"
+    check "safety commit: a message file the task wrote is the whole message" \
+        "$(sc_case '' "$(printf 'Day 1 (00:00): Part of #9: half (Task 1)\n\nwhat changed\nwhy\n')")" "Day 1 (00:00): Part of #9: half (Task 1)|2"
+    check "safety commit: an empty message file falls back to the title" "$(sc_case '' '')" "Day 1 (00:00): plan title (Task 1)|0"
 fi
-# The branch that picks the title: executed with stubs, both ways.
+# The branch that picks the title: executed in a real repo with safety_commit stubbed.
 LO_BLOCK=$(awk '/^    if \[ "\$TASK_OK" = true \] && \[ -n "\$\(git status --porcelain 2>\/dev\/null\)" \]; then$/{f=1} f{print} f&&/^    fi$/{exit}' "$SCRIPT")
-lo_case() { # $1 = implementer committed (yes|no) -> the title safety_commit was called with
+lo_case() { # $1 = what the implementer committed: task | none | wip | other | unreadable
     local d; d=$(mktemp -d)
     ( cd "$d" && git init -q -b main . && git config user.email t@t && git config user.name t \
       && echo a > a && git add -A && git commit -q -m seed || { echo "setup failed"; exit 0; }
       PRE_TASK_SHA=$(git rev-parse HEAD)
-      [ "$1" = yes ] && { echo c > c; git add -A; git commit -q -m "Part of #9: half"; }
+      case "$1" in
+          task)  echo c > c; git add -A; git commit -q -m "Day 1 (00:00): Part of #9: half (Task 2)" ;;
+          wip)   echo c > c; git add -A; git commit -q -m "refactor(config_syntax): remove code" ;;
+          other) echo c > c; git add -A; git commit -q -m "Day 1 (00:00): something (Task 12)" ;;
+          unreadable) PRE_TASK_SHA=not-a-commit ;;
+      esac
       echo dirty > ledger
-      DAY=1; SESSION_TIME=00:00; TASK_NUM=2; TASK_OK=true; task_title="Fixes #9: all of it"; LEFTOVER_BODY=body
-      eval "$NT_FN"; safety_commit() { echo "$1|${2:-nobody}"; }
-      eval "$LO_BLOCK" )
+      DAY=1; SESSION_TIME=00:00; TASK_NUM=2; TASK_OK=true; task_title="Fixes #9: all of it"; TASK_MSG_FILE=/tmp/msgfile
+      eval "$BODY_DEFS"; eval "$NT_FN"
+      safety_commit() { local b=none; [ "${2:-}" = "$LEFTOVER_BODY" ] && b=leftover; [ "${2:-}" = "$UNREAD_BODY" ] && b=unread; echo "$1|$b|${3:-nofile}"; }
+      eval "$LO_BLOCK" 2>&1 | grep -v '^    WARNING: could not read' )
     rm -rf "$d"
 }
-if require "leftover branch extracted" "$LO_BLOCK" && require "neutral_title for the branch" "$NT_FN"; then
-    check "leftovers: after the implementer's own commit, the sweep is inert and labelled" \
-        "$(lo_case yes)" "Day 1 (00:00): re #9: all of it (Task 2, leftovers)|body"
-    check "leftovers: with no implementer commit, the sweep IS the task commit and keeps its title" \
-        "$(lo_case no)" "Day 1 (00:00): Fixes #9: all of it (Task 2)|nobody"
+if require "leftover branch extracted" "$LO_BLOCK" && require "neutral_title for the branch" "$NT_FN" && require "bodies for the branch" "$BODY_DEFS"; then
+    check "leftovers: after a commit ending (Task N), the sweep is inert, labelled, and carries the leftover body" \
+        "$(lo_case task)" "Day 1 (00:00): re #9: all of it (Task 2, leftovers)|leftover|nofile"
+    check "leftovers: with no commit, the sweep IS the task commit: plan title, and the message file is offered" \
+        "$(lo_case none)" "Day 1 (00:00): Fixes #9: all of it (Task 2)|none|/tmp/msgfile"
+    check "leftovers: a work-in-progress commit is not the task commit, so the sweep still is" \
+        "$(lo_case wip)" "Day 1 (00:00): Fixes #9: all of it (Task 2)|none|/tmp/msgfile"
+    check "leftovers: a subject ending (Task 12) is not task 2's commit" \
+        "$(lo_case other)" "Day 1 (00:00): Fixes #9: all of it (Task 2)|none|/tmp/msgfile"
+    check "leftovers: when the task's commits cannot be read, the title is inert and the body says why" \
+        "$(lo_case unreadable)" "Day 1 (00:00): re #9: all of it (Task 2, leftovers)|unread|nofile"
 fi
 check "leftovers: the eval-fix sweep is inert too" \
     "$(grep -c 'safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, eval-fix $EVAL_ATTEMPT)"' "$SCRIPT")" "1"
-check "implementer prompt: commits from a message file, and no title-only template is left" \
-    "$(grep -c 'git add -A && git commit -F /tmp/task_${TASK_NUM}_commit_msg.txt' "$SCRIPT") $(grep -c 'git add -A && git commit -m "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"' "$SCRIPT")" "1 0"
+check "implementer prompt: commits from the message file, and no title-only template is left" \
+    "$(grep -c '^    git add -A && git commit -F $TASK_MSG_FILE$' "$SCRIPT") $(grep -c 'git add -A && git commit -m "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"' "$SCRIPT")" "1 0"
+check "implementer prompt: says a body is required, where the file goes, that Part of keeps the issue open, and that the title must end (Task N)" \
+    "$(grep -c 'commit with a body, never a title alone' "$SCRIPT") $(grep -c 'file outside the repo, $TASK_MSG_FILE (so git add -A does not pick it up)' "$SCRIPT") $(grep -c 'write "Part of #N" in the title where' "$SCRIPT") $(grep -c 'with (Task $TASK_NUM) for the harness to recognise it as the task commit' "$SCRIPT")" "1 1 1 1"
+MSG_DEF=$(grep -n '^    TASK_MSG_FILE="${TMPDIR:-/tmp}/yoyo_task_${TASK_NUM}_commit_msg.txt"$' "$SCRIPT" | cut -d: -f1)
+MSG_RM=$(grep -n '^    rm -f "$TASK_MSG_FILE" 2>/dev/null || true$' "$SCRIPT" | cut -d: -f1)
+MSG_PRE=$(grep -n '^    if ! PRE_TASK_SHA=$(git rev-parse HEAD 2>&1); then$' "$SCRIPT" | head -1 | cut -d: -f1)
+check "message file: named per task and removed before the task starts, so a stale one is never used" \
+    "$( [ -n "$MSG_DEF" ] && [ -n "$MSG_RM" ] && [ -n "$MSG_PRE" ] && [ "$MSG_DEF" -lt "$MSG_RM" ] && [ "$MSG_RM" -lt "$MSG_PRE" ] && echo ordered || echo "def=$MSG_DEF rm=$MSG_RM pre=$MSG_PRE")" "ordered"
+check "evolve skill: no longer says the plan title always decides, and asks for a commit with a body" \
+    "$(grep -c "is decided by \*\*your own commit's title\*\*" "$ROOT/skills/evolve/SKILL.md") $(grep -c '^7. \*\*Commit, with a body\*\*' "$ROOT/skills/evolve/SKILL.md") $(grep -c 'git add -A && git commit -m "Day N (HH:MM): <short description>"' "$ROOT/skills/evolve/SKILL.md")" "1 1 0"
 
 # ── #1239: a side journal with no recent entry is not fed as "recent" ──
-SJ_FN=$(awk '/^side_journal_feed\(\) \{/,/^\}/' "$SCRIPT")
-sj_case() { # -> "<fresh fed>|<stale fed>|<stale named quiet with its date>|<undated fed>|<undated named quiet>|<main journal fed>"
-    local d fresh; d=$(mktemp -d)
-    fresh=$(date -u -d '3 days ago' +%F 2>/dev/null || date -u -v-3d +%F)
-    ( cd "$d" && mkdir journals \
-      && printf '## Day 9 — main\nmainbody\n' > journals/JOURNAL.md \
-      && printf '## %s 06:35 — fresh work\nfreshbody\n\n## 2026-01-01 — older\noldbody\n' "$fresh" > journals/alpha.md \
-      && printf '## 2026-05-04 06:35 — stale work\nstalebody\n' > journals/llm-wiki.md \
-      && printf '## no date here\nundatedbody\n' > journals/gamma.md || { echo "setup failed"; exit 0; }
-      SIDE_JOURNAL_FRESH_DAYS=14
-      set -euo pipefail; eval "$SJ_FN"; side_journal_feed 2>/dev/null
-      c() { printf '%s' "$1" | grep -c -- "$2" || true; }
-      echo "$(c "$SIDE_JOURNAL_FEED" freshbody)$(c "$SIDE_JOURNAL_FEED" oldbody)|$(c "$SIDE_JOURNAL_FEED" stalebody)|$(c "$SIDE_JOURNAL_QUIET" 'llm-wiki: no entry since 2026-05-04')|$(c "$SIDE_JOURNAL_FEED" undatedbody)|$(c "$SIDE_JOURNAL_QUIET" 'gamma: the date')|$(c "$SIDE_JOURNAL_FEED" mainbody)" )
+COMMON_SH="$ROOT/scripts/common.sh"
+SJ_FN=$(awk '/^side_journal_feed\(\) \{/,/^\}/' "$COMMON_SH")
+SJ_DAYS=$(grep -E '^SIDE_JOURNAL_FRESH_DAYS=' "$COMMON_SH")
+dago() { date -u -d "$1 days ago" +%F 2>/dev/null || date -u -v-"$1"d +%F; }
+dahead() { date -u -d "$1 days" +%F 2>/dev/null || date -u -v+"$1"d +%F; }
+sj_setup() { # run inside a temp dir
+    mkdir journals \
+    && printf '## %s — main journal with a fresh date\nmainbody\n' "$(dago 1)" > journals/JOURNAL.md \
+    && printf '## %s 06:35 — fresh work\nfreshbody\n\n## 2026-01-01 — older\noldbody\n' "$(dago 3)" > journals/alpha.md \
+    && printf '## %s — on the line\nedge14body\n' "$(dago 14)" > journals/edge14.md \
+    && printf '## %s — past the line\nedge15body\n' "$(dago 15)" > journals/edge15.md \
+    && printf '## 2026-05-04 06:35 — stale work\nstalebody\n' > journals/llm-wiki.md \
+    && printf '## no date here\nundatedbody\n' > journals/gamma.md \
+    && printf '## Review of the 2020-01-01 plan, written %s\nmidbody\n' "$(dago 2)" > journals/delta.md \
+    && printf '## %s — a typo in the year\nfuturebody\n' "$(dahead 400)" > journals/future.md \
+    && printf 'no heading at all\nnoheadbody\n' > journals/nohead.md
+}
+sj_case() { # $1 = ok | nodate -> a line of facts about SIDE_JOURNAL_FEED / SIDE_JOURNAL_QUIET
+    local d; d=$(mktemp -d)
+    ( cd "$d" && sj_setup || { echo "setup failed"; exit 0; }
+      fresh=$(dago 3); future=$(dahead 400)
+      unset SIDE_JOURNAL_FRESH_DAYS; eval "$SJ_DAYS"
+      set -euo pipefail; eval "$SJ_FN"
+      [ "$1" = nodate ] && date() { return 1; }
+      side_journal_feed 2>"$d/err"
+      f() { printf '%s\n' "$SIDE_JOURNAL_FEED" | grep -cF -- "$1" || true; }
+      q() { printf '%s\n' "$SIDE_JOURNAL_QUIET" | grep -cxF -- "$1" || true; }
+      if [ "$1" = ok ]; then
+          echo "days=$SIDE_JOURNAL_FRESH_DAYS fed:$(f freshbody)$(f oldbody)$(f edge14body)$(f edge15body)$(f stalebody)$(f undatedbody)$(f midbody)$(f futurebody)$(f noheadbody)$(f mainbody)" \
+               "hdr:$(printf '%s\n' "$SIDE_JOURNAL_FEED" | grep -cxF -- "--- alpha (from journals/alpha.md, newest entry dated $fresh) ---")" \
+               "quiet:$(q "- edge15: no entry since $(dago 15). Whether it is paused, finished, or its sync stopped is not known.")$(q '- llm-wiki: no entry since 2026-05-04. Whether it is paused, finished, or its sync stopped is not known.')$(q '- gamma: its newest entry has no readable date, so nothing about it is known this session.')$(q '- delta: its newest entry has no readable date, so nothing about it is known this session.')$(q "- future: its newest entry carries a date in the future ($future), so nothing about it is known this session.")$(q '- nohead: its newest entry has no readable date, so nothing about it is known this session.')" \
+               "main:$(printf '%s%s' "$SIDE_JOURNAL_FEED" "$SIDE_JOURNAL_QUIET" | grep -c JOURNAL || true) lines:$(printf '%s\n' "$SIDE_JOURNAL_QUIET" | grep -c . || true)"
+      else
+          echo "fed:$(printf '%s' "$SIDE_JOURNAL_FEED" | grep -c . || true) quiet:$(q '- alpha: not checked this session (the date cutoff could not be computed), so nothing about it is known.') lines:$(printf '%s\n' "$SIDE_JOURNAL_QUIET" | grep -c . || true) said:$(grep -c 'could not work out the date 14 days ago, so none is fed' "$d/err" || true)"
+      fi )
     rm -rf "$d"
 }
-if require "side_journal_feed extracted" "$SJ_FN"; then
-    check "side journals: fresh is fed (newest entry only); stale and undated are named as no news, not fed" \
-        "$(sj_case)" "10|0|1|0|1|0"
+if require "side_journal_feed extracted from common.sh" "$SJ_FN" && require "SIDE_JOURNAL_FRESH_DAYS default in common.sh" "$SJ_DAYS"; then
+    check "side journals: fed = fresh (newest entry only) and exactly 14 days; quiet, each with its own true sentence = 15 days, stale, undated, date not leading, future, no heading; JOURNAL.md in neither" \
+        "$(sj_case ok)" "days=14 fed:1010000000 hdr:1 quiet:111111 main:0 lines:6"
+    check "side journals: when the cutoff cannot be computed nothing is fed, every journal is named as not checked, and the log says so" \
+        "$(sj_case nodate)" "fed:0 quiet:1 lines:8 said:1"
 fi
-check "side journals: the journal prompt takes its feed from side_journal_feed and names the quiet ones" \
-    "$(grep -c '^    side_journal_feed$' "$SCRIPT") $(grep -c 'EXTERNAL_JOURNALS="$SIDE_JOURNAL_FEED"' "$SCRIPT") $(grep -c '^Side projects with no news:$SIDE_JOURNAL_QUIET$' "$SCRIPT") $(grep -c 'Here is what you did recently' "$SCRIPT")" "1 1 1 0"
+check "side journals: one definition, in common.sh, which evolve.sh and social.sh both source" \
+    "$(grep -c '^side_journal_feed() {' "$COMMON_SH") $(grep -c 'side_journal_feed() {' "$SCRIPT") $(grep -c '^SIDE_JOURNAL_FRESH_DAYS=' "$SCRIPT") $(grep -c '^source "$SCRIPT_DIR/common.sh"$' "$SCRIPT") $(grep -c '^source "$(dirname "$0")/common.sh"$' "$ROOT/scripts/social.sh")" "1 0 0 1 1"
+check "side journals: the journal phase takes its feed from side_journal_feed and nothing reassigns it" \
+    "$(grep -c '^    side_journal_feed$' "$SCRIPT") $(grep -c '^    EXTERNAL_JOURNALS="$SIDE_JOURNAL_FEED"$' "$SCRIPT") $(grep -c 'EXTERNAL_JOURNALS=' "$SCRIPT") $(grep -c 'Here is what you did recently' "$SCRIPT")" "1 1 1 0"
+# The journal prompt itself, rendered: the quiet lines must appear when no journal is
+# fresh (the real state today), and no empty header when there is nothing to say.
+JP_BLOCK=$(awk '/^    cat > "\$JOURNAL_PROMPT" <<JEOF$/{f=1} f{print} f&&/^JEOF$/{exit}' "$SCRIPT")
+jp_case() { # $1 = feed text, $2 = quiet text -> "<feed block><feed text><quiet header><quiet text>"
+    local d; d=$(mktemp -d)
+    ( cd "$d" || exit 0
+      JOURNAL_PROMPT="$d/prompt"; DAY=1; SESSION_TIME=00:00; COMMITS=c; DATE=2026-01-01; NEW_SPONSORS=""; NEW_SPONSORS_DETAIL=""; YOYO_CONTEXT_LEAN=ctx
+      EXTERNAL_JOURNALS="$1"; SIDE_JOURNAL_QUIET="$2"; SIDE_JOURNAL_FRESH_DAYS=14
+      eval "$JP_BLOCK" 2>/dev/null
+      c() { grep -cF -- "$1" "$d/prompt" 2>/dev/null || true; }
+      [ -s "$d/prompt" ] || { echo "prompt not rendered"; exit 0; }
+      echo "$(c 'that has news in the last 14 days:')$(c FEEDTEXT)$(c 'Side projects with no news:')$(c QUIETTEXT)" )
+    rm -rf "$d"
+}
+if require "journal prompt heredoc extracted" "$JP_BLOCK"; then
+    check "journal prompt: quiet only (today's state) shows the no-news lines and no feed block" "$(jp_case '' '
+- QUIETTEXT')" "0011"
+    check "journal prompt: feed only shows the feed and no empty no-news header" "$(jp_case 'FEEDTEXT' '')" "1100"
+    check "journal prompt: nothing to say prints neither block" "$(jp_case '' '')" "0000"
+fi
+# social.sh pasted the first 20 lines of every side journal; it now uses the same feed.
+SO_BLOCK=$(awk '/^    side_journal_feed$/{f=1} f{print} f&&/^    fi$/{n++} n==2{exit}' "$ROOT/scripts/social.sh")
+so_case() {
+    local d; d=$(mktemp -d)
+    ( cd "$d" && sj_setup || { echo "setup failed"; exit 0; }
+      unset SIDE_JOURNAL_FRESH_DAYS; eval "$SJ_DAYS"; eval "$SJ_FN"; JOURNAL_RECENT="main"
+      eval "$SO_BLOCK" 2>/dev/null
+      c() { printf '%s\n' "$JOURNAL_RECENT" | grep -cF -- "$1" || true; }
+      echo "$(c freshbody)$(c stalebody)$(c '- llm-wiki: no entry since 2026-05-04.')$(c '=== Side projects with no news ===')" )
+    rm -rf "$d"
+}
+if require "social.sh side-journal block extracted" "$SO_BLOCK" && require "side_journal_feed for social" "$SJ_FN"; then
+    check "social prompt: a fresh side journal is included, a stale one is named as no news and its text left out" "$(so_case)" "1011"
+fi
+check "social prompt: the unfiltered head -20 of every side journal is gone" \
+    "$(grep -c 'head -20 "$ext_journal"' "$ROOT/scripts/social.sh")" "0"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

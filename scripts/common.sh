@@ -62,3 +62,62 @@ yoyo_watch_restore() {
     YOYO_WATCH_BACKUP=""
     return 0
 }
+
+# side_journal_feed: sets SIDE_JOURNAL_FEED to the newest entry of each
+# journals/*.md other than JOURNAL.md whose heading starts with a date within
+# SIDE_JOURNAL_FRESH_DAYS, and SIDE_JOURNAL_QUIET to one factual line for each
+# of the rest. Used by the journal prompt in evolve.sh and by social.sh.
+#
+# Until 2026-12-03 the newest entry of every side journal went into those
+# prompts as recent, whatever its age: journals/llm-wiki.md has had no entry
+# since 2026-05-04, and JOURNAL.md came to say "llm-wiki ... is still paused"
+# 221 times on no evidence (#1239).
+#
+# What it relies on, and says so when it does not hold:
+#   - the newest entry is the FIRST "## " heading (side journals are synced
+#     newest-first), and that heading starts with YYYY-MM-DD. The date is read
+#     from the heading, not from git: CI clones 50 commits deep, where the
+#     oldest commit looks like it touched every file.
+#   - a date later than today is not believed (a typo would otherwise be
+#     "fresh" for ever).
+#   - if the cutoff cannot be computed, nothing is fed and the reason given is
+#     that one, not a fault in any journal.
+SIDE_JOURNAL_FRESH_DAYS="${SIDE_JOURNAL_FRESH_DAYS:-14}"
+side_journal_feed() {
+    local ext name entry d cutoff today
+    SIDE_JOURNAL_FEED=""; SIDE_JOURNAL_QUIET=""
+    today=$(date -u +%F 2>/dev/null || true)
+    cutoff=$(date -u -d "$SIDE_JOURNAL_FRESH_DAYS days ago" +%F 2>/dev/null \
+        || date -u -v-"${SIDE_JOURNAL_FRESH_DAYS}"d +%F 2>/dev/null || true)
+    if [ -z "$cutoff" ] || [ -z "$today" ]; then
+        echo "  side journals: could not work out the date $SIDE_JOURNAL_FRESH_DAYS days ago, so none is fed to the prompt this session" >&2
+    fi
+    for ext in journals/*.md; do
+        [ "$ext" = "journals/JOURNAL.md" ] && continue
+        [ -s "$ext" ] || continue
+        name=$(basename "$ext" .md)
+        entry=$(awk '/^## /{if(found)exit; found=1; print; next} found{print}' "$ext")
+        d=$(printf '%s\n' "$entry" | sed -nE '1s/^##[[:space:]]+([0-9]{4}-[0-9]{2}-[0-9]{2})([^0-9].*)?$/\1/p')
+        if [ -z "$cutoff" ] || [ -z "$today" ]; then
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: not checked this session (the date cutoff could not be computed), so nothing about it is known."
+        elif [ -z "$entry" ] || [ -z "$d" ]; then
+            echo "  side journal $name: no entry whose heading starts with a date; left out of the journal prompt" >&2
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: its newest entry has no readable date, so nothing about it is known this session."
+        elif [[ "$d" > "$today" ]]; then
+            echo "  side journal $name: newest entry is dated $d, which is in the future; not believed, left out of the journal prompt" >&2
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: its newest entry carries a date in the future (${d}), so nothing about it is known this session."
+        elif [[ "$d" < "$cutoff" ]]; then
+            echo "  side journal $name: newest entry is dated $d, older than $SIDE_JOURNAL_FRESH_DAYS days; left out of the journal prompt" >&2
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: no entry since ${d}. Whether it is paused, finished, or its sync stopped is not known."
+        else
+            SIDE_JOURNAL_FEED="${SIDE_JOURNAL_FEED}
+--- ${name} (from journals/${name}.md, newest entry dated ${d}) ---
+${entry}
+"
+        fi
+    done
+}

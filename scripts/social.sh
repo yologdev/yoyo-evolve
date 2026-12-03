@@ -263,17 +263,22 @@ JOURNAL_RECENT=""
 if [ -f journals/JOURNAL.md ]; then
     JOURNAL_RECENT=$(head -80 journals/JOURNAL.md)
     echo "  journals/JOURNAL.md: $(wc -l < journals/JOURNAL.md | tr -d ' ') lines"
-    # Include recent entries from external project journals
-    for ext_journal in journals/*.md; do
-        [ "$ext_journal" = "journals/JOURNAL.md" ] && continue
-        [ -f "$ext_journal" ] || continue
-        [ -s "$ext_journal" ] || continue
+    # Side projects: the newest entry of each one with news in the last
+    # SIDE_JOURNAL_FRESH_DAYS, and one line for each of the rest. Until
+    # 2026-12-04 this pasted the first 20 lines of every journals/*.md, so a
+    # journal silent since May was read as current (#1239).
+    side_journal_feed
+    if [ -n "$SIDE_JOURNAL_FEED" ]; then
         JOURNAL_RECENT="$JOURNAL_RECENT
 
-=== External: $(basename "$ext_journal" .md) ===
-$(head -20 "$ext_journal")"
-        echo "  $ext_journal: $(wc -l < "$ext_journal" | tr -d ' ') lines"
-    done
+=== Side projects with news in the last $SIDE_JOURNAL_FRESH_DAYS days ===
+$SIDE_JOURNAL_FEED"
+    fi
+    if [ -n "$SIDE_JOURNAL_QUIET" ]; then
+        JOURNAL_RECENT="$JOURNAL_RECENT
+
+=== Side projects with no news ===$SIDE_JOURNAL_QUIET"
+    fi
 fi
 
 echo ""

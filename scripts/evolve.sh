@@ -2833,67 +2833,45 @@ push_main_with_retry() {
 
 # neutral_title <title>: the title with GitHub closing keywords made inert
 # ("Fixes #12" -> "re #12"; fix/fixes/fixed, close/closes/closed,
-# resolve/resolves/resolved, any case). A commit the harness makes for files a
-# task left behind must not decide whether an issue closes: on Day 263 the
+# resolve/resolves/resolved, any case, with or without a colon, before #N,
+# owner/repo#N or an issue URL). A commit the harness makes for files a task
+# left behind must not decide whether an issue closes: on Day 263 the
 # implementer titled its commit "Part of #1211" because the fix was partial,
 # the sweep that followed reused the plan title "Fixes #1211" for one ledger
 # line, and the push closed the issue (#1215).
+# If sed fails, the title must still come back inert, so every "#" and
+# "/issues/" is broken up by hand and the log says so.
 neutral_title() {
-    printf '%s' "$1" | sed -E 's/(^|[^[:alnum:]])([Ff][Ii][Xx]([Ee][SsDd])?|[Cc][Ll][Oo][Ss][Ee][SsDd]?|[Rr][Ee][Ss][Oo][Ll][Vv][Ee][SsDd]?)(:?[[:space:]]+#[0-9])/\1re\4/g' \
-        || printf '%s' "$1"
+    local out
+    if out=$(printf '%s' "$1" | sed -E 's/(^|[^[:alnum:]])([Ff][Ii][Xx]([Ee][SsDd])?|[Cc][Ll][Oo][Ss][Ee][SsDd]?|[Rr][Ee][Ss][Oo][Ll][Vv][Ee][SsDd]?)(:?[[:space:]]*(#[0-9]|[[:alnum:]_.-]+\/[[:alnum:]_.-]+#[0-9]|https?:\/\/))/\1re\4/g' 2>/dev/null) && [ -n "$out" ]; then
+        printf '%s' "$out"
+    else
+        echo "    WARNING: could not rewrite the closing keywords in a commit title; issue references in it were broken up instead" >&2
+        out="${1//#/no. }"
+        printf '%s' "${out//\/issues\///issue }"
+    fi
 }
 LEFTOVER_BODY="Files the task left uncommitted, committed by the harness. The task's own commit carries its write-up."
+UNREAD_BODY="Committed by the harness. It could not read this task's commits, so it does not know whether the task made its own commit; the title is inert for that reason."
 
-# side_journal_feed: sets SIDE_JOURNAL_FEED to the newest entry of each
-# journals/*.md other than JOURNAL.md whose heading carries a date within
-# SIDE_JOURNAL_FRESH_DAYS, and SIDE_JOURNAL_QUIET to one factual line for each
-# of the rest. Until 2026-12-03 the newest entry of every side journal went
-# into the journal prompt as "what you did recently", whatever its age:
-# journals/llm-wiki.md has had no entry since 2026-05-04, and JOURNAL.md came
-# to say "llm-wiki ... is still paused" 221 times on no evidence (#1239). The
-# date is read from the heading, not from git: CI clones 50 commits deep, where
-# the oldest commit looks like it touched every file.
-SIDE_JOURNAL_FRESH_DAYS=14
-side_journal_feed() {
-    local ext name entry d cutoff
-    SIDE_JOURNAL_FEED=""; SIDE_JOURNAL_QUIET=""
-    cutoff=$(date -u -d "$SIDE_JOURNAL_FRESH_DAYS days ago" +%F 2>/dev/null \
-        || date -u -v-"${SIDE_JOURNAL_FRESH_DAYS}"d +%F 2>/dev/null || true)
-    for ext in journals/*.md; do
-        [ "$ext" = "journals/JOURNAL.md" ] && continue
-        [ -s "$ext" ] || continue
-        name=$(basename "$ext" .md)
-        entry=$(awk '/^## /{if(found)exit; found=1; print; next} found{print}' "$ext")
-        [ -n "$entry" ] || continue
-        d=$(printf '%s\n' "$entry" | head -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1 || true)
-        if [ -z "$d" ] || [ -z "$cutoff" ]; then
-            echo "  side journal $name: the date of its newest entry could not be read; left out of the journal prompt" >&2
-            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
-- ${name}: the date of its newest entry could not be read, so nothing about it is known this session."
-        elif [[ "$d" < "$cutoff" ]]; then
-            echo "  side journal $name: newest entry is dated $d, older than $SIDE_JOURNAL_FRESH_DAYS days; left out of the journal prompt" >&2
-            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
-- ${name}: no entry since ${d}. Whether it is paused, finished, or its sync stopped is not known."
-        else
-            SIDE_JOURNAL_FEED="${SIDE_JOURNAL_FEED}
---- ${name} (from journals/${name}.md, newest entry dated ${d}) ---
-${entry}
-"
-        fi
-    done
-}
-
-# safety_commit <title> [body]
+# safety_commit <title> [body] [message file]
+# With a non-empty message file the commit takes its whole message from it
+# (the implementer wrote it and then did not commit); the title is then only
+# what the log line shows.
 safety_commit() {
-    local msg="$1" body="${2:-}" staged_protected commit_out
+    local msg="$1" body="${2:-}" msgfile="${3:-}" staged_protected commit_out
     git add -A 2>/dev/null || true
     staged_protected=$(git diff --cached --name-only -- \
         "${PROTECTED_PATHS[@]}" 2>/dev/null || true)
     if [ -n "$staged_protected" ]; then
         git reset -q 2>/dev/null || true
         echo "    Safety commit ABORTED — would sweep protected files: $staged_protected"
-    elif commit_out=$(if [ -n "$body" ]; then git commit -m "$msg" -m "$body" 2>&1; else git commit -m "$msg" 2>&1; fi); then
-        echo "    Safety commit created ($msg)"
+    elif commit_out=$(if [ -n "$msgfile" ] && [ -s "$msgfile" ]; then git commit -F "$msgfile" 2>&1; elif [ -n "$body" ]; then git commit -m "$msg" -m "$body" 2>&1; else git commit -m "$msg" 2>&1; fi); then
+        if [ -n "$msgfile" ] && [ -s "$msgfile" ]; then
+            echo "    Safety commit created from the message file the task wrote ($(head -1 "$msgfile"))"
+        else
+            echo "    Safety commit created ($msg)"
+        fi
     else
         echo "    WARNING: safety commit FAILED — the tree stays dirty, so the empty-diff gate will NOT read this as a no-op; the evaluator will see an empty/partial diff:"
         echo "$commit_out" | tail -5 | sed 's/^/      /'
@@ -2997,6 +2975,11 @@ for TASK_FILE in session_plan/task_*.md; do
     echo "  → Task $TASK_NUM: $task_title [$task_kind]"
     GASP_TASK_KIND="$task_kind" gasp_task_planned "$TASK_NUM" "$task_title"
 
+    # Where the implementer writes its commit message (the prompt names this
+    # path). Removed first, so a file from an earlier task or run is never used.
+    TASK_MSG_FILE="${TMPDIR:-/tmp}/yoyo_task_${TASK_NUM}_commit_msg.txt"
+    rm -f "$TASK_MSG_FILE" 2>/dev/null || true
+
     # Save pre-task state for rollback
     if ! PRE_TASK_SHA=$(git rev-parse HEAD 2>&1); then
         echo "    FATAL: git rev-parse HEAD failed: $PRE_TASK_SHA"
@@ -3050,12 +3033,15 @@ Follow the evolve skill rules:
 - If any check fails, read the error and fix it. Keep trying until it passes.
 - Only if you've tried 3+ times and are stuck, revert with: git checkout -- . (keeps previous commits)
 - After ALL checks pass, commit with a body, never a title alone. Write the message to a
-  file outside the repo (so git add -A does not pick it up): the title on line 1, a blank
-  line, then what changed, why, and the test with its control result. Then:
-    git add -A && git commit -F /tmp/task_${TASK_NUM}_commit_msg.txt
+  file outside the repo, $TASK_MSG_FILE (so git add -A does not pick it up): the title on
+  line 1, a blank line, then what changed, why, and the test with its control result. Then:
+    git add -A && git commit -F $TASK_MSG_FILE
+  Use exactly that path: if you run out of time before committing, the harness commits
+  with the message it finds there.
   The title: Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)
   If the work only partly does what an issue asks, write "Part of #N" in the title where
-  the plan says "Fixes #N". Your title decides whether the issue closes.
+  the plan says "Fixes #N". Your title decides whether the issue closes, and it must end
+  with (Task $TASK_NUM) for the harness to recognise it as the task commit.
 - If you changed behavior, added features, or modified architecture, update the docs:
   - ARCHITECTURE.md — the entry for each file you changed: what it does now, measurements, and any
     claim your change makes untrue (mark it superseded, do not erase it). History goes here.
@@ -3438,14 +3424,23 @@ BFIXEOF
     # Protected-file and build+test checks have already passed at this point;
     # commit on the agent's behalf with the same message it was instructed to
     # use. The evaluator still judges the committed diff on its merits.
-    # When the implementer already committed, what is left is leftovers (often
-    # one ledger line): that commit gets its own suffix and an inert title, so
-    # it neither closes an issue nor passes for the task commit (#1215).
+    # Which commit this is depends on whether the implementer made the task
+    # commit, read from the subjects in PRE_TASK_SHA..HEAD (#1215):
+    #  - one ends "(Task N)": what is left is leftovers (often one ledger
+    #    line). They get their own suffix and an inert title, so the commit
+    #    neither closes an issue nor passes for the task commit.
+    #  - none does (no commit at all, or only a work-in-progress or build-fix
+    #    commit): this sweep IS the task commit. It takes the message file the
+    #    implementer wrote if there is one, else the plan title.
+    #  - the subjects cannot be read: inert title, and the body says why.
     if [ "$TASK_OK" = true ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-        if [ -n "$(git rev-list -1 "$PRE_TASK_SHA"..HEAD 2>/dev/null)" ]; then
+        if ! TASK_SUBJECTS=$(git log --format=%s "$PRE_TASK_SHA"..HEAD 2>&1); then
+            echo "    WARNING: could not read this task's commits ($(printf '%s' "$TASK_SUBJECTS" | head -1)); committing what is left under an inert title"
+            safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, leftovers)" "$UNREAD_BODY"
+        elif grep -qE "\\(Task ${TASK_NUM}\\)[[:space:]]*\$" <<< "$TASK_SUBJECTS"; then
             safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, leftovers)" "$LEFTOVER_BODY"
         else
-            safety_commit "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"
+            safety_commit "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)" "" "$TASK_MSG_FILE"
         fi
     fi
 
@@ -4257,7 +4252,8 @@ if ! grep -q "## Day $DAY.*$SESSION_TIME" journals/JOURNAL.md 2>/dev/null; then
         COMMITS="no commits made"
     fi
 
-    # Side journals: only those with news in the last SIDE_JOURNAL_FRESH_DAYS.
+    # Side journals: only those with news in the last SIDE_JOURNAL_FRESH_DAYS
+    # (side_journal_feed is in scripts/common.sh; social.sh uses it too).
     side_journal_feed
     EXTERNAL_JOURNALS="$SIDE_JOURNAL_FEED"
 
