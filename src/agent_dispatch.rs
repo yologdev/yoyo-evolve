@@ -484,13 +484,38 @@ pub(crate) fn build_agent_dispatch_tool(
     config: &AgentConfig,
     shared_state: &SharedState,
 ) -> Option<Box<dyn AgentTool>> {
+    build_agent_dispatch_tool_into(&LOADED_AGENTS, config, shared_state)
+}
+
+/// [`build_agent_dispatch_tool`] writing its record into `cell`. The record's
+/// only writer. When the disallow list (`--disallowed-tools`, `--lite`) names
+/// the tool, `build_agent`'s retain would drop it, so it is neither built nor
+/// recorded, and the record is cleared: `/agents` and the `/doctor` row then
+/// say there is no `agent` tool, as under `--no-tools` (#1265). Same
+/// predicate as that retain: `tool_name_disallowed` over
+/// `effective_disallowed_tools`.
+fn build_agent_dispatch_tool_into(
+    cell: &Mutex<Option<LoadedAgents>>,
+    config: &AgentConfig,
+    shared_state: &SharedState,
+) -> Option<Box<dyn AgentTool>> {
+    let session = !BUILDING_WORKER.with(Cell::get);
+    let disallowed = crate::agent_builder::effective_disallowed_tools(&config.disallowed_tools);
+    if crate::agent_builder::tool_name_disallowed(AGENT_TOOL_NAME, &disallowed) {
+        if session {
+            if let Ok(mut slot) = cell.lock() {
+                *slot = None;
+            }
+        }
+        return None;
+    }
     let start = match &config.bash_cwd {
         Some(dir) => PathBuf::from(dir),
         None => std::env::current_dir().ok()?,
     };
     let discovery = discover_agent_defs(&start, crate::config::home_dir().as_deref());
-    if !BUILDING_WORKER.with(Cell::get) {
-        record_loaded(&LOADED_AGENTS, &start, &discovery);
+    if session {
+        record_loaded(cell, &start, &discovery);
     }
     let tool = AgentDispatchTool::new(discovery.agents, crate::cli::is_trust_project, |def, r| {
         Some(build_child(config, def, r, shared_state))
@@ -532,7 +557,8 @@ pub(crate) fn record_loaded(
 }
 
 /// The session tool's record, or `None` when no session agent was built in
-/// this process (`yoyo doctor`, `yoyo agents`, `--no-tools`).
+/// this process (`yoyo doctor`, `yoyo agents`, `--no-tools`) or the last
+/// build's disallow list removed the `agent` tool (`--lite`, #1265).
 pub(crate) fn loaded_agents() -> Option<LoadedAgents> {
     LOADED_AGENTS.lock().ok()?.clone()
 }
@@ -1396,5 +1422,111 @@ mod tests {
                 "ok"
             ]
         );
+    }
+
+    // ---- #1265: the record follows the disallow filter ----
+
+    fn record_config(cwd: &Path, disallowed: Vec<String>) -> AgentConfig {
+        AgentConfig {
+            model: "claude-sonnet-4-6".to_string(),
+            api_key: "test-key".to_string(),
+            provider: "anthropic".to_string(),
+            base_url: None,
+            skills: yoagent::skills::SkillSet::empty(),
+            system_prompt: "Test prompt.".to_string(),
+            thinking: yoagent::ThinkingLevel::Off,
+            max_tokens: None,
+            temperature: None,
+            max_turns: None,
+            auto_approve: true,
+            auto_commit: false,
+            permissions: crate::cli::PermissionConfig::default(),
+            dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+            context_strategy: crate::cli::ContextStrategy::default(),
+            context_window: None,
+            shell_hooks: vec![],
+            fallback_provider: None,
+            fallback_model: None,
+            auto_watch: false,
+            allowed_tools: vec![],
+            disallowed_tools: disallowed,
+            no_tools: false,
+            lite: false,
+            bash_cwd: Some(cwd.display().to_string()),
+        }
+    }
+
+    /// Build the session tool for a project holding `rev`, recording into a
+    /// local cell (other tests build agents in parallel), and return what the
+    /// record says plus whether a tool came back.
+    fn build_and_record(disallowed: Vec<String>) -> (Option<LoadedAgents>, bool) {
+        let proj = tempfile::tempdir().unwrap();
+        write(
+            proj.path(),
+            ".yoyo/agents/rev.md",
+            &agent_file("rev", "reviews code", "", "body"),
+        );
+        let cell = Mutex::new(None);
+        let config = record_config(proj.path(), disallowed);
+        let tool = build_agent_dispatch_tool_into(&cell, &config, &SharedState::new());
+        let recorded = cell.lock().unwrap().clone();
+        (recorded, tool.is_some())
+    }
+
+    #[test]
+    fn disallowed_agent_tool_leaves_no_session_record() {
+        let (recorded, built) = build_and_record(vec![AGENT_TOOL_NAME.to_string()]);
+        assert!(
+            recorded.is_none(),
+            "--disallowed-tools agent: /agents and /doctor must say there is no agent tool"
+        );
+        assert!(!built, "a disallowed agent tool must not be built");
+    }
+
+    #[test]
+    fn lite_leaves_no_session_record() {
+        let (recorded, built) = build_and_record(crate::cli::compute_lite_disallowed_tools());
+        assert!(
+            recorded.is_none(),
+            "--lite drops the agent tool, so the record must too"
+        );
+        assert!(!built);
+    }
+
+    #[test]
+    fn disallowing_an_unrelated_tool_still_records_the_agents() {
+        // Near-miss: a disallow list that does not name `agent`.
+        let (recorded, built) = build_and_record(vec!["web_search".to_string()]);
+        let recorded = recorded.expect("agent tool survives, so the record must exist");
+        let names: Vec<&str> = recorded
+            .discovery
+            .agents
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect();
+        assert!(names.contains(&"rev"), "{names:?}");
+        assert!(built);
+    }
+
+    #[test]
+    fn a_disallowed_rebuild_clears_an_earlier_record() {
+        // A rebuild under a disallow list must not leave the previous build's
+        // record behind (the cell is overwritten, not skipped).
+        let proj = tempfile::tempdir().unwrap();
+        write(
+            proj.path(),
+            ".yoyo/agents/rev.md",
+            &agent_file("rev", "reviews code", "", "body"),
+        );
+        let cell = Mutex::new(None);
+        let state = SharedState::new();
+        build_agent_dispatch_tool_into(&cell, &record_config(proj.path(), vec![]), &state);
+        assert!(cell.lock().unwrap().is_some());
+        build_agent_dispatch_tool_into(
+            &cell,
+            &record_config(proj.path(), vec![AGENT_TOOL_NAME.to_string()]),
+            &state,
+        );
+        assert!(cell.lock().unwrap().is_none());
     }
 }
