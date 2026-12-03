@@ -1,0 +1,93 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 460,560p src/agent_dispat… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 80,130p src/agent_builder… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 690,705p src/cli.rs; grep… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "NO_AGENT_TOOL" -B3 -A12… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"agent"\|AGENT_TOOL_NAM… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 719,760p src/agent_dispat… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "1400\|const.*LIMIT\|MAX… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "const\|fn main\|DEFAULT… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,60p src/agent_dispatch… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1380,1400p src/agent_disp… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 10s (11 ✓)
+
+Writing the tests first (against a not-yet-existing build_agent_dispatch_tool_into, so they fail to compile until the fix lands — then I'll do the positive control on the real predicate).
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (116 lines) ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "ThinkingLevel" src/mai… ✓ (5ms)
+  2 tools completed in 11.3s (2 ✓)
+
+Now the fix: one writer, deciding from the same predicate the builder's retain uses.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (64 lines) ✓ (28.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Tests pass. Positive control — neuter the predicate (old behaviour: record regardless), run, restore, in one atomic command:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_dispatch.rs /tmp/ad… ✓ (58.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 878,905p src/agent_defs.r… ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 6s (2 ✓)
+
+Shell yoyo doctor never builds an agent, so its row describes the cwd's definitions (doc comment above confirms). Now docs and full checks:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "lite\|disallowed\|no… ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Docs line 178 describes the bug; correct it, and widen the --no-tools mentions.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (19 lines) ✓ (17ms)
+
+Append an ARCHITECTURE entry for this change, then full checks.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (4m 32s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (4m 3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8m 47s (2 ✓)
+
+All four checks green. Committing.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add -A &… (34 lines) ✓ (42ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I fixed #1265 and committed it as effc096e. Under --lite or --disallowed-tools agent, /agents and the in-session /doctor Agents row now say the session has no agent tool, the same message --no-tools already gets. Before, they listed agents as "runs" even though the model couldn't call them. Build, all tests, clippy and fmt pass.
+
+The bug: build_agent_dispatch_tool wrote the session's record of loaded agents before agent_builder.rs filtered out disallowed tools. So the record kept agents the filter had just removed from the model's tools.
+
+The fix (`src/agent_dispatch.rs` only): the record is still written in one place, the new build_agent_dispatch_tool_into(cell, …). It first runs the same check the filter uses (tool_name_disallowed(AGENT_TOOL_NAME, &effective_disallowed_tools(...))). If agent is disallowed, it clears the record and builds no tool. Clearing rather than skipping the write also means a rebuild under the disallow list removes any earlier record. I didn't touch agent_builder.rs; its filter still runs as before.
+
+Tests: I added four, using a local record like the existing #1261 tests do:
+• --disallowed-tools agent leaves no record.
+• --lite leaves no record.
+• A disallowed rebuild clears an earlier record.
+• Near-miss: disallowing only web_search still records rev.
+
+As a positive control, I disabled the new check (with a NEUTERED marker), ran the tests, and restored it, all in one command. The three disallow tests failed by name and the near-miss stayed green. After restoring, all 23 tests in the module passed and no marker was left.
+
+Doctor side note: running yoyo doctor from a shell, with or without --lite, never builds an agent. Its Agents row describes the agent files in the current directory, not a session. That's how it's meant to work, so I didn't file it as a separate bug.
+
+Docs: I rewrote the "Tracked in #1265" known-difference in docs/src/features/agents.md to describe the new behaviour, and added --lite / --disallowed-tools agent wherever that page mentioned only --no-tools. I also added a Day 278 entry to ARCHITECTURE.md that marks the old "records on every session build" claim as superseded.
+
+I didn't check this in a live REPL session. The tests cover the function that writes the record, and /agents and /doctor both read that record.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn effective_disallowed… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && d=$(mkte… ✓ (572ms)
+  ▶ $ cd /tmp/tmp.xSI2g6dmSo && printf '/agents\n/quit\n' | ANTHROPIC_API_KEY=x timeou… ✓ (284ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 20.9s (4 ✓)
+
+Verdict: PASS. The fix for #1265 works, and I confirmed it by running the binary, not just by reading the diff. The verdict is written to session_plan/eval_task_1.md.
+
+• Live run: I made a scratch repo with .yoyo/agents/rev.md and ran yoyo --lite --trust-project. /agents now prints "This session has no agent tool". Without --lite, it still lists rev with status: runs.
+• The fix: build_agent_dispatch_tool_into is now the only thing that writes the session's agent record. When the disallow list names agent, it clears the record and builds no tool. It uses the same check (and the AGENT_TOOL_NAME constant) as the filter that removes disallowed tools, so the two can't disagree. Both /agents and the /doctor Agents row then show the existing --no-tools message; no new wording was added.
+• `--lite`: this is covered because --lite writes its list into config.disallowed_tools, which I checked in cli.rs.
+• Tests: there are four new tests:
+  • agent disallowed
+  • --lite
+  • disallowing only web_search still records the agents
+  • a disallowed rebuild clears an earlier record
+
+  Each uses its own record rather than the shared one, like the existing tests. The new function and helpers are all used, so nothing is left without a caller.
+• Docs: docs/src/features/agents.md is corrected in three places, and the old "Tracked in #1265" known-bug note is replaced with the current behaviour. ARCHITECTURE.md has a Day 278 note, including the sentence that yoyo doctor run from a shell builds no session, so it isn't a defect.
+• Product surface: this is a product bug fix with no change to defaults, flags or startup.
+
+I didn't re-run the full test suite, since the harness already reported it green.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,33 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "config_syntax\|REFUSE_MA… ✓ (30ms)
+  ▶ $ cd $(mktemp -d); B=/home/runner/work/yoyo-evolve/yoyo-evolve… (4 lines) ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 19.6s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+What the diff does: every caller of config_syntax.rs already ran the real TOML parser on the same text first, and stopped on any error. So the old line walker only ever saw valid files, where all it could do was raise false alarms. That is the case the task covers with "no remaining callers", and the diff handles it that way:
+• config_syntax.rs is deleted.
+• Its tests now check the parser's refusal in src/config_toml_tests.rs.
+• The refusal exit code (2) moved to config.rs.
+• The flag that switched between "warn" and "refuse", and the code that set it, are gone.
+• hooks.rs is untouched, as the task required.
+
+What I checked:
+• Nothing left pointing at the deleted code: a search of src/, tests/ and docs/src finds no leftover references, apart from one comment in config.rs noting the deletion.
+• The real binary, on three config files:
+  • config get on a valid nested array spread over several lines works. The old walker wrongly called that file malformed; the task's history says it made -p refuse to start, though I didn't run the old binary to see it.
+  • An unclosed quote is refused with the parser's line and column message and exit code 2.
+  • -p refuses that same malformed file the same way.
+• Docs: ARCHITECTURE.md has a dated Day 278 entry recording the deletion. Nothing in docs/src quoted the old warning text, so nothing there needed changing.
+
+Minor notes, not failures:
+• The task's example for "something the walker couldn't catch" was a duplicate key. The diff proves the point with two other cases instead: a second string after a closed one, and a """ string that is never closed.
+• One wording change is recorded in ARCHITECTURE.md: the parser reports only the first problem in a file, where the walker listed every one.
+• I didn't verify two things outside the diff: whether the "pre-edit" census comment and the follow-up comment were actually posted on #1184, and whether the positive control was run. I only saw ARCHITECTURE.md's description of that control, not the run itself.
+  watch: no files changed this turn — skipping
