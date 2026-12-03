@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || true; git log --onel… ✓ (42ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls target/debug/yoyo && (env -u EX… ✓ (5.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 27.5s (3 ✓)
+
+Verdict: PASS. I've written it to session_plan/eval_task_2.md.
+
+I didn't see the new challenge message printed myself. Running yoyo web search rust toml sent the words to the model as a prompt, and none of the output came back. So for the end-to-end behaviour I'm relying on the unit test built from the captured page and on the commit's own report of a live run.
+
+• Bot challenge: a DuckDuckGo page with no results and the challenge markers (challenge-form, anomaly.js, anomaly-modal) now comes back as an error, not an empty list. Tests cover three cases:
+  • the captured challenge page, checked against the full message;
+  • a genuine no-results page, which stays an empty success (that fixture was typed by hand, not captured);
+  • a results page whose text mentions the markers, which is still read as results.
+• Still happening: curl from this runner still gets the challenge page, so this is the path keyless users on server IPs will hit.
+• Tool description: it now names whichever search backend will actually run, using the same EXA_API_KEY check as the search itself. It also says depth only applies to Exa. Three hand-written copies of that key check were removed, and there are tests for both branches.
+• Nothing left unwired: every new function is used somewhere in the diff. The key check moved from banner.rs to commands_web.rs, and banner.rs re-exports it. The file-size limits in tests/module_size.rs were updated for both grown files.
+• Docs: ARCHITECTURE.md has the new history for both files. The user docs and README don't say anything about search results, so they needed no change.
+• Product surface: no defaults, CLI flags, setup wizard or startup behaviour changed.
+
+Still open on #1266: the startup banner still says web search requires EXA_API_KEY, which isn't true because DuckDuckGo runs without it.
+  watch: no files changed this turn — skipping

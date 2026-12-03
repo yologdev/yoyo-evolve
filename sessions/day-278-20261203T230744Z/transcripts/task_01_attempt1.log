@@ -1,0 +1,162 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --sh… ✓ (18ms)
+  ▶ $ sed -n 490,620p src/config_paths.rs; echo ----; sed -n 1260,1330p src/hooks.rs; … ✓ (7ms)
+  ▶ read src/config_paths.rs:503..568  ▶ read src/hooks.rs:1284..1309 ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ grep -n "pub fn parse_config_file\|pub fn toml_parse_error\|CONFIG_SYNTAX_REFUSA… ✓ (19ms)
+  ▶ $ sed -n 1560,1600p src/config.rs; sed -n 1760,1800p src/config.rs; grep -n "proje… ✓ (33ms)
+  ▶ $ sed -n 640,720p src/config_paths.rs; grep -n "session_trust_grants\|load_config_… ✓ (26ms)
+  ▶ $ sed -n 820,860p src/agent_defs.rs; grep -n "fn listing_trust\|fn cwd_listing_tru… ✓ (8ms)
+  ▶ $ sed -n 1,60p src/config_toml_read.rs; sed -n 1715,1760p src/config.rs ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 33.2s (9 ✓)
+
+Now the differential, as a scratch test (not committed).
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cat >> src/config_paths.rs <<'EOF' (32 lines) ✓ (34.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -i '/^#\[cfg(test)\]\nmod scratch_diff_1184/,$d' src/con… (7 lines) ✓ (294ms)
+  ▶ $ gh issue comment 1184 --body "$(cat <<'EOF' (21 lines) ✓ (1.0s)
+  ▶ $ grep -rn "project_trust_grants" src/ | grep -v "^src/config_paths.rs:5[0-2]" | w… ✓ (24ms)
+  ▶ $ grep -n "trust prompt\|would grant\|prompt lists\|lists what" docs/src/configura… ✓ (5ms)
+  ▶ $ grep -n -i "trust" docs/src/configuration/permissions.md | head -30 ✓ (5ms)
+  ▶ edit src/config_paths.rs (12 → 23 lines)
+  -     // `hooks::parse_hooks_from_config` takes the flattened `HashMap` the loader
+  -     // produces, not raw text, and rebuilding that map here would be a second loader.
+  -     // A key-prefix scan is enough for a predicate whose only job is "is there
+  -     // something worth asking about" — and both error directions are safe (above).
+  -     // #1184: the map the hook reader takes now holds every TOML spelling
+  -     // (`hooks = { pre = ... }` too), so a hook it holds is asked about as well.
+  +     // A file the TOML parser rejects configures nothing through any reader below,
+  +     // so every parsed row would go silent on it. Fail closed: say so, because the
+  +     // text may well spell hooks, MCP servers or an allow list. A session never
+  +     // gets here with such a file (the load gate exits 2 first), but `yoyo agents`
+  +     // and `/doctor` read `./.yoyo.toml` raw (`agent_defs::cwd_listing_trust`).
+  +     if crate::config::toml_parse_error(".yoyo.toml", config_text).is_some() {
+  +         grants.push("a .yoyo.toml that is not valid TOML (it may define shell hooks, MCP servers or other grants)");
+  +     }
+  + 
+  +     // Hooks: any key under `hooks.` in the map the hook reader
+  +     // (`hooks::parse_hooks_from_config`) takes. Not that reader itself, because it
+  +     // prints its own warnings and the loader already printed them once. The prefix
+  +     // scan is broader than the reader (`hooks.timeout`, an unknown phase), which
+  +     // is the safe direction. #1184: the map holds every TOML spelling
+  ... (12 more lines)
+  ▶ edit src/config_paths.rs (3 → 5 lines)
+  - /// those gates honour cannot silently disagree with what this prompt claims. Hooks
+  - /// additionally keep `hooks::config_text_names_a_hook` — see the comment at that branch.
+  - /// Superseded claim
+  + /// those gates honour cannot silently disagree with what this prompt claims. A file
+  + /// that is not TOML gets its own row instead of silence (see the comment at that
+  + /// branch). Superseded claim (Day 278, #1184), recorded rather than erased: hooks
+  + /// "additionally keep `hooks::config_text_names_a_hook`", a raw `lines()` walker,
+  + /// now deleted. Superseded claim
+ ✓ (21.5s)
+  -     // `hooks::parse_hooks_from_config` takes the flattened `HashMap` the loader
+  -     // produces, not raw text, and rebuilding that map here would be a second loader.
+  -     // A key-prefix scan is enough for a predicate whose only job is "is there
+  -     // something worth asking about" — and both error directions are safe (above).
+  -     // #1184: the map the hook reader takes now holds every TOML spelling
+  -     // (`hooks = { pre = ... }` too), so a hook it holds is asked about as well.
+  +     // A file the TOML parser rejects configures nothing through any reader below,
+  +     // so every parsed row would go silent on it. Fail closed: say so, because the
+  ... (13 more lines)
+ ✓ (43.1s)
+  - /// those gates honour cannot silently disagree with what this prompt claims. Hooks
+  - /// additionally keep `hooks::config_text_names_a_hook` — see the comment at that branch.
+  - /// Superseded claim
+  + /// those gates honour cannot silently disagree with what this prompt claims. A file
+  + /// that is not TOML gets its own row instead of silence (see the comment at that
+  + /// branch). Superseded claim (Day 278, #1184), recorded rather than erased: hooks
+  + /// "additionally keep `hooks::config_text_names_a_hook`", a raw `lines()` walker,
+  + /// now deleted. Superseded claim
+  ▶ $ grep -n "hook" src/config_paths_tests.rs | head -40; head -20 src/config_paths_t… ✓ (7ms)
+  ▶ $ sed -n 640,680p src/config_paths_tests.rs; sed -n 1140,1165p src/config_paths_te… ✓ (5ms)
+  ▶ $ sed -n 1215,1262p src/hooks.rs ✓ (3ms)
+  ▶ read src/hooks.rs:1160..1180 ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 2m 10s (12 ✓)
+
+Now refactor: one reader with a warning sink, so the trust row reads the executor's acceptance silently.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (48 lines) ✓ (30ms)
+
+Now point the trust row at it and move the walker's test rows.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (76 lines) ✓ (54ms)
+
+Now trust-row tests in config_paths_tests.rs: walker false positives say no hooks, unparsable still warns.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (40 lines) ✓ (22.1s)
+  ▶ $ cargo test 2>&1 | grep -E "^test result|FAILED|panicked|failed" | head -30 ✓ (5m 16s)
+  ▶ $ cargo test > /tmp/t.log 2>&1; echo exit=$?; grep -E "^test result" /tmp/t.log; g… ✓ (4m 45s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10m 30s (3 ✓)
+
+Green. Positive control (atomic mutate → run → restore) on the new fail-closed row:
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cp src/config_paths.rs /tmp/cp.bak && sed -i 's/if crate::config::toml_parse_err… ✓ (34.5s)
+  ▶ $ cargo test --bin yoyo project_trust_grants 2>&1 | grep -E "test result"; grep -r… ✓ (34.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -n 1475,1495p src/config_unknown_keys.rs; grep -n "\.lines()" src/config*.rs… ✓ (8ms)
+  ▶ $ sed -n 315,335p src/config_paths.rs; sed -n 125,145p src/config_toml_write.rs; s… ✓ (9ms)
+  ▶ $ grep -rn "split_once('=')\|split('=')" src/ --include=*.rs | grep -v "_tests.rs"… ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 20s (5 ✓)
+
+No hand TOML reader left. Checking #1184's done-when before deciding Fixes vs Part of:
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ gh issue view 1184 --json body --jq .body | grep -i -A8 "done" | head -30; gh is… ✓ (682ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Done-when met. Now ARCHITECTURE.md entries:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ grep -n "config_text_names_a_hook" ARCHITECTURE.md docs -r | head; grep -n "^## … ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ python3 - <<'EOF' (23 lines) ✓ (59ms)
+  ▶ $ cargo fmt -- --check && cargo clippy --all-targets -- -D warnings 2>&1 | tail -1… ✓ (5m 17s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 5m 39s (3 ✓)
+
+All green (fmt, clippy, 49/49 test binaries ok). Committing.
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ git add -A && git commit -q -F - <<'EOF' (33 lines) ✓ (50ms)
+  ▶ $ gh issue comment 1184 --body "$(cat <<'EOF' (8 lines) ✓ (1.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.2s (2 ✓)
+
+I deleted hooks::config_text_names_a_hook, the last hand-written TOML line reader on #1184. The change is committed as 482cdc34 with Fixes #1184. Build, all tests, clippy and the format check pass.
+
+Why the old reader was still there. Before editing I compared the old reader with the parsed check on 12 config shapes and posted the results on #1184. The old reader only mattered for one case: a .yoyo.toml that isn't valid TOML. The parser returns nothing for such a file, so every row of the trust prompt went silent, while the old reader still spotted [hooks. Its other extra hits were false alarms: an empty [hooks] table and a """ string containing [hooks.pre], neither of which runs anything. It also missed the inline form hooks = { pre = ... }, which the parsed check already caught.
+
+What changed
+• Hooks row: the trust prompt now asks the same reader that actually runs hooks. I split parse_hooks_from_config so a new config_defines_a_hook can run it without printing its warnings a second time. The prompt and the code that runs hooks now use one definition of a hook. Keys that never run, such as hooks.timeout or a misspelled phase, no longer trigger the row; before, the parsed check counted any hooks. key.
+• Invalid TOML fails closed: such a file now gets its own row: "a .yoyo.toml that is not valid TOML (it may define shell hooks, MCP servers or other grants)". The MCP, permissions and base_url rows were also silent on these files before, so this row covers them too. Only `yoyo agents` and `/doctor` can show it. They read `./.yoyo.toml` directly, while a normal session refuses an invalid file and exits with code 2 before the prompt.
+• Tests: the old reader's test inputs now run against config_defines_a_hook, plus the inline-table form. New trust-prompt cases check that its false alarms list nothing and that invalid files still warn. As a check, I disabled the new invalid-TOML row: the test failed, and it passed again once restored.
+
+Closing #1184. Searching src/ for hand-written TOML reading ("[hooks, starts_with('['), .lines() in the config and setup files, split_once('=')) finds no config readers left. The remaining matches are the syntax highlighter, other tokenizers, the trusted-dirs file, error formatting and tests. The other done-when items landed in earlier work. I posted a closing comment on #1184 that starts "Done: no hand TOML reader left in src/" and lists the search commands.
+
+ARCHITECTURE.md is updated for both files, and its old "one hand TOML walker remains" sentence is marked superseded. No user docs changed, because the docs don't list the trust prompt's rows.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
+  📊 Risk validation: 0/1 changed files were in top-10 predictions (0.0% accuracy)
+     📊 Emerging (anticipatory) accuracy: 0/1 (0.0%) — reactive was 0.0%
+     Surprises (not predicted): src/config_paths.rs

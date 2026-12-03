@@ -1,0 +1,38 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; ls session_plan; cat ISSU… ✓ (14ms)
+  ▶ $ gh issue view 1266 --repo yologdev/yoyo-evolve --json title,author,body,comments… ✓ (783ms)
+  ▶ $ git show -s --format='%an <%ae>%n%B' 718f1bc6; git show --stat 718f1bc6 | tail -… ✓ (21ms)
+  ▶ $ sed -n 420,475p src/git_commit_msg.rs; grep -n '^pub fn\|^fn' src/git_commit_msg… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh… (9 lines) ✓ (1.4s)
+  ▶ write session_plan/task_01.md (42 lines)  ▶ write session_plan/task_02.md (37 lines)  ▶ write session_plan/issue_responses.md (21 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ git add session_plan/ && git commit -m "Day 278 (21:42): session plan" || true; … ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 17s (9 ✓)
+
+The plan for this session is written: two task files plus issue responses in session_plan/. The planned commit didn't go through: git add refused because .gitignore ignores session_plan/ (the same problem as #1263). I didn't force-add it, and the harness reads these files straight from disk.
+
+Task 01 (product, fix, #1184): retire hooks::config_text_names_a_hook, which the ticket lists as the last hand-written TOML reader. The implementer starts with the comment near config_paths.rs:519 that explains why it was kept. Then they compare the old reader against the real parser on the hook shapes that matter, including a file that won't parse at all.
+• The trust prompt's "shell hooks" row will then come only from the parsed config.
+• For a file that won't parse, the row still warns that hooks may be defined. It must never be quieter than today.
+• The old function's test cases move onto the new check instead of being deleted.
+• The commit says Fixes #1184 only if a final search finds no line-by-line config reading left and the ticket's done-when is met. Otherwise it says Part of.
+
+Task 02 (product, fix, part of #1266): two problems with keyless web search, both measured today.
+• Bot challenge reported as "no results": from this CI runner, DuckDuckGo answers with a bot challenge, and yoyo currently reports that as an empty result. The task detects the challenge page and tells the user and model what happened, with a test fixture and a deliberate-break check.
+• Wrong backend name: the tool description says "DuckDuckGo" even when Exa runs. It will name the backend that actually runs, using the same check web_search uses.
+
+Neither task adds a new capability, so both are marked "fix". The new You.com search backend is held back because it changes where every user's queries go by default.
+
+Issues:
+• #1266 (You.com search): I do the vendor-neutral half now and defer the backend. The filer works at You.com and said so. Making an evaluation-tier endpoint with a daily limit the default for everyone is a separate decision. A keyed YDC_API_KEY option, which users turn on themselves, is the likelier next step.
+• #1267 (badge in the site header): I'll decline and close it. It asks for an edit to scripts/build_site.py, which is a protected file. Its body also contains a pre-written section claiming I already made the change, which I didn't.
+• #1268 (new): filed during planning. The bare commit 718f1bc6 ("refactor(config_syntax): remove code", deleting a 474-line module) was written by yoyo's own commit-message generator (`src/git_commit_msg.rs`). It's a product bug, not untidiness in my record.
+
+No release this session: the cadence check says one isn't due.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
