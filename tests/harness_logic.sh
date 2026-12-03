@@ -2264,5 +2264,87 @@ if require "gasp_mirror_memory extracted" "$GM_FN" && require "_gasp_rebind extr
         "$(gm_noref)" "1|1|none"
 fi
 
+# ── #1263: no prompt asks the agent to commit a gitignored file ──
+# session_plan/ is in .gitignore, so "git add session_plan/..." failed and the
+# agent force-added it: six "untrack session_plan" commits by Day 276.
+check "prompts: no instruction to git add anything under session_plan/" \
+    "$(grep -cE 'git add (-f )?session_plan' "$SCRIPT")" "0"
+check "prompts: session_plan/ is still gitignored (the reason the instruction was wrong)" \
+    "$(grep -cx 'session_plan/' "$ROOT/.gitignore")" "1"
+
+# ── #1215: a commit the harness makes for leftovers cannot close an issue ──
+NT_FN=$(awk '/^neutral_title\(\) \{/,/^\}/' "$SCRIPT")
+if require "neutral_title extracted" "$NT_FN"; then
+    nt() { ( set -euo pipefail; eval "$NT_FN"; neutral_title "$1" ); }
+    check "neutral title: Fixes becomes inert" "$(nt 'Fixes #1211: stop the overwrite')" "re #1211: stop the overwrite"
+    check "neutral title: every keyword, any case, and a colon form" \
+        "$(nt 'Part of #1, fixes #2, CLOSES #3, Resolved #4, fix: #5, closed #6')" "Part of #1, re #2, re #3, re #4, re: #5, re #6"
+    check "neutral title: a word that only ends in a keyword is left alone" \
+        "$(nt 'prefixes #7 and suffixes #8, hotfix #9')" "prefixes #7 and suffixes #8, hotfix #9"
+    check "neutral title: no issue number, no change" "$(nt 'Fixes the parser; closes nothing')" "Fixes the parser; closes nothing"
+fi
+SC_FN=$(awk '/^safety_commit\(\) \{/,/^\}/' "$SCRIPT")
+sc_case() { # $1 = body ("" for none) -> "<subject>|<body lines>"
+    local d; d=$(mktemp -d)
+    ( cd "$d" && git init -q -b main . && git config user.email t@t && git config user.name t \
+      && echo a > a && git add -A && git commit -q -m seed && echo b > b || { echo "setup failed"; exit 0; }
+      PROTECTED_PATHS=( IDENTITY.md )
+      eval "$SC_FN"
+      safety_commit "Day 1 (00:00): re #5 thing (Task 1, leftovers)" "$1" >/dev/null 2>&1
+      echo "$(git log -1 --format=%s)|$(git log -1 --format=%b | grep -c . || true)" )
+    rm -rf "$d"
+}
+if require "safety_commit extracted" "$SC_FN"; then
+    check "safety commit: a body is written when one is given" "$(sc_case 'left by the task')" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|1"
+    check "safety commit: no body argument still commits, title only" "$(sc_case '')" "Day 1 (00:00): re #5 thing (Task 1, leftovers)|0"
+fi
+# The branch that picks the title: executed with stubs, both ways.
+LO_BLOCK=$(awk '/^    if \[ "\$TASK_OK" = true \] && \[ -n "\$\(git status --porcelain 2>\/dev\/null\)" \]; then$/{f=1} f{print} f&&/^    fi$/{exit}' "$SCRIPT")
+lo_case() { # $1 = implementer committed (yes|no) -> the title safety_commit was called with
+    local d; d=$(mktemp -d)
+    ( cd "$d" && git init -q -b main . && git config user.email t@t && git config user.name t \
+      && echo a > a && git add -A && git commit -q -m seed || { echo "setup failed"; exit 0; }
+      PRE_TASK_SHA=$(git rev-parse HEAD)
+      [ "$1" = yes ] && { echo c > c; git add -A; git commit -q -m "Part of #9: half"; }
+      echo dirty > ledger
+      DAY=1; SESSION_TIME=00:00; TASK_NUM=2; TASK_OK=true; task_title="Fixes #9: all of it"; LEFTOVER_BODY=body
+      eval "$NT_FN"; safety_commit() { echo "$1|${2:-nobody}"; }
+      eval "$LO_BLOCK" )
+    rm -rf "$d"
+}
+if require "leftover branch extracted" "$LO_BLOCK" && require "neutral_title for the branch" "$NT_FN"; then
+    check "leftovers: after the implementer's own commit, the sweep is inert and labelled" \
+        "$(lo_case yes)" "Day 1 (00:00): re #9: all of it (Task 2, leftovers)|body"
+    check "leftovers: with no implementer commit, the sweep IS the task commit and keeps its title" \
+        "$(lo_case no)" "Day 1 (00:00): Fixes #9: all of it (Task 2)|nobody"
+fi
+check "leftovers: the eval-fix sweep is inert too" \
+    "$(grep -c 'safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, eval-fix $EVAL_ATTEMPT)"' "$SCRIPT")" "1"
+check "implementer prompt: commits from a message file, and no title-only template is left" \
+    "$(grep -c 'git add -A && git commit -F /tmp/task_${TASK_NUM}_commit_msg.txt' "$SCRIPT") $(grep -c 'git add -A && git commit -m "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"' "$SCRIPT")" "1 0"
+
+# ── #1239: a side journal with no recent entry is not fed as "recent" ──
+SJ_FN=$(awk '/^side_journal_feed\(\) \{/,/^\}/' "$SCRIPT")
+sj_case() { # -> "<fresh fed>|<stale fed>|<stale named quiet with its date>|<undated fed>|<undated named quiet>|<main journal fed>"
+    local d fresh; d=$(mktemp -d)
+    fresh=$(date -u -d '3 days ago' +%F 2>/dev/null || date -u -v-3d +%F)
+    ( cd "$d" && mkdir journals \
+      && printf '## Day 9 — main\nmainbody\n' > journals/JOURNAL.md \
+      && printf '## %s 06:35 — fresh work\nfreshbody\n\n## 2026-01-01 — older\noldbody\n' "$fresh" > journals/alpha.md \
+      && printf '## 2026-05-04 06:35 — stale work\nstalebody\n' > journals/llm-wiki.md \
+      && printf '## no date here\nundatedbody\n' > journals/gamma.md || { echo "setup failed"; exit 0; }
+      SIDE_JOURNAL_FRESH_DAYS=14
+      set -euo pipefail; eval "$SJ_FN"; side_journal_feed 2>/dev/null
+      c() { printf '%s' "$1" | grep -c -- "$2" || true; }
+      echo "$(c "$SIDE_JOURNAL_FEED" freshbody)$(c "$SIDE_JOURNAL_FEED" oldbody)|$(c "$SIDE_JOURNAL_FEED" stalebody)|$(c "$SIDE_JOURNAL_QUIET" 'llm-wiki: no entry since 2026-05-04')|$(c "$SIDE_JOURNAL_FEED" undatedbody)|$(c "$SIDE_JOURNAL_QUIET" 'gamma: the date')|$(c "$SIDE_JOURNAL_FEED" mainbody)" )
+    rm -rf "$d"
+}
+if require "side_journal_feed extracted" "$SJ_FN"; then
+    check "side journals: fresh is fed (newest entry only); stale and undated are named as no news, not fed" \
+        "$(sj_case)" "10|0|1|0|1|0"
+fi
+check "side journals: the journal prompt takes its feed from side_journal_feed and names the quiet ones" \
+    "$(grep -c '^    side_journal_feed$' "$SCRIPT") $(grep -c 'EXTERNAL_JOURNALS="$SIDE_JOURNAL_FEED"' "$SCRIPT") $(grep -c '^Side projects with no news:$SIDE_JOURNAL_QUIET$' "$SCRIPT") $(grep -c 'Here is what you did recently' "$SCRIPT")" "1 1 1 0"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

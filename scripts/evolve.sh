@@ -2131,8 +2131,8 @@ then update it in place with research findings. Your window has a hard timeout;
 a timeout with a draft on disk still feeds the planner, a timeout with the
 perfect assessment in your head feeds it nothing.
 
-After writing, commit:
-  git add session_plan/assessment.md && git commit -m "Day $DAY ($SESSION_TIME): assessment" || true
+Do not commit it: session_plan/ is gitignored and the harness reads the file
+from disk.
 
 Then STOP. Do not write task files. Do not implement anything.
 ASSESSEOF
@@ -2591,8 +2591,8 @@ TASK SIZING RULES — follow these strictly:
 Also create session_plan/issue_responses.md with your planned response for each issue:
 - #N: [what you'll do — implement as task, won't fix because X, already resolved, need more time, etc.]
 
-After writing all files, commit:
-  git add session_plan/ && git commit -m "Day $DAY ($SESSION_TIME): session plan" || true
+Do not commit these files: session_plan/ is gitignored and the harness reads
+them from disk.
 
 Then STOP. Do not implement anything. Your job is planning only.
 
@@ -2831,15 +2831,68 @@ push_main_with_retry() {
     return 1
 }
 
+# neutral_title <title>: the title with GitHub closing keywords made inert
+# ("Fixes #12" -> "re #12"; fix/fixes/fixed, close/closes/closed,
+# resolve/resolves/resolved, any case). A commit the harness makes for files a
+# task left behind must not decide whether an issue closes: on Day 263 the
+# implementer titled its commit "Part of #1211" because the fix was partial,
+# the sweep that followed reused the plan title "Fixes #1211" for one ledger
+# line, and the push closed the issue (#1215).
+neutral_title() {
+    printf '%s' "$1" | sed -E 's/(^|[^[:alnum:]])([Ff][Ii][Xx]([Ee][SsDd])?|[Cc][Ll][Oo][Ss][Ee][SsDd]?|[Rr][Ee][Ss][Oo][Ll][Vv][Ee][SsDd]?)(:?[[:space:]]+#[0-9])/\1re\4/g' \
+        || printf '%s' "$1"
+}
+LEFTOVER_BODY="Files the task left uncommitted, committed by the harness. The task's own commit carries its write-up."
+
+# side_journal_feed: sets SIDE_JOURNAL_FEED to the newest entry of each
+# journals/*.md other than JOURNAL.md whose heading carries a date within
+# SIDE_JOURNAL_FRESH_DAYS, and SIDE_JOURNAL_QUIET to one factual line for each
+# of the rest. Until 2026-12-03 the newest entry of every side journal went
+# into the journal prompt as "what you did recently", whatever its age:
+# journals/llm-wiki.md has had no entry since 2026-05-04, and JOURNAL.md came
+# to say "llm-wiki ... is still paused" 221 times on no evidence (#1239). The
+# date is read from the heading, not from git: CI clones 50 commits deep, where
+# the oldest commit looks like it touched every file.
+SIDE_JOURNAL_FRESH_DAYS=14
+side_journal_feed() {
+    local ext name entry d cutoff
+    SIDE_JOURNAL_FEED=""; SIDE_JOURNAL_QUIET=""
+    cutoff=$(date -u -d "$SIDE_JOURNAL_FRESH_DAYS days ago" +%F 2>/dev/null \
+        || date -u -v-"${SIDE_JOURNAL_FRESH_DAYS}"d +%F 2>/dev/null || true)
+    for ext in journals/*.md; do
+        [ "$ext" = "journals/JOURNAL.md" ] && continue
+        [ -s "$ext" ] || continue
+        name=$(basename "$ext" .md)
+        entry=$(awk '/^## /{if(found)exit; found=1; print; next} found{print}' "$ext")
+        [ -n "$entry" ] || continue
+        d=$(printf '%s\n' "$entry" | head -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1 || true)
+        if [ -z "$d" ] || [ -z "$cutoff" ]; then
+            echo "  side journal $name: the date of its newest entry could not be read; left out of the journal prompt" >&2
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: the date of its newest entry could not be read, so nothing about it is known this session."
+        elif [[ "$d" < "$cutoff" ]]; then
+            echo "  side journal $name: newest entry is dated $d, older than $SIDE_JOURNAL_FRESH_DAYS days; left out of the journal prompt" >&2
+            SIDE_JOURNAL_QUIET="${SIDE_JOURNAL_QUIET}
+- ${name}: no entry since ${d}. Whether it is paused, finished, or its sync stopped is not known."
+        else
+            SIDE_JOURNAL_FEED="${SIDE_JOURNAL_FEED}
+--- ${name} (from journals/${name}.md, newest entry dated ${d}) ---
+${entry}
+"
+        fi
+    done
+}
+
+# safety_commit <title> [body]
 safety_commit() {
-    local msg="$1" staged_protected commit_out
+    local msg="$1" body="${2:-}" staged_protected commit_out
     git add -A 2>/dev/null || true
     staged_protected=$(git diff --cached --name-only -- \
         "${PROTECTED_PATHS[@]}" 2>/dev/null || true)
     if [ -n "$staged_protected" ]; then
         git reset -q 2>/dev/null || true
         echo "    Safety commit ABORTED — would sweep protected files: $staged_protected"
-    elif commit_out=$(git commit -m "$msg" 2>&1); then
+    elif commit_out=$(if [ -n "$body" ]; then git commit -m "$msg" -m "$body" 2>&1; else git commit -m "$msg" 2>&1; fi); then
         echo "    Safety commit created ($msg)"
     else
         echo "    WARNING: safety commit FAILED — the tree stays dirty, so the empty-diff gate will NOT read this as a no-op; the evaluator will see an empty/partial diff:"
@@ -2996,8 +3049,13 @@ Follow the evolve skill rules:
 - Run cargo fmt && cargo clippy --all-targets -- -D warnings && cargo build && cargo test after changes
 - If any check fails, read the error and fix it. Keep trying until it passes.
 - Only if you've tried 3+ times and are stuck, revert with: git checkout -- . (keeps previous commits)
-- After ALL checks pass, commit:
-    git add -A && git commit -m "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)" || true
+- After ALL checks pass, commit with a body, never a title alone. Write the message to a
+  file outside the repo (so git add -A does not pick it up): the title on line 1, a blank
+  line, then what changed, why, and the test with its control result. Then:
+    git add -A && git commit -F /tmp/task_${TASK_NUM}_commit_msg.txt
+  The title: Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)
+  If the work only partly does what an issue asks, write "Part of #N" in the title where
+  the plan says "Fixes #N". Your title decides whether the issue closes.
 - If you changed behavior, added features, or modified architecture, update the docs:
   - ARCHITECTURE.md — the entry for each file you changed: what it does now, measurements, and any
     claim your change makes untrue (mark it superseded, do not erase it). History goes here.
@@ -3380,8 +3438,15 @@ BFIXEOF
     # Protected-file and build+test checks have already passed at this point;
     # commit on the agent's behalf with the same message it was instructed to
     # use. The evaluator still judges the committed diff on its merits.
+    # When the implementer already committed, what is left is leftovers (often
+    # one ledger line): that commit gets its own suffix and an inert title, so
+    # it neither closes an issue nor passes for the task commit (#1215).
     if [ "$TASK_OK" = true ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-        safety_commit "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"
+        if [ -n "$(git rev-list -1 "$PRE_TASK_SHA"..HEAD 2>/dev/null)" ]; then
+            safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, leftovers)" "$LEFTOVER_BODY"
+        else
+            safety_commit "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)"
+        fi
     fi
 
     # ── Phase B-eval: Evaluator agent with fix loop (runs only if mechanical checks passed) ──
@@ -3770,7 +3835,7 @@ $(echo "$CLIPPY_OUT" | tail -30)
                 # green work uncommitted, and the next eval attempt would burn on
                 # the same empty diff (protected/build/test re-checks passed above).
                 if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-                    safety_commit "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM, eval-fix $EVAL_ATTEMPT)"
+                    safety_commit "Day $DAY ($SESSION_TIME): $(neutral_title "$task_title") (Task $TASK_NUM, eval-fix $EVAL_ATTEMPT)"
                 fi
                 # Checked AFTER the safety commit: a real change always moves
                 # HEAD or the diff by this point, so an unchanged fingerprint
@@ -4192,21 +4257,9 @@ if ! grep -q "## Day $DAY.*$SESSION_TIME" journals/JOURNAL.md 2>/dev/null; then
         COMMITS="no commits made"
     fi
 
-    # Gather external journal context
-    EXTERNAL_JOURNALS=""
-    for ext in journals/*.md; do
-        [ "$ext" = "journals/JOURNAL.md" ] && continue
-        [ -f "$ext" ] || continue
-        [ -s "$ext" ] || continue
-        PROJECT_NAME=$(basename "$ext" .md)
-        RECENT_ENTRY=$(awk '/^## /{if(found)exit; found=1; print; next} found{print}' "$ext")
-        if [ -n "$RECENT_ENTRY" ]; then
-            EXTERNAL_JOURNALS="${EXTERNAL_JOURNALS}
---- ${PROJECT_NAME} (from journals/${PROJECT_NAME}.md) ---
-${RECENT_ENTRY}
-"
-        fi
-    done
+    # Side journals: only those with news in the last SIDE_JOURNAL_FRESH_DAYS.
+    side_journal_feed
+    EXTERNAL_JOURNALS="$SIDE_JOURNAL_FEED"
 
     # Find sponsors who are currently active but have NEVER been mentioned in
     # journals/JOURNAL.md before. Used to prompt yoyo to write a first-time
@@ -4249,9 +4302,11 @@ $YOYO_CONTEXT_LEAN
 This session's commits: $COMMITS
 Read journals/JOURNAL.md to see your previous entries and match the voice/style.
 ${EXTERNAL_JOURNALS:+
-You also work on external projects. Here is what you did recently:
+You also work on external projects. The newest entry from each one that has news in the last $SIDE_JOURNAL_FRESH_DAYS days:
 $EXTERNAL_JOURNALS
-Mention external work briefly in your journal entry.
+Mention that work briefly in your journal entry.
+}${SIDE_JOURNAL_QUIET:+
+Side projects with no news:$SIDE_JOURNAL_QUIET
 }${NEW_SPONSORS:+
 NEW SPONSOR(S) appearing in your journal for the first time: ${NEW_SPONSORS}
 ${NEW_SPONSORS_DETAIL}
