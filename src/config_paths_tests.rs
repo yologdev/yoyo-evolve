@@ -659,6 +659,35 @@ fn test_project_trust_grants_detects_each_privilege_shape() {
         project_trust_grants("[hooks.post]\nbash = \"echo hi\"\n", false, false, false),
         vec!["shell hooks (commands run on tool calls)"]
     );
+    // Day 278 (#1184): the hooks row reads the parsed table only. The deleted
+    // line walker's false positives (nothing in them runs) now list nothing...
+    for text in [
+        "[hooks]\n",
+        "[hooks.pre_tool]\n",
+        "# [hooks.pre]\n",
+        "x = \"\"\"\n[hooks.pre]\nbash = \"y\"\n\"\"\"\n",
+    ] {
+        assert!(
+            project_trust_grants(text, false, false, false).is_empty(),
+            "{text:?} defines no hook"
+        );
+    }
+    // ...the inline-table spelling it missed is asked about...
+    assert_eq!(
+        project_trust_grants("hooks = { pre = { bash = \"x\" } }\n", false, false, false),
+        vec!["shell hooks (commands run on tool calls)"]
+    );
+    // ...and a file that is not TOML fails closed: a row saying so, never silence.
+    for text in [
+        "[hooks.pre]\nbash = \"echo hi\n",
+        "hooks.pre.bash = \"x\"\n[oops\n",
+    ] {
+        assert_eq!(
+            project_trust_grants(text, false, false, false),
+            vec!["a .yoyo.toml that is not valid TOML (it may define shell hooks, MCP servers or other grants)"],
+            "{text:?}"
+        );
+    }
     assert_eq!(
         project_trust_grants("base_url = \"http://h/v1\"\n", false, false, false),
         vec!["base_url (the host your API key is sent to)"]

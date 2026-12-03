@@ -1176,6 +1176,30 @@ fn unknown_hook_phase_warning(phase: &str, plain: bool) -> Option<String> {
 /// hooks.post.* = "echo 'tool finished'"
 /// ```
 pub fn parse_hooks_from_config(config: &HashMap<String, String>) -> Vec<ShellHook> {
+    parse_hooks_with(config, &mut |warning| {
+        if !crate::format::is_quiet() {
+            eprintln!("{warning}");
+        }
+    })
+}
+
+/// Would [`parse_hooks_from_config`] return at least one hook for this map?
+///
+/// The project-trust prompt's "shell hooks" row (`config_paths::project_trust_grants`)
+/// asks exactly this. It runs the same reader with its warnings discarded, because
+/// the loader has already printed them once; so the row and the executor share one
+/// definition of what a hook is, and a sixth phase cannot reach one without the other.
+/// Superseded (Day 278, #1184), recorded rather than erased: the row used
+/// `config_text_names_a_hook`, a `lines()` walker over the raw text (deleted).
+pub fn config_defines_a_hook(config: &HashMap<String, String>) -> bool {
+    !parse_hooks_with(config, &mut |_| {}).is_empty()
+}
+
+/// The one hook reader. Every warning goes to `warn`, never straight to stderr.
+fn parse_hooks_with(
+    config: &HashMap<String, String>,
+    warn: &mut dyn FnMut(String),
+) -> Vec<ShellHook> {
     let mut hooks = Vec::new();
 
     // Collect and sort keys for deterministic ordering
@@ -1205,9 +1229,7 @@ pub fn parse_hooks_from_config(config: &HashMap<String, String>) -> Vec<ShellHoo
                     if let Some(warning) =
                         unknown_hook_phase_warning(segment, crate::format::is_plain_output())
                     {
-                        if !crate::format::is_quiet() {
-                            eprintln!("{warning}");
-                        }
+                        warn(warning);
                     }
                     continue; // Unknown phase, skip
                 }
@@ -1221,9 +1243,7 @@ pub fn parse_hooks_from_config(config: &HashMap<String, String>) -> Vec<ShellHoo
                 if let Some(warning) =
                     malformed_hook_key_warning(rest, crate::format::is_plain_output())
                 {
-                    if !crate::format::is_quiet() {
-                        eprintln!("{warning}");
-                    }
+                    warn(warning);
                 }
                 continue; // Invalid format, skip
             }
@@ -1243,9 +1263,7 @@ pub fn parse_hooks_from_config(config: &HashMap<String, String>) -> Vec<ShellHoo
             crate::agent_builder::BUILTIN_TOOL_NAMES,
             crate::format::is_plain_output(),
         ) {
-            if !crate::format::is_quiet() {
-                eprintln!("{warning}");
-            }
+            warn(warning);
         }
 
         let phase_str = phase.as_str();
@@ -1280,31 +1298,6 @@ fn attach_hook_feedback(err: ToolError, feedback: &str) -> ToolError {
         ToolError::InvalidArgs(msg) => ToolError::InvalidArgs(appended(msg, feedback)),
         ToolError::Cancelled => ToolError::Cancelled,
     }
-}
-
-/// Does a raw `.yoyo.toml` line name a shell hook — a dotted key under a
-/// **known** phase (`hooks.pre.bash = "..."`, `hooks.post_failure.* = "..."`)
-/// or a `[hooks…]` section header?
-///
-/// The project-trust prompt (`config_paths.rs`) has only the raw config text, so
-/// it cannot call [`parse_hooks_from_config`]. This is the single place that
-/// knows which key shapes count as a hook, so the fifth door cannot fall out of
-/// step with a sixth phase — the drift guard is that both readers go through
-/// [`HookPhase::ALL`].
-///
-/// A dotted key under an **unknown** phase is deliberately not a hook here: the
-/// parser warns about it and ignores it, so nothing would run and there is
-/// nothing to ask the user to trust.
-pub fn config_text_names_a_hook(config_text: &str) -> bool {
-    config_text.lines().any(|line| {
-        let t = line.trim_start();
-        if t.starts_with("[hooks") {
-            return true;
-        }
-        HookPhase::ALL
-            .iter()
-            .any(|p| t.starts_with(&format!("hooks.{}.", p.as_str())))
-    })
 }
 
 /// A wrapper tool that runs hooks before/after delegating to the inner tool.
@@ -2064,39 +2057,40 @@ mod tests {
     }
 
     /// DRIFT GUARD: the fifth door (`config_paths.rs`'s project-trust prompt)
-    /// reads raw text and must agree with the parser about which key shapes are
-    /// hooks — including for a phase added later, which it gets for free by
-    /// reading `HookPhase::ALL`.
+    /// asks [`config_defines_a_hook`], which runs the same reader as
+    /// [`parse_hooks_from_config`], so the two cannot disagree on any phase in
+    /// `HookPhase::ALL`. Moved here Day 278 (#1184) from the deleted
+    /// `config_text_names_a_hook`'s test: same inputs, read through the TOML
+    /// parser (`config::parse_config_file`) instead of a line walker.
     #[test]
-    fn config_text_names_a_hook_agrees_with_the_parser_for_every_phase() {
+    fn config_defines_a_hook_agrees_with_the_parser_for_every_phase() {
+        let defines = |t: &str| config_defines_a_hook(&crate::config::parse_config_file(t));
         for phase in HookPhase::ALL {
             let text = format!("hooks.{}.bash = \"echo hi\"\n", phase.as_str());
             assert!(
-                config_text_names_a_hook(&text),
+                defines(&text),
                 "`{text}` is a hook and the trust prompt must ask about it"
             );
-            let mut config = HashMap::new();
-            config.insert(
-                format!("hooks.{}.bash", phase.as_str()),
-                "echo hi".to_string(),
-            );
             assert_eq!(
-                parse_hooks_from_config(&config).len(),
+                parse_hooks_from_config(&crate::config::parse_config_file(&text)).len(),
                 1,
                 "the parser must agree that `{text}` is a hook"
             );
         }
         // Section shape, and the shapes that are NOT hooks.
-        assert!(config_text_names_a_hook("[hooks.post]\nbash = \"x\"\n"));
-        assert!(!config_text_names_a_hook(
-            "hooks.PostToolUseFailure.bash = \"x\"\n"
-        ));
-        assert!(!config_text_names_a_hook("hooks.timeout = \"5\"\n"));
-        assert!(!config_text_names_a_hook("hooks = 3\n"));
-        assert!(!config_text_names_a_hook(
-            "[permissions]\nallow = [\"curl *\"]\n"
-        ));
-        assert!(!config_text_names_a_hook(""));
+        assert!(defines("[hooks.post]\nbash = \"x\"\n"));
+        assert!(!defines("hooks.PostToolUseFailure.bash = \"x\"\n"));
+        assert!(!defines("hooks.timeout = \"5\"\n"));
+        assert!(!defines("hooks = 3\n"));
+        assert!(!defines("[permissions]\nallow = [\"curl *\"]\n"));
+        assert!(!defines(""));
+        // The inline-table spelling the walker missed.
+        assert!(defines("hooks = { pre = { bash = \"x\" } }\n"));
+        // The walker's false positives: an empty table, a comment, a string.
+        assert!(!defines("[hooks]\n"));
+        assert!(!defines("[hooks.pre]\n"));
+        assert!(!defines("# [hooks.pre]\n# bash = \"x\"\n"));
+        assert!(!defines("x = \"\"\"\n[hooks.pre]\n\"\"\"\n"));
     }
 
     /// A mock tool whose outcome the test chooses.

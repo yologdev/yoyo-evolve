@@ -515,9 +515,11 @@ pub(crate) fn should_prompt_for_trust(
 /// (`config::parse_mcp_servers_from_config`, `config::parse_mcp_list_from_config`,
 /// `config::parse_permissions_from_config`, `config::parse_notify_command_from_config`
 /// on `parse_config_file`'s map) rather than a second text scan, so a config shape
-/// those gates honour cannot silently disagree with what this prompt claims. Hooks
-/// additionally keep `hooks::config_text_names_a_hook` — see the comment at that branch.
-/// Superseded claim (Day 276, #1184), recorded rather than erased: this said hooks
+/// those gates honour cannot silently disagree with what this prompt claims. A file
+/// that is not TOML gets its own row instead of silence (see the comment at that
+/// branch). Superseded claim (Day 278, #1184), recorded rather than erased: hooks
+/// "additionally keep `hooks::config_text_names_a_hook`", a raw `lines()` walker,
+/// now deleted. Superseded claim (Day 276, #1184), recorded rather than erased: this said hooks
 /// were "the one exception" matched by raw text, while the `mcp` list and
 /// `notify_command` rows were in fact raw `lines()` walkers too; both now read the
 /// executor's reader.
@@ -550,16 +552,26 @@ pub(crate) fn project_trust_grants(
         grants.push("auto-approved bash commands (permissions.allow)");
     }
 
-    // `hooks::parse_hooks_from_config` takes the flattened `HashMap` the loader
-    // produces, not raw text, and rebuilding that map here would be a second loader.
-    // A key-prefix scan is enough for a predicate whose only job is "is there
-    // something worth asking about" — and both error directions are safe (above).
-    // #1184: the map the hook reader takes now holds every TOML spelling
-    // (`hooks = { pre = ... }` too), so a hook it holds is asked about as well.
+    // A file the TOML parser rejects configures nothing through any reader below,
+    // so every parsed row would go silent on it. Fail closed: say so, because the
+    // text may well spell hooks, MCP servers or an allow list. A session never
+    // gets here with such a file (the load gate exits 2 first), but `yoyo agents`
+    // and `/doctor` read `./.yoyo.toml` raw (`agent_defs::cwd_listing_trust`).
+    if crate::config::toml_parse_error(".yoyo.toml", config_text).is_some() {
+        grants.push("a .yoyo.toml that is not valid TOML (it may define shell hooks, MCP servers or other grants)");
+    }
+
+    // Hooks: the hook reader itself (`hooks::config_defines_a_hook` runs
+    // `parse_hooks_from_config` with its warnings discarded) on the map the loader
+    // builds, which holds every TOML spelling (`hooks = { pre = ... }` too, #1184).
+    // Superseded (Day 278, #1184), recorded rather than erased: this was
+    // `hooks::config_text_names_a_hook` (a `lines()` walker) ORed with a
+    // `hooks.` key-prefix scan. The walker fired on an empty `[hooks]` table and on
+    // a `"""` string holding `[hooks.pre]`, the prefix scan on `hooks.timeout` and
+    // an unknown phase; none of those runs anything. The walker's one real catch,
+    // a file that is not TOML, is the row above.
     let parsed = crate::config::parse_config_file(config_text);
-    if crate::hooks::config_text_names_a_hook(config_text)
-        || parsed.keys().any(|k| k.starts_with("hooks."))
-    {
+    if crate::hooks::config_defines_a_hook(&parsed) {
         grants.push("shell hooks (commands run on tool calls)");
     }
 
