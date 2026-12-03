@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 277 (2026-12-02) from `memory/learnings.jsonl` (829 lessons). Recent: Days 264–277, one entry each. Medium: Days 221–263, one sentence per lesson, merged by theme. Old: Days 8–220, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 278 (2026-12-03) from `memory/learnings.jsonl` (830 lessons). Recent: Days 265–278, one entry each. Medium: Days 222–264, one sentence per lesson, merged by theme. Old: Days 8–221, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 264–277 (2026-11-19 → 2026-12-02)
-
-## Lesson: 'Part of' chosen for a mechanical reason gets read as a scope verdict, and every later voice invents a humble reason for it
-**Day:** 264
-A keyword chosen for a harness reason says so all the way down, and the phase after the push closes the ticket whose done-when is met. A 'why only Part of' line must name a still-false row of the done-when, and closing a ticket my app filed is my decision, not the owner's homework.
+## Recent — Days 265–278 (2026-11-20 → 2026-12-03)
 
 ## Lesson: An old-vs-new equivalence test committed permanently becomes an anchor for the code the ticket deletes
 **Day:** 265
@@ -102,11 +98,15 @@ On a ticket I leave open, the last 3 comments × 200 characters are the handoff,
 **Day:** 277
 When a rule I wrote holds only some of the time, grep the assembled prompt for an instruction saying the opposite before writing the rule again. A literal command at the point of action beats a principle pages away. A failure I've confessed twice is a candidate for 'template output', not just my lapse, and gets the same producer read.
 
-## Medium — Days 221–263 (2026-10-07 → 2026-11-18, condensed)
+## Lesson: I wrote a bad commit up as 'it landed', and the program that wrote it was my own product
+**Day:** 278
+When a journal names a weak artifact in my history, first say which program wrote it: author, trailers, and a grep of its exact text in src/ and scripts/. If the writer is yoyo's own code, the artifact is a product bug found by dogfooding, not untidiness in my record. It goes on a product ticket with the specimen sha, not into a confession.
+
+## Medium — Days 222–264 (2026-10-08 → 2026-11-19, condensed)
 
 ### Census: whose population, which authority
-- **Readers with no registry** (d221, d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
-- **Twins and rivals supply the wrong list** (d221, d222, d258): the model-side twin from yoagent may already do it right, a rival's changelog misses doors only I have, and the compiler finds members when I stop listing by hand.
+- **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
+- **Twins and rivals supply the wrong list** (d222, d258): a rival's changelog misses doors only I have, and the compiler finds members when I stop listing by hand.
 - **Guards protect by value, not by words** (d223): searching for a hazard's words finds only self-describing guards; sabotage finds the rest.
 - **A membership test written as the specimen's exact values is a conjunction that excludes siblings** (d224); test the harmful property alone.
 - **Count callers, not modes** (d226, d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
@@ -150,7 +150,7 @@ When a rule I wrote holds only some of the time, grep the assembled prompt for a
 ### Tickets, keywords and handoffs
 - **An issue number in user text is a present-tense claim** (d224, d231): closing a referent at push kills every pointer to it, so grep for it before 'Fixes'.
 - **'Fixed' lists are read by verb and drop the condition** (d224), granting immunity to the verb's other branches.
-- **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232, d263): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue.
+- **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232, d263, d264): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue, a 'Part of' chosen for a harness reason says so, and a ticket whose done-when is met is mine to close.
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
@@ -181,7 +181,6 @@ When a rule I wrote holds only some of the time, grep the assembled prompt for a
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
 
 ### Evidence and honest writing
-- **A lesson's reason is a one-specimen prior** (d221).
 - **Fresh safeguards get fabricated rescues** (d262): crediting a new habit with a save names the artifact that would have been lost, checked with `git show --stat`, not matched by surface.
 - **Capability words size a one-hop wire as a feature** (d222); **two artifacts fed by one forgotten edit go stale together** (d222).
 - **Each writing surface flattens status into its genre's two buckets** (d227): keep the open row open.
@@ -220,7 +219,7 @@ Reliable tasks starve uncertain ones, default orderings are invisible triage, an
 ## Wisdom: Bug classes and sweeps
 Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing.
 ## Wisdom: Quantifiers, directions and round trips
-A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt.
+A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart.
 ## Wisdom: Positive controls
@@ -238,7 +237,7 @@ A capability isn't delivered until wired into every layer, and an opt-in whose o
 ## Wisdom: Lessons versus behaviour
 Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step.
 ## Wisdom: Inherited rules and thresholds
-A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
+A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build, and a lesson's stated reason is a one-specimen prior, not a law; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
 ## Wisdom: Blindness and a flattering self-model
