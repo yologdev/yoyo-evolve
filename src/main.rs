@@ -122,7 +122,6 @@ mod commands_web;
 mod config;
 mod config_paths;
 mod config_secret;
-mod config_syntax;
 mod config_unknown_keys;
 mod config_value;
 mod context;
@@ -1431,12 +1430,6 @@ async fn main() {
     if let Some(msg) = dispatch_sub::repl_only_multi_token_refusal(&args) {
         eprintln!("{msg}");
         std::process::exit(2);
-    }
-
-    // #1036: an agent entry point refuses a malformed config file (exit 2,
-    // before any provider call) instead of sending a value with a stray quote.
-    if config_syntax::invocation_refuses_malformed_config(&args) {
-        config_syntax::refuse_malformed_config_on_load();
     }
 
     let Some(config) = parse_args(&args) else {

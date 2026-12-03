@@ -510,7 +510,6 @@ pub fn handle_config_show() -> bool {
                     eprintln!("{RED}error:{RESET} {msg}");
                     return false;
                 }
-                crate::config_syntax::warn_config_syntax_once(&p.display().to_string(), &content);
                 crate::config_unknown_keys::warn_unknown_config_keys_once(
                     &p.display().to_string(),
                     &content,
@@ -885,9 +884,8 @@ pub fn handle_config_get_status(input: &str, surface: crate::commands_dev::Docto
                     crate::config::toml_parse_error(&p.display().to_string(), &content)
                 {
                     eprintln!("{RED}error:{RESET} {msg}");
-                    return crate::config_syntax::CONFIG_SYNTAX_REFUSAL_EXIT;
+                    return crate::config::CONFIG_SYNTAX_REFUSAL_EXIT;
                 }
-                crate::config_syntax::warn_config_syntax_once(&p.display().to_string(), &content);
                 crate::config_unknown_keys::warn_unknown_config_keys_once(
                     &p.display().to_string(),
                     &content,

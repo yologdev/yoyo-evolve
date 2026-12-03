@@ -189,3 +189,149 @@ fn a_cd_target_file_that_is_not_toml_reads_as_unreadable() {
     };
     assert_eq!(deny, vec!["rm *".to_string()]);
 }
+
+// ---------------------------------------------------------------------------
+// Day 278 (#1184): the cases below were `src/config_syntax.rs`'s tests for its
+// hand line walker. That file is deleted: every caller already ran this gate
+// first, so the walker only ever saw valid TOML and could only misfire. Each
+// input now asserts on the parser's refusal instead.
+// ---------------------------------------------------------------------------
+
+/// The `path:line:` prefix of the refusal for `content`.
+fn refused_at_line(content: &str, line: usize) {
+    let msg = refusal(content);
+    let want = format!(".yoyo.toml:{line}:");
+    assert!(msg.starts_with(&want), "want {want} for {content:?}: {msg}");
+    assert!(
+        msg.contains(&format!("To fix: correct line {line} of .yoyo.toml")),
+        "{msg}"
+    );
+}
+
+#[test]
+fn walker_shapes_are_refused_on_the_right_line() {
+    // (input, line). The walker listed every problem; the parser reports one,
+    // and for the two-problem file it is the header on line 2, not line 1.
+    let cases: &[(&str, usize)] = &[
+        ("provider = \"anthropic\"\nmodel = \"claude-haiku-5-5\n", 2),
+        ("model = 'claude-haiku-5-5\n", 1),
+        // An escaped quote is not a closing quote.
+        ("model = \"abc\\\"\n", 1),
+        ("[permissions]\nallow = [\"a\", \"b]\n", 2),
+        ("model = \"x\"\n\n[permissions\nallow = [\"a\"]\n", 3),
+        ("model = \"x\n[mcp_servers.fs\n", 2),
+        // Unclosed header, hostile path variant's input.
+        ("[x\n", 1),
+    ];
+    for (text, line) in cases {
+        refused_at_line(text, *line);
+    }
+}
+
+#[test]
+fn the_parser_catches_what_the_walker_could_not() {
+    // A closed string followed by a second one: the walker saw a closed
+    // quote and said nothing; TOML refuses the trailing value.
+    refused_at_line("model = \"a\" \"b\"\n", 1);
+    // An unclosed `"""`: the walker treated every later line as string body
+    // and reported nothing at all. The parser names end of file (line 4).
+    refused_at_line("model = \"m\"\nprompt = \"\"\"\nnever closed\n", 4);
+}
+
+#[test]
+fn walker_near_misses_are_valid_toml_and_pass() {
+    // Each is its own document: several repeat a key, which TOML refuses.
+    let clean = [
+        "model = \"claude-haiku-5-5\"",
+        "model = 'claude-haiku-5-5'",
+        "model = \"x\" # the model I use",
+        "model = \"a # not a comment\"",
+        "notify_command = \"echo \\\"done\\\"\"",
+        "path = 'C:\\dir\\'",
+        "allow = [\"a\", \"b\"]",
+        "allow = ['a', \"it's\"]",
+        "env = { KEY = \"v\" }",
+        "max_tokens = 4096",
+        "allow = [\n  \"git *\",\n]",
+        "[mcp_servers.x]",
+        "[permissions] # comment",
+        "# model = \"unterminated in a comment",
+        "",
+        "key = \"✓ multi-byte ✓\"",
+    ];
+    for content in clean {
+        assert_eq!(toml_parse_error(".yoyo.toml", content), None, "{content:?}");
+    }
+    // The walker's one near-miss that is NOT TOML: a bare value. It passed the
+    // walker and is now refused (named behaviour change, like `model = m1`).
+    refused_at_line("notify_command = echo it's done\n", 1);
+}
+
+#[test]
+fn valid_toml_shapes_pass_the_gate() {
+    let shapes: &[(&str, &str)] = &[
+        (
+            "multi-line basic string with a quote inside",
+            "prompt = \"\"\"\nsay \"hi\" now\n\"\"\"\n",
+        ),
+        ("multi-line literal string", "prompt = '''\nit's \"x\n'''\n"),
+        (
+            "literal string holding a double quote",
+            "x = 'a \"quoted\" word'\n",
+        ),
+        ("literal strings side by side", "x = ['it', 's']\n"),
+        ("escaped quotes", "x = \"a \\\"b\\\" c\"\n"),
+        (
+            "comment holding a lone quote",
+            "# say \"hi\nmodel = \"m\"\n",
+        ),
+        (
+            "trailing comment with a quote",
+            "model = \"m\" # a \" here\n",
+        ),
+        ("array of tables", "[[array.of.tables]]\nname = \"a\"\n"),
+        ("inline table", "env = { a = \"b\" }\n"),
+        (
+            "array of strings spanning lines",
+            "allow = [\n  \"git *\",\n  \"cargo *\",\n]\n",
+        ),
+        ("bracket inside a string value", "x = \"[not a header\"\n"),
+        ("indented section header", "  [permissions]\n"),
+        (
+            "multi-line string whose body looks like a header and an open quote",
+            "prompt = \"\"\"\n[not a header\nkey = \"half\n\"\"\"\nmodel = \"m\"\n",
+        ),
+        (
+            "multi-line literal string whose body looks malformed",
+            "prompt = '''\n[x\na = 'b\n'''\n",
+        ),
+        (
+            "one-line triple-quoted string",
+            "x = \"\"\"one line\"\"\"\n[s]\n",
+        ),
+        // The walker's false positive (Day 278): a nested array puts a lone `[`
+        // on its own line, which it read as an unclosed header, and at an agent
+        // entry point that refused startup (exit 2) on a valid file.
+        (
+            "nested array spanning lines",
+            "matrix = [\n  [\n    1,\n  ],\n]\n",
+        ),
+        ("clean file", "model = \"claude-haiku-5-5\"\n"),
+        ("section with array", "[permissions]\nallow = [\"a\"]\n"),
+    ];
+    for (name, text) in shapes {
+        assert_eq!(
+            toml_parse_error(".yoyo.toml", text),
+            None,
+            "{name}: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn hostile_path_is_sanitized_for_an_unclosed_header() {
+    let path = "evil\x1b[31m.toml";
+    assert!(path.as_bytes().contains(&0x1b), "fixture must be hostile");
+    let out = toml_parse_error(path, "[x\n").unwrap();
+    assert!(!out.as_bytes().contains(&0x1b), "got {out:?}");
+}

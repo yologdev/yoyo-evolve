@@ -1764,8 +1764,14 @@ fn line_col_at(text: &str, at: usize) -> (usize, usize) {
     (line, col)
 }
 
+/// Exit code when a config file is refused because it is not TOML. 2, the
+/// family of yoyo's other usage/config refusals (`setup::SETUP_NOT_INTERACTIVE_EXIT`,
+/// the bare-word near-miss guard). Moved here from `config_syntax.rs` (deleted
+/// Day 278, #1184) when this parser gate became its only user.
+pub(crate) const CONFIG_SYNTAX_REFUSAL_EXIT: i32 = 2;
+
 /// Print `toml_parse_error`'s refusal and exit
-/// [`crate::config_syntax::CONFIG_SYNTAX_REFUSAL_EXIT`] (2) if `content` is not
+/// [`CONFIG_SYNTAX_REFUSAL_EXIT`] (2) if `content` is not
 /// TOML. Called by every `load_config_file` hit, so every door that loads the
 /// config (REPL, `-p`, piped, `doctor`, `permissions`, ...) refuses before any
 /// provider call. Not quiet-gated: this is a fault, not chatter.
@@ -1773,13 +1779,13 @@ fn refuse_if_not_toml(shown: &str, content: &str) {
     if let Some(msg) = toml_parse_error(shown, content) {
         use crate::format::RED;
         eprintln!("{RED}error:{RESET} {msg}");
-        crate::dispatch_sub::exit_process(crate::config_syntax::CONFIG_SYNTAX_REFUSAL_EXIT);
+        crate::dispatch_sub::exit_process(CONFIG_SYNTAX_REFUSAL_EXIT);
     }
 }
 
-/// The shared tail of every `load_config_file` hit: announce, check syntax
-/// `parse_config_file` cannot report (#1034 warning; #1036 refusal at agent
-/// entry points), record provenance, parse.
+/// The shared tail of every `load_config_file` hit: announce, refuse a file
+/// that is not TOML (#1184; this replaced the #1034/#1036 hand line walker,
+/// deleted Day 278), record provenance, parse.
 fn accept_loaded_config(
     shown: &str,
     path: std::path::PathBuf,
@@ -1789,7 +1795,6 @@ fn accept_loaded_config(
         eprintln!("{DIM}  config: {shown}{RESET}");
     }
     refuse_if_not_toml(shown, &content); // #1184 slice 1: the real parser is the gate
-    crate::config_syntax::check_loaded_config(shown, &content);
     crate::config_unknown_keys::warn_unknown_config_keys_once(shown, &content); // #1171
     crate::config_value::warn_unreadable_values_once(shown, &content); // #1177
     crate::config_paths::warn_home_config_shadow_once(); // Day 253: two user-level files
