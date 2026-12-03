@@ -485,10 +485,7 @@ fn handle_web_search(query: &str) {
 
     match web_search(query, 8, "auto") {
         Ok(results) if results.is_empty() => {
-            let has_exa = std::env::var("EXA_API_KEY")
-                .ok()
-                .filter(|k| !k.is_empty())
-                .is_some();
+            let has_exa = exa_api_key_set();
             if has_exa {
                 println!("  {DIM}(no results found){RESET}\n");
             } else {
@@ -702,7 +699,7 @@ pub fn handle_copy(input: &str, messages: &[yoagent::AgentMessage]) {
 // ---------------------------------------------------------------------------
 
 /// A single web search result.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct WebSearchResult {
     pub title: String,
     pub url: String,
@@ -1273,8 +1270,9 @@ pub(crate) fn exa_search(
 
 /// Perform a DuckDuckGo search by fetching the HTML lite page and parsing results.
 ///
-/// This is a fallback for when `EXA_API_KEY` is not set. DuckDuckGo may return
-/// empty results (captcha/rate-limiting), but that's better than a hard error.
+/// This is a fallback for when `EXA_API_KEY` is not set. A bot challenge page
+/// is an `Err` (see [`ddg_results_from_html`]), never an empty list; an empty
+/// list means DuckDuckGo served a page with no result anchors and no challenge.
 pub(crate) fn ddg_search(query: &str, max_results: usize) -> Result<Vec<WebSearchResult>, String> {
     let encoded_query = query
         .chars()
@@ -1291,8 +1289,59 @@ pub(crate) fn ddg_search(query: &str, max_results: usize) -> Result<Vec<WebSearc
 
     let url = format!("https://html.duckduckgo.com/html/?q={encoded_query}");
     let html = fetch_url(&url)?;
-    let results = parse_ddg_results(&html, max_results);
+    ddg_results_from_html(&html, max_results)
+}
+
+/// Whether a DuckDuckGo HTML body is its bot challenge ("anomaly") page
+/// rather than a search results page.
+///
+/// Keyed on markers present in the challenge page DuckDuckGo served a
+/// datacenter runner on Day 278 (HTTP 200, zero `result__a` anchors): the
+/// `id="challenge-form"` form and the `anomaly.js` / `anomaly-modal` hooks.
+/// A body that contains any result anchor is never a challenge, so a results
+/// page whose snippet merely mentions the word "anomaly" is not misread.
+pub(crate) fn is_ddg_bot_challenge(html: &str) -> bool {
+    if html.contains("result__a") {
+        return false;
+    }
+    html.contains("id=\"challenge-form\"")
+        || html.contains("anomaly.js")
+        || html.contains("anomaly-modal")
+}
+
+/// The message both the model and the REPL user read when DuckDuckGo answered
+/// with its bot challenge: the query was never searched, so an empty list
+/// would have been a lie ("no results for this query").
+pub(crate) fn ddg_challenge_message() -> String {
+    "DuckDuckGo refused this automated request with a bot challenge \
+     (\"Unfortunately, bots use DuckDuckGo too\"), so the query was never searched: \
+     this is NOT an empty result set. DuckDuckGo often does this to requests from \
+     datacenter, VPN or shared IPs. For a keyed search backend, set EXA_API_KEY \
+     (https://exa.ai)."
+        .to_string()
+}
+
+/// Turn a DuckDuckGo HTML body into results, or an error when the body is the
+/// bot challenge page. A genuine no-results page stays `Ok(vec![])`.
+pub(crate) fn ddg_results_from_html(
+    html: &str,
+    max_results: usize,
+) -> Result<Vec<WebSearchResult>, String> {
+    let results = parse_ddg_results(html, max_results);
+    if results.is_empty() && is_ddg_bot_challenge(html) {
+        return Err(ddg_challenge_message());
+    }
     Ok(results)
+}
+
+/// Whether `EXA_API_KEY` is set to a non-empty value: the one predicate that
+/// picks the search backend. Every caller that needs to know which backend
+/// runs (the search itself, `/web search`, the `web_search` tool description,
+/// the startup banner) reads this, so they cannot disagree.
+pub(crate) fn exa_api_key_set() -> bool {
+    std::env::var("EXA_API_KEY")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
 }
 
 /// Warning hint returned when DDG fallback yields empty results and EXA_API_KEY is unset.
@@ -1306,7 +1355,7 @@ pub(crate) fn exa_key_missing_hint() -> String {
 /// Perform a web search — tries Exa API first, falls back to DuckDuckGo.
 ///
 /// If `EXA_API_KEY` is set, uses the Exa API (richer results with page content).
-/// If unset, falls back to DuckDuckGo HTML scraping (may return empty on captcha).
+/// If unset, falls back to DuckDuckGo HTML scraping (a bot challenge is an `Err`, not an empty list).
 /// The `search_type` parameter controls Exa's search depth: `"auto"` (default)
 /// for quick lookups, `"deep"` for thorough research on complex/comparison queries.
 /// DuckDuckGo fallback ignores `search_type`.
@@ -1315,11 +1364,7 @@ pub(crate) fn web_search(
     max_results: usize,
     search_type: &str,
 ) -> Result<Vec<WebSearchResult>, String> {
-    if std::env::var("EXA_API_KEY")
-        .ok()
-        .filter(|k| !k.is_empty())
-        .is_some()
-    {
+    if exa_api_key_set() {
         exa_search(query, max_results, search_type)
     } else {
         ddg_search(query, max_results)
@@ -1333,10 +1378,7 @@ pub(crate) fn web_search(
 /// The `search_type` parameter controls Exa's search depth (`"auto"` or `"deep"`).
 /// Returns a human-/agent-readable string on both success and failure.
 pub(crate) fn web_search_and_read(query: &str, max_results: usize, search_type: &str) -> String {
-    let has_exa_key = std::env::var("EXA_API_KEY")
-        .ok()
-        .filter(|k| !k.is_empty())
-        .is_some();
+    let has_exa_key = exa_api_key_set();
 
     if has_exa_key {
         match exa_search(query, max_results, search_type) {
@@ -1359,7 +1401,13 @@ pub(crate) fn web_search_and_read(query: &str, max_results: usize, search_type: 
     match ddg_search(query, max_results) {
         Ok(results) if results.is_empty() => exa_key_missing_hint(),
         Ok(results) => format_search_results(&results),
-        Err(e) => format!("Web search failed: {e}\n\n{}", exa_key_missing_hint()),
+        // The challenge message already names EXA_API_KEY; the "No results
+        // found" hint would contradict it.
+        Err(e) if e == ddg_challenge_message() => format!("Web search failed: {e}"),
+        Err(e) => format!(
+            "Web search failed: {e}\n\nEXA_API_KEY is not set, so search used DuckDuckGo \
+             scraping, which is unreliable. For reliable web search, set: export EXA_API_KEY=your-key"
+        ),
     }
 }
 
@@ -2296,8 +2344,10 @@ mod tests {
         match result {
             Ok(_results) => {} // DDG worked, great
             Err(e) => {
+                // The bot-challenge error names EXA_API_KEY as advice, not as
+                // a requirement; any other mention is the missing-key error.
                 assert!(
-                    !e.contains("EXA_API_KEY"),
+                    e == ddg_challenge_message() || !e.contains("EXA_API_KEY"),
                     "Should not get EXA_API_KEY error when key is unset, got: {e}"
                 );
             }
@@ -2314,7 +2364,7 @@ mod tests {
         if let Err(e) = &result {
             // DDG network error is acceptable, EXA key error is not
             assert!(
-                !e.contains("EXA_API_KEY"),
+                e == &ddg_challenge_message() || !e.contains("EXA_API_KEY"),
                 "Fallback should use DDG, not require EXA_API_KEY: {e}"
             );
         }
@@ -2411,3 +2461,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "commands_web_ddg_tests.rs"]
+mod commands_web_ddg_tests;

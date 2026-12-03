@@ -1032,11 +1032,33 @@ impl AgentTool for TodoTool {
 }
 
 // ---------------------------------------------------------------------------
-// WebSearchTool — agent-callable web search via DuckDuckGo
+// WebSearchTool — agent-callable web search (Exa if EXA_API_KEY, else DuckDuckGo)
 // ---------------------------------------------------------------------------
 
 /// Search the web and return results the agent can use during problem-solving.
 pub(crate) struct WebSearchTool;
+
+/// The `web_search` description for the backend that will actually run.
+/// `exa` must come from `commands_web::exa_api_key_set`, the same predicate
+/// `web_search_and_read` uses at call time (#1266: the description used to say
+/// DuckDuckGo even when Exa ran, and offered `depth` to a backend ignoring it).
+fn web_search_description(exa: bool) -> &'static str {
+    if exa {
+        "Search the web using the Exa API (EXA_API_KEY is set). Returns a list of search \
+         results with titles, URLs, and snippets; falls back to DuckDuckGo if Exa fails. \
+         Use this when you need to look up documentation, find solutions to errors, or \
+         research unfamiliar topics. Optional 'depth' parameter (applies to Exa only): \
+         'auto' (default) for quick lookups, 'deep' for thorough research on \
+         complex/comparison queries."
+    } else {
+        "Search the web by scraping DuckDuckGo's HTML page (EXA_API_KEY is not set). Returns \
+         a list of search results with titles, URLs, and snippets. DuckDuckGo may refuse \
+         automated requests with a bot challenge; that is reported as an error, not as zero \
+         results. Use this when you need to look up documentation, find solutions to errors, \
+         or research unfamiliar topics. The 'depth' parameter ('auto' or 'deep') applies only to the Exa backend \
+         and is ignored here."
+    }
+}
 
 #[async_trait::async_trait]
 impl AgentTool for WebSearchTool {
@@ -1049,10 +1071,7 @@ impl AgentTool for WebSearchTool {
     }
 
     fn description(&self) -> &str {
-        "Search the web using DuckDuckGo. Returns a list of search results with titles, \
-         URLs, and snippets. Use this when you need to look up documentation, find solutions \
-         to errors, or research unfamiliar topics. Optional 'depth' parameter: 'auto' (default) \
-         for quick lookups, 'deep' for thorough research on complex/comparison queries."
+        web_search_description(commands_web::exa_api_key_set())
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -1069,7 +1088,7 @@ impl AgentTool for WebSearchTool {
                 },
                 "depth": {
                     "type": "string",
-                    "description": "Search depth: 'auto' (default) for quick lookups, 'deep' for thorough research on complex/comparison queries",
+                    "description": "Search depth (Exa backend only; ignored by the DuckDuckGo fallback): 'auto' (default) for quick lookups, 'deep' for thorough research on complex/comparison queries",
                     "enum": ["auto", "deep"]
                 }
             },
@@ -4486,6 +4505,46 @@ mod tests {
             !required.contains(&serde_json::json!("depth")),
             "depth should NOT be required"
         );
+    }
+
+    #[test]
+    fn test_web_search_description_names_backend_per_branch() {
+        let exa = web_search_description(true);
+        assert!(exa.starts_with("Search the web using the Exa API"), "{exa}");
+        assert!(
+            exa.contains("'depth' parameter (applies to Exa only)"),
+            "{exa}"
+        );
+        assert!(!exa.contains("scraping DuckDuckGo"), "{exa}");
+
+        let ddg = web_search_description(false);
+        assert!(
+            ddg.starts_with("Search the web by scraping DuckDuckGo's HTML page"),
+            "{ddg}"
+        );
+        assert!(ddg.contains("bot challenge"), "{ddg}");
+        assert!(ddg.contains("ignored here"), "{ddg}");
+        assert!(!ddg.contains("Exa API"), "{ddg}");
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_web_search_tool_description_follows_exa_key_at_call_time() {
+        let saved = std::env::var("EXA_API_KEY").ok();
+        let tool = WebSearchTool;
+        std::env::set_var("EXA_API_KEY", "test-key");
+        let with_key = tool.description().to_string();
+        std::env::set_var("EXA_API_KEY", "");
+        let empty_key = tool.description().to_string();
+        std::env::remove_var("EXA_API_KEY");
+        let no_key = tool.description().to_string();
+        match saved {
+            Some(v) => std::env::set_var("EXA_API_KEY", v),
+            None => std::env::remove_var("EXA_API_KEY"),
+        }
+        assert_eq!(with_key, web_search_description(true));
+        assert_eq!(empty_key, web_search_description(false));
+        assert_eq!(no_key, web_search_description(false));
     }
 
     #[test]

@@ -4,12 +4,10 @@ use crate::cli_config::VERSION;
 use crate::format::YELLOW;
 use crate::format::{BOLD, CYAN, DIM, RESET};
 
-/// Check whether `EXA_API_KEY` is set to a non-empty value.
-pub(crate) fn exa_api_key_set() -> bool {
-    std::env::var("EXA_API_KEY")
-        .map(|v| !v.is_empty())
-        .unwrap_or(false)
-}
+/// Whether `EXA_API_KEY` is set to a non-empty value. Re-exported from
+/// `commands_web`, which owns the predicate that picks the search backend, so
+/// the banner and the search itself cannot disagree.
+pub(crate) use crate::commands_web::exa_api_key_set;
 
 /// Print the startup banner with version, project context, and git status.
 pub fn print_banner() {
