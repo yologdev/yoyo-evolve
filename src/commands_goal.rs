@@ -475,8 +475,21 @@ fn verify_command_if_permitted() -> Option<String> {
 ///
 /// Runs via `sh -c` so pipes, redirects, etc. work. Output is
 /// stdout+stderr merged, truncated to `VERIFY_OUTPUT_MAX` bytes.
+///
+/// The child inherits yoyo's environment, except that with
+/// `YOYO_SUBPROCESS_ENV_SCRUB=1` the provider API keys are removed from it
+/// (#1064, the opt-in list `/run` and the model's bash use).
 fn run_verify_command(cmd: &str) -> (i32, String) {
-    match std::process::Command::new("sh").args(["-c", cmd]).output() {
+    run_verify_command_with(cmd, &[], &crate::subprocess_env::scrub_vars_for_session())
+}
+
+/// [`run_verify_command`] with extra child environment and a scrub list
+/// (test seam; `extra_env` is applied first, so a name in both is removed).
+fn run_verify_command_with(cmd: &str, extra_env: &[(&str, &str)], scrub: &[&str]) -> (i32, String) {
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", cmd]).envs(extra_env.iter().copied());
+    crate::subprocess_env::apply_scrub_std(&mut command, scrub);
+    match command.output() {
         Ok(output) => {
             let code = output.status.code().unwrap_or(-1);
             let mut combined = String::from_utf8_lossy(&output.stdout).to_string();
@@ -790,6 +803,10 @@ fn goal_unknown_subcommand_text(arg: &str, surface: DoctorSurface) -> String {
     let table = crate::commands_todo::usage_table(&rows, 1);
     format!("{YELLOW}Unknown subcommand: {arg}{RESET}\n\nUsage:\n{table}\n")
 }
+
+#[cfg(all(test, unix))]
+#[path = "commands_goal_scrub_tests.rs"]
+mod commands_goal_scrub_tests;
 
 #[cfg(test)]
 mod tests {

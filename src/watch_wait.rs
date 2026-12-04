@@ -86,24 +86,43 @@ fn spawn_reader<R: std::io::Read + Send + 'static>(
 
 /// Run `cmd` under `sh -c`, calling `on_stdout_line(count)` as stdout lines
 /// arrive (for progress display). Returns `Err` only if `sh` cannot spawn.
+///
+/// The child inherits yoyo's environment, except that with
+/// `YOYO_SUBPROCESS_ENV_SCRUB=1` the provider API keys are removed from it
+/// (#1064, the opt-in list the model's bash and `/run` use). This is the only
+/// spawn behind `/watch`, the post-turn check, the fix loop's re-check and
+/// `AutoCheckTool`.
 pub(crate) fn run_capture(
     cmd: &str,
     on_stdout_line: Box<dyn Fn(usize) + Send>,
 ) -> Result<WatchCapture, String> {
-    run_capture_with_grace(cmd, on_stdout_line, WATCH_READER_GRACE)
+    run_capture_with_grace(
+        cmd,
+        on_stdout_line,
+        WATCH_READER_GRACE,
+        &[],
+        &crate::subprocess_env::scrub_vars_for_session(),
+    )
 }
 
+/// [`run_capture`] with an explicit reader grace, extra child environment
+/// and scrub list (seams for tests; `extra_env` is applied first, so a name
+/// in both is removed).
 fn run_capture_with_grace(
     cmd: &str,
     on_stdout_line: Box<dyn Fn(usize) + Send>,
     grace: Duration,
+    extra_env: &[(&str, &str)],
+    scrub: &[&str],
 ) -> Result<WatchCapture, String> {
-    let mut child = Command::new("sh")
+    let mut command = Command::new("sh");
+    command
         .args(["-c", cmd])
+        .envs(extra_env.iter().copied())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::piped());
+    crate::subprocess_env::apply_scrub_std(&mut command, scrub);
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
 
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let stdout = child.stdout.take().expect("stdout was piped");
@@ -229,7 +248,40 @@ mod tests {
 
     #[test]
     fn zero_grace_still_returns_the_exit_status() {
-        let cap = run_capture_with_grace("exit 0", Box::new(|_| {}), Duration::ZERO).unwrap();
+        let cap =
+            run_capture_with_grace("exit 0", Box::new(|_| {}), Duration::ZERO, &[], &[]).unwrap();
         assert!(cap.success);
+    }
+
+    /// #1064: the watch spawn honours the scrub list the way `/run` and the
+    /// model's bash do. The canary is set on the child only (no `set_var`),
+    /// so the only thing that can make it vanish is the scrub at the spawn.
+    fn watch_scrub_canary(scrub: &[&str]) -> Vec<String> {
+        let env = [
+            ("ANTHROPIC_API_KEY", "sk-watch-canary"),
+            ("YOYO_TEST_PLAIN_VAR", "plain-value"),
+        ];
+        let cap = run_capture_with_grace(
+            "echo \"${ANTHROPIC_API_KEY:-absent} ${YOYO_TEST_PLAIN_VAR:-absent}\"",
+            Box::new(|_| {}),
+            WATCH_READER_GRACE,
+            &env,
+            scrub,
+        )
+        .expect("sh spawns");
+        assert!(cap.success, "stderr: {:?}", cap.stderr_lines);
+        cap.stdout_lines
+    }
+
+    #[test]
+    fn watch_child_loses_the_provider_key_when_scrub_lists_it() {
+        let names = crate::subprocess_env::credential_vars();
+        assert!(names.contains(&"ANTHROPIC_API_KEY"), "{names:?}");
+        assert_eq!(watch_scrub_canary(&names), vec!["absent plain-value"]);
+    }
+
+    #[test]
+    fn watch_child_keeps_the_provider_key_with_an_empty_scrub_list() {
+        assert_eq!(watch_scrub_canary(&[]), vec!["sk-watch-canary plain-value"]);
     }
 }
