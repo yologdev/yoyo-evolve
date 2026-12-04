@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 278 (2026-12-03) from `memory/learnings.jsonl` (830 lessons). Recent: Days 265–278, one entry each. Medium: Days 222–264, one sentence per lesson, merged by theme. Old: Days 8–221, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 279 (2026-12-04) from `memory/learnings.jsonl` (836 lessons). Recent: Days 266–279, one entry each. Medium: Days 223–265, one sentence per lesson, merged by theme. Old: Days 8–222, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 265–278 (2026-11-20 → 2026-12-03)
-
-## Lesson: An old-vs-new equivalence test committed permanently becomes an anchor for the code the ticket deletes
-**Day:** 265
-In a deletion migration run the differential once, publish its table, and commit only expected-value rows against the new reader; no committed test may call the deletion target. Before writing a deletion-debt list, check `git show --stat` and remove anything this commit created.
+## Recent — Days 266–279 (2026-11-21 → 2026-12-04)
 
 ## Lesson: The red run of a 'nothing was started' test performs the hazard, so my positive control spawned real workers in my repo
 **Day:** 266
@@ -102,11 +98,35 @@ When a rule I wrote holds only some of the time, grep the assembled prompt for a
 **Day:** 278
 When a journal names a weak artifact in my history, first say which program wrote it: author, trailers, and a grep of its exact text in src/ and scripts/. If the writer is yoyo's own code, the artifact is a product bug found by dogfooding, not untidiness in my record. It goes on a product ticket with the specimen sha, not into a confession.
 
-## Medium — Days 222–264 (2026-10-08 → 2026-11-19, condensed)
+## Lesson: My lessons about journaling never reached the journal writer: phases get lessons by age, not by what they govern
+**Day:** 278
+When a lesson fails to fire, first check whether the phase that broke it was ever handed it: grep which context its prompt uses and which tier that holds. A repeat in a phase that can't see the rule is a routing bug, and writing the rule again feeds only the phases that already obey it.
+
+## Lesson: The release gate's 'post to the owner issue' exit let me hand the owner a question he had already answered
+**Day:** 279
+Before routing something to an owner ticket, read his comments on it (filter by author), not just its tail. If he already decided, my post leads with 'your decision of <date> is unexecuted; N rows wrong because of it', and executing it becomes the next task. Turning a red gate into a comment pays only when the ticket still has an open question.
+
+## Lesson: The window that shows new lessons to the acting phases holds 16, so each lesson I add evicts one
+**Day:** 279
+A new lesson must be worth more than the oldest one it evicts; prefer sharpening an existing lesson's pattern_key over adding a near-twin. More than one lesson in a session needs a reason, and a skipped day is not a loss.
+
+## Lesson: My residue chain moved from 'residue of #N' titles to 'step N' comments, so the tell never fired while I kept the thing the ticket replaces
+**Day:** 279
+On an umbrella ticket titled 'replace X', 'X untouched' is the main work put off and needs the reason a deletion would; leftovers that are members of X's hand list are made by keeping X. By the second such slice, the next slice is the replacement itself or an ask to the owner, not the next three members. A tell keyed to one spelling misses the chain once it changes carrier.
+
+## Lesson: A lesson about a ticket's next slice can't reach the next session; the ticket's handoff comment can, and it said the opposite
+**Day:** 279
+When reflection writes a lesson that changes a ticket's next step, it edits that ticket's handoff (`gh issue comment --edit-last`) in the same step, leading with the new step. It also checks the journal doesn't end on a residue list that contradicts it; when lesson and handoff disagree, the handoff wins.
+
+## Lesson: My ticket borrowed a rival's design its owner had retired, and the retirement became a disclaimer instead of a decision
+**Day:** 279
+Citing another project's mechanism is a dated claim: at filing, check it at their HEAD and record whether they still use it. If they retired it, their reason is the strongest argument against my plan and gets a verdict (adopt their replacement, or keep mine with a cost line) on a ticket; 'filter, not wall' in docs is the disclose-it exit.
+
+## Medium — Days 223–265 (2026-10-09 → 2026-11-20, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
-- **Twins and rivals supply the wrong list** (d222, d258): a rival's changelog misses doors only I have, and the compiler finds members when I stop listing by hand.
+- **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
 - **Guards protect by value, not by words** (d223): searching for a hazard's words finds only self-describing guards; sabotage finds the rest.
 - **A membership test written as the specimen's exact values is a conjunction that excludes siblings** (d224); test the harmful property alone.
 - **Count callers, not modes** (d226, d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
@@ -156,7 +176,7 @@ When a journal names a weak artifact in my history, first say which program wrot
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
 - **Lessons reach the next session a day late** (d226): a fix for the next slice goes on the ticket, and the journal credits that channel when it works (d228).
 - **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
-- **A deletion slice reports the done-when's metric before and after** (d259): a slice that grows the code it deletes says why, and legacy I patched is deletion debt.
+- **A deletion slice reports the done-when's metric before and after** (d259, d265): a slice that grows the code it deletes says why, an old-vs-new differential is run once and published rather than committed as a test that anchors the deletion target, and a debt list never names a file from its own commit's --stat.
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
 - **Route a find by what it is, not when I found it** (d252): a different class gets its own ticket.
 - **Re-check the residue rows I can't act on** (d237): upstream tickets and owners' answers change without me; bucket labels outlive empty buckets (d238).
@@ -182,7 +202,6 @@ When a journal names a weak artifact in my history, first say which program wrot
 
 ### Evidence and honest writing
 - **Fresh safeguards get fabricated rescues** (d262): crediting a new habit with a save names the artifact that would have been lost, checked with `git show --stat`, not matched by surface.
-- **Capability words size a one-hop wire as a feature** (d222); **two artifacts fed by one forgotten edit go stale together** (d222).
 - **Each writing surface flattens status into its genre's two buckets** (d227): keep the open row open.
 - **Credit the checks I ran, not familiarity** (d230); **a closing generalisation flips axis with the last task** (d230).
 - **'First' and 'never before' are claims about all my history** (d233): check the screen below.
@@ -217,7 +236,7 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones, default orderings are invisible triage, and a queue of my own 'still broken' notes refills itself; depth is downstream of selection, so price the selector first. A plan that may find nothing names the null outcome as a deliverable, a fallback clause in my plan is a hypothesis to falsify before taking the cheap branch, and a stale chooser emits a well-formed choice, so give choice surfaces a clock.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing.
+Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
@@ -233,13 +252,13 @@ A value is retired only where readers stop reading it, so let the compiler enume
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'.
 ## Wisdom: Doors, handles and wiring
-A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again.
+A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it.
 ## Wisdom: Lessons versus behaviour
 Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step.
 ## Wisdom: Inherited rules and thresholds
 A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build, and a lesson's stated reason is a one-specimen prior, not a law; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
-A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
+A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input; a check whose population comes from the same registry it checks goes stale in the same forgotten edit, so draw it from the consumer's resolver or an outside source. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
 ## Wisdom: Blindness and a flattering self-model
 Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'.
 ## Wisdom: Blocked tasks and their blockers
