@@ -33,6 +33,8 @@ pub struct MarkdownRenderer {
     /// fence close — state leaking between two unrelated code blocks (or out of an
     /// unclosed comment at the end of one) would be a new bug of the shape being fixed.
     code_highlight_state: HighlightState,
+    /// Word wrap to the terminal width (#1274); `None` off a tty or under `--screen-reader`.
+    wrap: Option<super::wrap::ProseWrap>,
 }
 
 /// Byte cap for `MarkdownRenderer::inline_carry` (#661). On overflow the
@@ -51,7 +53,35 @@ impl MarkdownRenderer {
             quote_italic_open: false,
             inline_carry: String::new(),
             code_highlight_state: HighlightState::default(),
+            wrap: super::wrap::ProseWrap::for_stdout(),
         }
+    }
+
+    /// A renderer that wraps prose at `width` columns whatever stdout is (#1274).
+    #[cfg(test)]
+    pub fn with_wrap_width(width: usize) -> Self {
+        let wrap = Some(super::wrap::ProseWrap::fixed(width));
+        Self {
+            wrap,
+            ..Self::new()
+        }
+    }
+
+    /// Process a delta chunk and return ANSI-formatted output, word-wrapped
+    /// when wrapping is on: one line at a time, so `ProseWrap` sees whether each
+    /// piece was code-block content before or after the renderer handled it.
+    pub fn render_delta(&mut self, delta: &str) -> String {
+        let Some(mut wrap) = self.wrap.take() else {
+            return self.render_delta_raw(delta);
+        };
+        let mut out = String::new();
+        for piece in delta.split_inclusive('\n') {
+            let code_before = self.in_code_block;
+            let rendered = self.render_delta_raw(piece);
+            out.push_str(&wrap.feed(piece, &rendered, code_before || self.in_code_block));
+        }
+        self.wrap = Some(wrap);
+        out
     }
 
     /// Process a delta chunk and return ANSI-formatted output.
@@ -84,7 +114,7 @@ impl MarkdownRenderer {
     /// **Do not regress:** Adding new buffering paths (e.g., for tables or
     /// footnotes) must preserve the mid-line fast path. Any change that causes
     /// mid-line tokens to return empty strings is a latency regression.
-    pub fn render_delta(&mut self, delta: &str) -> String {
+    fn render_delta_raw(&mut self, delta: &str) -> String {
         // #661: a previous chunk ended in an unmatched opening inline marker
         // and its tail was withheld. Prepend it so a pair split across chunks
         // ("**bo" + "ld**") can still format. Bounded: on overflow, emit the
@@ -92,12 +122,12 @@ impl MarkdownRenderer {
         if !self.inline_carry.is_empty() {
             if self.inline_carry.len() + delta.len() > INLINE_CARRY_MAX {
                 let mut out = std::mem::take(&mut self.inline_carry);
-                out.push_str(&self.render_delta(delta));
+                out.push_str(&self.render_delta_raw(delta));
                 return out;
             }
             let mut combined = std::mem::take(&mut self.inline_carry);
             combined.push_str(delta);
-            return self.render_delta(&combined);
+            return self.render_delta_raw(&combined);
         }
 
         let mut output = String::new();
@@ -580,8 +610,18 @@ impl MarkdownRenderer {
         }
     }
 
-    /// Flush any remaining buffered content (call after stream ends).
+    /// Flush any remaining buffered content (call after stream ends),
+    /// including a word the wrapper is still holding (#1274).
     pub fn flush(&mut self) -> String {
+        let code = self.in_code_block;
+        let rendered = self.flush_raw();
+        match self.wrap.as_mut() {
+            Some(w) => w.feed("", &rendered, code) + &w.finish(),
+            None => rendered,
+        }
+    }
+
+    fn flush_raw(&mut self) -> String {
         self.quote_italic_open = false; // the RESETs below close it
                                         // #661: the stream has ended — emit any withheld inline-marker tail
                                         // literally so carried text is never lost.

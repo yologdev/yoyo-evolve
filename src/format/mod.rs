@@ -391,6 +391,7 @@ mod highlight_lang;
 mod markdown;
 mod output;
 mod tools;
+mod wrap;
 
 pub use cost::*;
 pub use diff::*;
@@ -550,12 +551,9 @@ pub fn decode_html_entities(s: &str) -> String {
 }
 // --- Section headers and dividers for visual hierarchy ---
 
-/// Get the terminal width from the COLUMNS environment variable, falling back to 80.
+/// Terminal width: `$COLUMNS`, else the tty's own width, else 80 (#1274).
 fn terminal_width() -> usize {
-    std::env::var("COLUMNS")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(80)
+    wrap::terminal_width()
 }
 /// Render a turn boundary marker between agent turns.
 ///
