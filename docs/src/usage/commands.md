@@ -338,6 +338,8 @@ main 📋 🐙 ›
 
 When plan mode is on, every message you send is prefixed with a constraint telling the agent to think and analyze without writing. The REPL prompt shows a 📋 indicator. Use `/plan off` (or `/plan close`) to return to normal operation.
 
+While plan mode (or `/read`) is on, a bash command is refused if it, or any command nested inside it (in `$( )`, backticks, `( )`, `{ }`, `if`/`for`/`while` bodies or after `!`), deletes or writes files. A command yoyo cannot parse is refused too, because it cannot be checked.
+
 **One-shot planning** — ask the AI to create a detailed, structured plan for a task **without executing any tools**. Each file the plan names includes an `Approach:` line stating *what* changes in that file and *how* (the function/section to touch and the nature of the edit):
 
 ```

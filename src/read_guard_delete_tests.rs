@@ -18,11 +18,13 @@
 //! After adding `rm`, `rmdir`, `unlink`, `shred` to `WRITE_VERBS`, all 17
 //! must-refuse rows are refused and all near-miss rows stay allowed.
 
-use super::{analyze_bash_command, detect_write_command};
+use super::detect_write_command;
+use crate::tool_wrappers::{read_guard_refusal, ReadGuardRefusal};
 
-/// The read guard's composition, mirroring tool_wrappers.rs's Bash arm.
+/// The read guard's own verdict: the guard and these tests call one function
+/// (#1202 clause d), so a copied composition cannot drift from the real one.
 fn read_guard_refuses(cmd: &str) -> bool {
-    analyze_bash_command(cmd).is_some() || detect_write_command(cmd).is_some()
+    read_guard_refusal(cmd).is_some()
 }
 
 /// Commands that destroy or write files, with project-relative and /tmp
@@ -48,6 +50,27 @@ const MUST_REFUSE: &[&str] = &[
     // Controls that were already refused before #1192.
     "chmod 000 f",
     "touch x",
+    // #1202 clause (d): writes glued into `$( )`, backticks, `( )`, process
+    // substitution and quoted strings (already refused by the text pass on
+    // Day 279; pinned so the per-unit pass can never be the only line).
+    "echo $(rm -rf build)",
+    "echo `rm x`",
+    "(rm x)",
+    "true && $(touch y)",
+    "cat <(tee out < in)",
+    "echo \"$(cp a b)\"",
+    "ls \"$(touch z)\"",
+    "x=\"$(git commit -m m)\"",
+    "cat <<EOF\n$(touch y)\nEOF",
+    // #1202 clause (d): writes led by a compound keyword. The text pass read
+    // `{`, `then`, `do` and `!` as the command word and let all six run in
+    // read mode before Day 279; only the parse tree's units see `touch y`.
+    "{ touch y; }",
+    "if true; then touch y; fi",
+    "for f in *; do rm $f; done",
+    "while read l; do touch $l; done < f",
+    "f() { touch y; }; f",
+    "! rm x",
 ];
 
 /// Reads that merely mention a delete verb. These must stay allowed, or the
@@ -61,6 +84,19 @@ const MUST_ALLOW: &[&str] = &[
     "ls -la",
     "find . -name '*.rs'",
     "git status",
+    // #1202 clause (d) near-misses: mentions, nested reads, compound reads.
+    "cat file",
+    "grep -rn \"rm -rf\" src",
+    "echo \"rm x\"",
+    "git log --grep=delete",
+    "ls $(pwd)",
+    "echo '$(touch y)'",
+    "ls 2>/dev/null",
+    "grep -rn foo . | sort | uniq -c",
+    "for f in *.rs; do wc -l $f; done",
+    "if [ -f x ]; then cat x; fi",
+    "{ ls; pwd; }",
+    "cat <<EOF\nhello\nEOF",
 ];
 
 #[test]
@@ -98,4 +134,14 @@ fn a_delete_refusal_names_the_verb() {
             .unwrap_or_else(|| panic!("{verb} must be a write"));
         assert!(what.contains(&format!("`{verb}`")), "{verb}: {what}");
     }
+}
+
+/// Read mode promises nothing is written, so a command the tree cannot parse
+/// is refused rather than waved through on the text pass alone.
+#[test]
+fn an_unparsable_command_is_refused_as_unverifiable() {
+    assert_eq!(
+        read_guard_refusal("echo $(ls"),
+        Some(ReadGuardRefusal::Unparsed)
+    );
 }

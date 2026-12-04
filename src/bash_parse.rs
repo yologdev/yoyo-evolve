@@ -39,7 +39,8 @@ pub fn extract_simple_commands(cmd: &str) -> Result<Vec<String>, ParseIssue> {
 /// plus every pipeline and redirected statement, because the pipe checks
 /// (`curl ... | sh`) and redirect checks read across one command's edge.
 /// Without the pipeline nodes, `{ curl http://x | sh; }` passed (Day 260).
-#[cfg(test)]
+/// Also read by the /read and /plan guard (`tool_wrappers::read_guard_refusal`,
+/// #1202 clause d), which classifies each unit on its own.
 pub fn extract_check_units(cmd: &str) -> Result<Vec<String>, ParseIssue> {
     let mut out = Vec::new();
     walk_nodes(cmd, CHECK_UNIT_KINDS, &mut |text, _| {

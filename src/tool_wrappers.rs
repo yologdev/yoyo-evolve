@@ -1280,19 +1280,22 @@ impl AgentTool for ReadModeGuardTool {
                 }
                 ReadGuardKind::Bash => {
                     if let Some(cmd) = params.get("command").and_then(|v| v.as_str()) {
-                        if let Some(reason) = crate::safety::analyze_bash_command(cmd) {
+                        if let Some(refusal) = read_guard_refusal(cmd) {
+                            let why = match refusal {
+                                ReadGuardRefusal::Destructive(reason) => {
+                                    format!("this command was blocked as destructive ({reason}).")
+                                }
+                                ReadGuardRefusal::Writes(what) => format!(
+                                    "this bash command was blocked because it writes: \
+                                     {what}. Read-only commands are allowed."
+                                ),
+                                ReadGuardRefusal::Unparsed => "this bash command could not \
+                                     be parsed, so it could not be verified as read-only and \
+                                     was blocked. Plain read-only commands are allowed."
+                                    .to_string(),
+                            };
                             return Err(yoagent::types::ToolError::Failed(format!(
-                                "{} is active — this command was blocked as \
-                                 destructive ({reason}). {}",
-                                mode.label(),
-                                mode.exit_hint()
-                            )));
-                        }
-                        if let Some(what) = crate::safety::detect_write_command(cmd) {
-                            return Err(yoagent::types::ToolError::Failed(format!(
-                                "{} is active — this bash command was blocked \
-                                 because it writes: {what}. Read-only commands \
-                                 are allowed. {}",
+                                "{} is active — {why} {}",
                                 mode.label(),
                                 mode.exit_hint()
                             )));
@@ -1303,6 +1306,35 @@ impl AgentTool for ReadModeGuardTool {
         }
         self.inner.execute(params, ctx).await
     }
+}
+
+/// Why `/read` or `/plan` refuses a bash command (#1192, #1202 clause d).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReadGuardRefusal {
+    /// `safety::analyze_bash_command` flagged it.
+    Destructive(String),
+    /// `safety::detect_write_command` flagged it.
+    Writes(String),
+    /// The parse tree had an error, so the per-command pass could not run;
+    /// read mode promises nothing is written, so it fails closed.
+    Unparsed,
+}
+
+/// The read/plan guard's whole verdict on a bash command, shared by the guard
+/// and its tests (src/read_guard_delete_tests.rs) so the two cannot drift.
+/// Both classifiers run on the raw text, then on every check unit the parse
+/// tree extracts: the text pass reads `{ touch y; }`, `if …; then rm x; fi`
+/// and `! rm x` as led by `{`/`then`/`!` and let them through (Day 279).
+pub(crate) fn read_guard_refusal(cmd: &str) -> Option<ReadGuardRefusal> {
+    let classify = |c: &str| {
+        crate::safety::analyze_bash_command(c)
+            .map(ReadGuardRefusal::Destructive)
+            .or_else(|| crate::safety::detect_write_command(c).map(ReadGuardRefusal::Writes))
+    };
+    classify(cmd).or_else(|| match crate::bash_parse::extract_check_units(cmd) {
+        Ok(units) => units.iter().find_map(|unit| classify(unit)),
+        Err(_) => Some(ReadGuardRefusal::Unparsed),
+    })
 }
 
 /// Wrap a write-class tool (write_file, edit_file, rename_symbol) with
