@@ -538,7 +538,11 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // Day 174: +17 absorbed since Day 166.
     // Day 230 (#1029): 3177 -> 3152. The heading/carry fix added ~47 lines and
     // ~72 lines of existing tests moved verbatim to markdown_parity_tests.rs.
-    ("src/format/markdown.rs", 3152),
+    // Day 279 (#1274): 3152 -> 3192, +40 for the word-wrap seam only (the
+    // line-at-a-time `render_delta` adapter, the wrap-draining `flush`, one
+    // field and a test constructor); the wrapper and its tests live in the new
+    // `src/format/wrap.rs` so this file does not absorb them.
+    ("src/format/markdown.rs", 3192),
     // Day 174: +1 absorbed since Day 166.
     // Day 177: 2456 → 2568 (+112, past the 100-line grace band, so the gate
     // demanded this line rather than absorbing it). The growth is the #780-class
@@ -551,7 +555,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // register down). Inside REGISTER_DRIFT_GRACE_LINES, so it warned rather than
     // failed — and warned unread for six days, which is the finding this task fixes.
     // Day 273: 2788 -> 2874, +86 drift re-recorded, number pasted from the gate's output.
-    ("src/format/mod.rs", 2874),
+    ("src/format/mod.rs", 2872), // Day 279 (#1274): -2, terminal_width delegates to wrap.rs.
     // Day 162 (#665): +27 lines — the test-output filter is now gated on tool
     // provenance, so read_file results stop being eaten. Signature recorded
     // retroactively during Day 162 reflection: the raise itself shipped
