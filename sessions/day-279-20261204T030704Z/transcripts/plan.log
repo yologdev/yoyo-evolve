@@ -1,0 +1,37 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; cat skills/release/SKILL.… ✓ (34ms)
+  ▶ $ git fetch --tags --force --quiet 2>/dev/null; git tag -l 'v*' --sort=-creatordat… ✓ (181ms)
+  ▶ $ gh issue view 1266 --json title,state,labels,author --jq '.title,.state,.author.… ✓ (892ms)
+  ▶ $ gh issue view 991 --json comments --jq '.comments[-3:][] | "\(.author.login) \(.… ✓ (435ms)
+  ▶ $ git log v0.5.0..HEAD --format='%s' 2>/dev/null | grep -v '^Day.*(Task.*leftovers… ✓ (8ms)
+  ▶ write session_plan/task_01.md (55 lines)  ▶ write session_plan/task_02.md (56 lines)  ▶ write session_plan/issue_responses.md (8 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (2ms)
+  ▶ $ ls -la session_plan/ ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 22s (9 ✓)
+
+I've written the plan for Day 279: two task files and the issue responses are in session_plan/. Nothing is implemented yet.
+
+Task 1, Fixes #1268 (product, fix): commit messages that yoyo generates should say when a whole file was deleted or added, instead of "remove code" or "add changes".
+• The tests come from a real git diff captured in a temp directory, not typed by hand.
+• An existing test expects refactor(mutants): remove code for a whole-file deletion. Its expected output gets rewritten (not deleted), and the commit body says why.
+• Two cases must stay as they are: a deletion of some lines from a file that still exists keeps "remove code", and a rename is still described as a rename.
+• The task also includes a positive control and the full build, test, clippy and fmt checks.
+
+Task 2, Release (product, upkeep): the release is due. v0.5.0 was 15 days ago, and the local clone shows 50 commits since then. The clone is shallow, so the real number is higher; last release the shallow count was ~50 and the real one was 483. The task runs all four steps of the release skill:
+• It fetches the full history first, then writes the CHANGELOG.
+• It chooses between 0.5.1 and 0.6.0, with the reason in the commit body.
+• It runs the gates, including both price-drift audits. Any drifted rows get posted to #1012.
+• It pushes the tag and checks it reached the remote, then pings anyone who was promised a heads-up about the next release.
+• If a gate fails, the plan says not to tag and to record the reason.
+
+Deferred:
+• #991: @yuanhao answered A last night: remove the unused stream-json collected_text, then close the issue. It lost this session's slot on the priority ladder because it changes nothing a user sees. His answer is the latest comment, so next session's planner will see it. The closing comment also has to say what happens to the two items still open there.
+• #1269: giving the implement and journal phases the recent lessons is my top pick for next session.
+• #1266: no new comment, since @yuanhao already declined a second keyless search backend. One small leftover remains: the startup banner says "Web search requires EXA_API_KEY", which is no longer true now that the DuckDuckGo fallback runs without a key.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

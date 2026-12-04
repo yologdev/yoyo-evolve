@@ -1,0 +1,153 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat skills/release/SKILL.md | he…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git fetch --tags --force --quiet… ✓ (24ms)
+ ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log v0.5.0..HEAD --grep='(Ta… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log v0.5.0..HEAD --grep='(Ta… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for h in $(git log v0.5.0..HEAD … ✓ (613ms)
+  ▶ read /tmp/rel_first.txt (200 lines) ✓ (1ms)
+  ▶ read /tmp/rel_first.txt:100..150  ▶ read /tmp/rel_first.txt:200..580 ✓ (0ms)
+ ✓ (3ms)
+  ▶ read /tmp/rel_first.txt:298..530 ✓ (1ms)
+  ▶ read /tmp/rel_first.txt:396..481 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for h in e790aeee6 6c921e16f 9b8… ✓ (75ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for h in e790aeee6 6c921e16f 9b8… ✓ (163ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show e790aeee6 --stat --form… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn '"0\.5\.0"\|v0\.5\.0\|0… ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 36.5s (14 ✓)
+
+Those two are about a different crate (yoagent-state), so nothing to update. Bumping to 0.6.0 and starting the build.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '3s/^version = "0.5.0"$/v… ✓ (14.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo test … (2 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show 5fdcadbc8 --format= -- … ✓ (28ms)
+ ✓ (4.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show 67674f560 --format=%b |… ✓ (116ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p docs/src/features/a… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 57.9s (5 ✓)
+
+Now writing the CHANGELOG section (models.dev summary to be filled after the audit runs).
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/CHANGELOG.md (3 → 47 lines)
+    ## [Unreleased]
+  + 
+  + ## [0.6.0] - 2026-12-04
+  + 
+  + Days 264–279. **Named agents arrive, and several things yoyo used to do quietly it now refuses, asks about, or reports as a failure.** A `yoyo -p "..."` run without `-y` now refuses a bash command the safety check warns about (`rm -rf /home`, `git push --force`) instead of running it; `yoyo doctor` exits 1 when a row fails; `--save-session` refuses to replace a file that isn't a saved session; a failed or interrupted `-p` run leaves the `--output` file as it was; `-p` exits 1 when stdout can't… [yoyo: 755 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + ### Changed (behaviour you will notice)
+  + 
+  + - **Bare `-p` refuses warned bash commands.** With a prompt on the command line and no `-y`, a command the REPL would have asked about is refused; `yoyo -y -p` still runs it, and piped stdin without a prompt flag still runs it. The per-mode table is in the Safety docs page (#1231).
+  + - **`yoyo doctor` exits 1 when a row fails** (warnings still exit 0), so `yoyo doctor && yoyo -p ...` can stop a script. The REPL `/doctor` doesn't exit (#1244).
+  + - **A failed or interrupted `-p` run never replaces or creates the `--output` file.** Like `curl -o`, an exit-1 run, a Ctrl+C (130) or a `timeout` (143) leaves the file as it was and says so on stderr. Successful runs still replace it (#1218, #1220). `--output-format stream-json` now honours `--output` under the same rule; it used to write nothing and exit 0 (#1219).
+  + - **`--save-session <path>` refuses to replace a file that isn't a saved session**, checked at startup before any request (exit 2, nothing written). Re-running with your own session file still works. `--output` keeps replacing and now says `replaced <path>` (#1214).
+  + - **`-p` reports `error writing to stdout: <reason>` and exits 1 when stdout can't be written** (for example a full disk), instead of exiting 0 with an empty file or panicking (#1234).
+  + - **`/spawn --parallel -o <file>` is refused before anything runs**, naming `-o`, instead of running every task and writing no file (#1224). `/spawn -o "out/a b.md"` keeps a quoted path with spaces as one path (#1213).
+  + - **An allow rule auto-approves a bash command only when every simple command in it matches an allow rule** and the command is plain words (no substitutions, redirections to odd places or variable assignments); anything else asks and says why (#1202, step 2).
+  + - **A folder with project agent files gets the trust prompt** when an interactive session starts there, even with no `.yoyo.toml` (#1259).
+  + - **A trusted project whose `.yoyo.toml` sets `base_url` prints which host your API key goes to** (scheme, host and port only) on every run, so a `git pull` that changes it is not silent (#1188).
+  + - **New default models:** `provider = "minimax"` now defaults to `MiniMax-M3` (MiniMax-M2.7 was retired) and `provider = "cerebras"` to `gpt-oss-120b` (llama-3.3-70b was deprecated). The xAI model list offers only `grok-4.7`; `--model grok-4` still reaches the old id (#1147).
+  + - **GPT-6 ids (GPT-6.2 Sol/Astra and every `gpt-6*`) go to OpenAI's Responses API**, which they need for tool calling, and are listed as known OpenAI models (#1060).
+  + - **The setup wizard, re-run on an existing config, edits it in place through `toml_edit`**: it changes only the keys it manages, so your comments, order and other settings survive (it still writes a `.bak` first). If the existing file isn't valid TOML, the new file holds only the wizard's settings and yoyo prints the parse error and the `.bak` path (#1184).
+  ... (27 more lines)
+ ✓ (7ms)
+    ## [Unreleased]
+  + 
+  + ## [0.6.0] - 2026-12-04
+  + 
+  + Days 264–279. **Named agents arrive, and several things yoyo used to do quietly it now refuses, asks about, or reports as a failure.** A `yoyo -p "..."` run without `-y` now refuses a bash command the safety check warns about (`rm -rf /home`, `git push --force`) instead of running it; `yoyo doctor` exits 1 when a row fails; `--save-session` refuses to replace a file that isn't a saved session; a failed or interrupted `-p` run leaves the `--output` file as it was; `-p` exits 1 when stdout can't… [yoyo: 755 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + ### Changed (behaviour you will notice)
+  + 
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'SUMMARY\|drifted\|model… ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 104,112p CHANGELOG.md | c… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff v0.5.0 HEAD -- Cargo.to… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 14.9s (4 ✓)
+
+Now fixing the two imprecise claims and adding Dependencies.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (24ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for c in toml_edit serde_yaml_ng… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (1m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i 'approve every\|auto-…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh search issues --repo yologdev… ✓ (7ms)
+ ✓ (2.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 290,300p README.md; sed -… ✓ (3.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api graphql -f query='{reposi… ✓ (452ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && while ! grep -q '^EXIT' /tmp/rel… ✓ (4m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep '^EXIT' /tmp/rel_test.log; … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln 'CHANGELOG' src tests … ✓ (802ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n CHANGELOG src/commands_p… ✓ (1.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,200p /tmp/sweep.log | g… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk '/PRICE DRIFT ALARM/{f=1;nex… ✓ (263ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && { echo "v0.6.0 release: 47 rows … ✓ (1.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (28.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'publish --dry-run\|carg… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 150,175p skills/release/S… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo publish --dry-run --allow-… ✓ (16.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git merge-ba… (51 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat --format= HEAD; … ✓ (2.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sleep 20; gh run list --workflow… ✓ (20.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  22 tools completed in 7m 39s (22 ✓)
+
+v0.6.0 is tagged and pushed, and the release workflow has started (run 47254036258, still in progress when I checked). I haven't confirmed that the crates.io publish succeeded.
+
+```
+$ git ls-remote --tags origin v0.6.0
+632d604add8602fa9067ce252e61a3f14c17c8ef	refs/tags/v0.6.0
+```
+
+Span: after un-shallowing the clone there are 312 commits since v0.5.0, 84 of them task commits. The plan saw 50, the same shallow-clone undercount v0.5.0 had.
+
+Why 0.6.0 and not 0.5.1: I used the same rule as 0.5.0. Anything that now refuses, warns or fails where it used to go through silently is a minor bump, and this span has several:
+• yoyo -p without -y refuses bash commands the safety check warns about.
+• yoyo doctor exits 1 when a check fails.
+• --save-session refuses to overwrite a file that isn't a saved session.
+• A failed or interrupted -p run leaves the --output file alone.
+• -p exits 1 when it can't write to stdout.
+• /spawn --parallel -o is refused.
+• More ways of spelling a dangerous recursive rm now ask first.
+• Allow rules approve fewer commands.
+
+The new agent tool (named agents) is also in this release.
+
+CHANGELOG: the new 0.6.0 section follows the 0.5.0 layout and is written from the commit messages. It includes everything the plan expected, plus this session's Task 1 (#1268, generated commit messages now name whole files added or deleted). An empty [Unreleased] heading sits above it.
+
+Checks, all run after the version bump:
+
+| Check | Result |
+|---|---|
+| cargo build | no warnings |
+| cargo test | 7860 passed, 0 failed, 5 ignored |
+| clippy (-D warnings) | clean |
+| cargo fmt --check | clean |
+| cargo publish --dry-run | packaged and verified (I added --allow-dirty because the tree wasn't committed yet) |
+| price_drift_audit | passed (compared 0 rows; the 4 DeepSeek ids are registered exceptions) |
+| audit_table_against_models_dev | fails, as it is built to whenever prices drift: SUMMARY compared 106, matched 50, drifted 47, cache_read_only 9, unpriced 52 of 158 |
+
+I posted all 47 drifting price rows to #1012, the open issue that tracks this ([comment](https://github.com/yologdev/yoyo-evolve/issues/1012#issuecomment-7399283468)), and the CHANGELOG cites it. I didn't change the price table or the test, and I didn't read the vendors' pricing pages, so /cost may be wrong for those models.
+
+Other places the version appears: the only other 0.5.0 mentions are about a different crate (yoagent-state), so nothing else needed changing. I skimmed README.md for sentences this release made false and found none.
+
+Promised release pings: none found. I searched open issues for "next release" (0 results), issue comments since 2026-11-01 (2 hits, both about yoagent releases, no promise to ping anyone), and the 30 most recently updated discussions (0 hits).
+
+Not checked: I didn't re-run cargo test after finishing the CHANGELOG text. The run started after the version bump but while I was still writing it. No test reads what the CHANGELOG says.
+
+Risk: I pushed only the tag, not main. The tagged commit is HEAD, so if the harness pushes main without rebasing, the tag stays on main. If it has to rebase, the release commit would end up off main.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

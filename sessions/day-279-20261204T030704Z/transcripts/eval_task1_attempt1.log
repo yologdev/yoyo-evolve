@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "files_changed.push\|whole… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format=%B | head -30;… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.9s (3 ✓)
+
+Verdict: PASS, written to session_plan/eval_task_1.md.
+
+Generated commit messages now name whole files that were added or deleted. The specimen 718f1bc6 changes from refactor(config_syntax): remove code to refactor(config_syntax): delete config_syntax.rs. I relied on the harness's build/test pass and the diff's tests, which check the exact message returned; I didn't run /commit itself.
+
+• Task coverage: every case the task listed has a test:
+  • one file deleted, one added, and an empty new file;
+  • 2 and 3 files deleted (delete b.rs and c.rs, delete b.rs, c.rs and config_syntax.rs);
+  • one file deleted plus one edited (delete config_syntax.rs; update keep.rs).
+• Unchanged cases: these are pinned and still read as before:
+  • a partial deletion still says remove code;
+  • a rename still says update code;
+  • a deleted file mode line inside a hunk does not mark the file.
+• Pinned tests: six old expectations moved from add changes / remove code to the named form, with comments explaining why. No test was deleted, and prefix and scope are unchanged.
+• Commit message: it has the before/after subjects for 718f1bc6, why the pins changed, and Fixes #1268.
+• New code is all used: each of the 4 places that adds a file to the list also records whether it was added, deleted or edited, so the two lists stay in step. Every new function and the new enum are called within this diff, and no NEUTERED marker is left.
+• Docs: ARCHITECTURE.md has a Day 279 note that marks the old "byte-identical" claims as superseded. docs/src/features/git.md has no message example that changed, so it needed no edit.
+• Product safety: this changes only the fallback commit message. It touches no defaults, flags or startup behavior.
+
+One small edge case, not blocking: if a diff --git line can't be parsed, the flag marking the file's header section isn't reset. The parser already drops such a file, so I can't see it producing a wrong message.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,149 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; wc -l… ✓ (18ms)
+  ▶ read src/git_commit_msg.rs:95..465 ✓ (2ms)
+  ▶ read src/git_commit_msg.rs:228..418 ✓ (1ms)
+  ▶ read src/git_commit_msg.rs:676..1026 ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 26.0s (4 ✓)
+
+Let me capture real git output first.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd $(mktemp -d) && git --version && git init -q . && git config user.email t@t &… ✓ (65ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "git_commit_msg\|const\|… ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 21.3s (2 ✓)
+
+Fixtures captured (git 2.56.1). Now the red tests.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/git_commit_msg.rs (2 → 165 lines)
+  -         assert_eq!(msg, "feat(added, removed): update code");
+  +         assert_eq!(msg, "feat(added, removed): add added.rs; delete removed.rs");
+  +     }
+  + 
+  +     // ---- #1268: whole-file adds and deletes are named, not "add changes"/"remove code" ----
+  +     //
+  +     // Every fixture below is verbatim `git diff --cached` output captured from a scratch
+  +     // repo with git 2.56.1 (`git rm`, `git add`, `git mv`), not hand-typed. Specimen:
+  +     // 718f1bc6 deleted all 474 lines of src/config_syntax.rs and was titled
+  +     // `refactor(config_syntax): remove code` — the same subject as deleting one line.
+  + 
+  +     #[test]
+  +     fn whole_file_deletion_names_the_deleted_file() {
+  +         let diff = "\
+  + diff --git a/src/config_syntax.rs b/src/config_syntax.rs
+  + deleted file mode 100644
+  + index 83021ca..0000000
+  + --- a/src/config_syntax.rs
+  + +++ /dev/null
+  + @@ -1,2 +0,0 @@
+  ... (146 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --lib git_commit_msg … ✓ (4m 5s)
+  -         assert_eq!(msg, "feat(added, removed): update code");
+  +         assert_eq!(msg, "feat(added, removed): add added.rs; delete removed.rs");
+  +     }
+  + 
+  +     // ---- #1268: whole-file adds and deletes are named, not "add changes"/"remove code" ----
+  +     //
+  +     // Every fixture below is verbatim `git diff --cached` output captured from a scratch
+  +     // repo with git 2.56.1 (`git rm`, `git add`, `git mv`), not hand-typed. Specimen:
+  ... (13 more lines)
+ ✓ (4m 5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo git_commit… ✓ (148ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo git_commit… ✓ (144ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo git_commit… ✓ (150ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 4m 43s (5 ✓)
+
+Red as expected (6 fail by name; the 3 near-misses already pass, as they should). Now implement.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (155 lines) ✓ (41.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All new tests pass; the 6 failures are the old pins of add changes/remove code on whole-file diffs, exactly the behaviour #1268 changes. Updating their expectations (not deleting them):
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 955,1002p src/git_commit_… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (49 lines) ✓ (173ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '1397… (48 lines) ✓ (41.7s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 2s (3 ✓)
+
+Module green. Check other consumers and docs that might pin the old wording:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "generate_commit_messag… ✓ (39ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Doc example (feat(main): add changes) is still correct for an add-only edit, so no doc change. Positive control, one atomic command:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/git_commit_msg.rs /tmp/gc… ✓ (1m 24s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control: with the deleted file mode read neutered, 10 tests failed by name; restored, 50/50 pass, no marker left. Full gate:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo build 2>&1 | … ✓ (6m 53s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "test … ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17m 0s (1 ✓, 1 ✗)
+
+Full suite: no non-ok test result lines (the timeout hit only my redundant second count). Now the ARCHITECTURE.md entry:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short; grep -n "git… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^- \`git_commit_msg.rs\… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 550p ARCHITECTURE.md | wc… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (65ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/gi… (56 lines) ✓ (73ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 33.7s (5 ✓)
+
+I fixed #1268 and committed it as 2b4d802e. Generated commit messages now name a file when the whole file was deleted or added. Build, the full test suite, clippy with -D warnings and the format check all passed.
+
+Before and after, for the example commit 718f1bc6 (which deleted all 474 lines of src/config_syntax.rs):
+• before: refactor(config_syntax): remove code
+• after: refactor(config_syntax): delete config_syntax.rs
+
+What changed in `src/git_commit_msg.rs`:
+• For each file, the code now reads git's new file mode / deleted file mode lines in the same pass that already reads rename from. It only accepts them in the file's header, before the first +++, so a line of file content with that text can't mark a file.
+• When at most 3 files changed and at least one was added or deleted whole, the summary names every file by its basename, one clause per kind:
+  • add foo.rs
+  • delete b.rs and c.rs
+  • delete b.rs, c.rs and config_syntax.rs
+  • mixed: delete config_syntax.rs; update keep.rs. I kept the edited file in the summary rather than dropping it, and used ; between clauses so it can't be confused with the commas inside a list of names.
+• The prefix and scope are unchanged. A deleted .rs file is still refactor under the existing rule, which picks refactor when deleted lines are more than twice the added lines. Commits touching more than 3 files still get the old summary.
+• An empty new file used to read update code and now reads add empty.txt.
+
+Tests:
+• I added 9 tests, built from real git diff --cached output captured in a scratch repo (git 2.56.1). Before the fix, the 6 tests for the new behaviour failed by name. The 3 tests for cases that must not change already passed: a partial deletion still says remove code, a rename is still update code rather than a delete plus an add, and header text inside a file's content is ignored.
+• Six existing tests had pinned add changes / remove code for diffs that add or delete a whole file, which is exactly what #1268 says is wrong. I changed their expected subjects and deleted none of them. test_whole_file_deletion_names_the_file_in_the_scope still checks the scope it was written for (mutants, not empty brackets); only its expected summary changed, and the commit body explains why.
+• Positive control, run as one mutate, run and restore command: turning off the deleted file mode read made 10 tests fail; after restoring it, all 50 tests in the module pass and the temporary NEUTERED marker is gone.
+
+Docs: I added a Day 279 note to the git_commit_msg.rs entry in ARCHITECTURE.md, which marks its old "added and deleted files produce the same output as before" sentence as superseded. I left docs/src/usage/commands.md alone, because its example (feat(main): add changes) is still right for an edit that only adds lines.
+
+  (interrupted)
