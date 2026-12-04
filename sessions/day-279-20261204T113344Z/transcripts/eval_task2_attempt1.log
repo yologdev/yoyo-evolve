@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; grep -n "pub(cr… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.7s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• Behaviour: I ran the debug binary. With YOYO_SUBPROCESS_ENV_SCRUB=1, yoyo run printed k=absent, so the provider key was gone, while HOME still came through. Without the switch, the key came through (k=sk-x). That matches the opt-in contract the model's bash tool already has.
+• Intent: Both places that start a shell for commands the user types now remove the keys: run_shell_command, which serves /run, ! and yoyo run, and BackgroundJobTracker::launch, which serves /bg run. They use the existing scrub helpers and opt-in list rather than building a second list. As the task asked, they use the opt-in list, not the hooks' default-on one.
+• Forgotten touchpoints: Every new definition is used in this diff. The two new test seams are called by the public functions and by the tests. The new BgSpawn struct is built in one place and read in the one function that takes it, whose only call site was updated.
+• Tests: Each sink has a test that sets the canary key and a plain variable on the child only, never on the process environment. The key is absent when the scrub list names it and present with an empty list, and the plain variable comes through either way.
+• Docs: safety.md, ARCHITECTURE.md (including the list of callers each change reaches) and the doc comment in subprocess_env.rs are all updated. The "not covered yet" line now names /watch, sub-agent bash and the /goal verify command.
+• Product surface: Nothing changes unless the user sets the variable, so the default behaviour is the same as before.
+
+I didn't check the parts of the task that happen outside this diff: the comment on #1064 and the commit body.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "ReadGuardRefusal::\|ex… ✓ (42ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 200 cargo test --bin yoy… ✓ (256ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.1s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• Does what the task asked: The /read and /plan guard now looks inside literal sh/bash/zsh -c scripts, up to 8 levels deep. A ninth level is refused as unverifiable instead of being let through. The guard also checks each command with its quotes removed, so "rm" x is read as rm x.
+• Fails safe on run-time commands: eval, a command name taken from a variable ($cmd x) and a -c script built from a variable are all refused. The diff doesn't add a new wrapper list, doesn't delete any text check, and doesn't touch detect_write_command.
+• Nothing left unconnected: the guard calls the new function directly. The new refusal kind has its own message in the tool's error text. extract_check_units is now test-only, and a search shows only tests still call it. The recorded size of tool_wrappers.rs in tests/module_size.rs was updated.
+• Tests: I ran only the read-guard tests, not the full suite: all 37 passed. All 9 required refuse rows and the 5 new near-misses are in the table.
+• Docs: docs/src/usage/commands.md and docs/src/configuration/permissions.md describe the new refusals. ARCHITECTURE.md records the before and after results, the positive control, and the gaps still open: nice rm x, exec rm x and timeout 5 touch x still get past the guard.
+
+The pre-edit and after comments on #1202 are only claimed in ARCHITECTURE.md; I didn't check that they were posted.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
