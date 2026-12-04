@@ -1,0 +1,193 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --po…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '^## ' memory/active_learn… ✓ (15ms)
+ ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,30p memory/active_learnin… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 52,66p scripts/yoyo_context… ✓ (368ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; awk 'NR>=52 && NR<=67' scripts/yoy… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 -c " (4 lines) ✓ (13ms)
+  ▶ read scripts/yoyo_context.sh:52..68 ✓ (0ms)
+  ▶ read scripts/yoyo_context.sh:68..90 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; source scripts/yoyo_context.sh 2>/… ✓ (224ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 38.4s (9 ✓)
+
+Before: lean learnings 9,051 B, lean context 37,567 B. Now the edit.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ edit scripts/yoyo_context.sh (4 → 7 lines)
+  -     else
+  -         sys.stdout.write("(The distilled tier only. This phase works on one task; the recent lessons, in full, are in memory/active_learnings.md if you need them.)\n\n")
+  +     else:
+  +         sys.stdout.write("(The distilled tier, then the Recent tier's lessons as one line each: title and the first sentence of the takeaway. Their full text, and the Medium tier, are in memory/active_learnings.md.)\n\n")
+            sys.stdout.write("".join(lines[w:]))
+  +         recent = recent_lesson_lines(lines)
+  +         if recent:
+  +             sys.stdout.write("\n## Recent lessons, one line each (newest last)\n" + "".join(recent))
+        sys.exit(0)
+  ▶ edit scripts/yoyo_context.sh (2 → 49 lines)
+    w = next((i for i, l in enumerate(lines) if l.startswith("## Wisdom")), None)
+  + # Lean mode also carries the Recent tier as one line per lesson (#1269): the
+  + # implementer and the journal writer had only Wisdom (8+ weeks old), so a
+  + # lesson about how I commit or journal reached them ~8 weeks late. Capped at
+  + # RECENT_MAX_LINES and RECENT_MAX_BYTES; a cut keeps the newest and says so.
+  + RECENT_MAX_LINES, RECENT_MAX_BYTES, RECENT_LINE_MAX_CHARS = 16, 5120, 360
+  + def recent_lesson_lines(lines):
+  +     import re
+  +     r = next((i for i, l in enumerate(lines) if l.startswith("## Recent")), None)
+  +     if r is None:
+  +         return []
+  +     lessons, cur = [], None
+  +     for l in lines[r + 1:]:
+  +         if l.startswith("## ") and not l.startswith("## Lesson:"):
+  +             break
+  +         if l.startswith("## Lesson:"):
+  +             cur = {"title": l[len("## Lesson:"):].strip(), "day": None, "take": None}
+  +             lessons.append(cur)
+  +             continue
+  +         s = l.strip()
+  ... (29 more lines)
+ ✗ (0ms)
+    │ old_text not found in scripts/yoyo_context.sh.
+ ✓ (1ms)
+    w = next((i for i, l in enumerate(lines) if l.startswith("## Wisdom")), None)
+  + # Lean mode also carries the Recent tier as one line per lesson (#1269): the
+  + # implementer and the journal writer had only Wisdom (8+ weeks old), so a
+  + # lesson about how I commit or journal reached them ~8 weeks late. Capped at
+  + # RECENT_MAX_LINES and RECENT_MAX_BYTES; a cut keeps the newest and says so.
+  + RECENT_MAX_LINES, RECENT_MAX_BYTES, RECENT_LINE_MAX_CHARS = 16, 5120, 360
+  + def recent_lesson_lines(lines):
+  +     import re
+  ... (13 more lines)
+  2 tools completed in 3.2s (1 ✓, 1 ✗)
+
+Typo (else missing colon). Retry the first edit.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ edit scripts/yoyo_context.sh (4 → 7 lines)
+        else:
+  -         sys.stdout.write("(The distilled tier only. This phase works on one task; the recent lessons, in full, are in memory/active_learnings.md if you need them.)\n\n")
+  +         sys.stdout.write("(The distilled tier, then the Recent tier's lessons as one line each: title and the first sentence of the takeaway. Their full text, and the Medium tier, are in memory/active_learnings.md.)\n\n")
+            sys.stdout.write("".join(lines[w:]))
+  +         recent = recent_lesson_lines(lines)
+  +         if recent:
+  +             sys.stdout.write("\n## Recent lessons, one line each (newest last)\n" + "".join(recent))
+        sys.exit(0)
+ ✓ (2ms)
+        else:
+  -         sys.stdout.write("(The distilled tier only. This phase works on one task; the recent lessons, in full, are in memory/active_learnings.md if you need them.)\n\n")
+  +         sys.stdout.write("(The distilled tier, then the Recent tier's lessons as one line each: title and the first sentence of the takeaway. Their full text, and the Medium tier, are in memory/active_learnings.md.)\n\n")
+            sys.stdout.write("".join(lines[w:]))
+  +         recent = recent_lesson_lines(lines)
+  +         if recent:
+  +             sys.stdout.write("\n## Recent lessons, one line each (newest last)\n" + "".join(recent))
+        sys.exit(0)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; source scripts/yoyo_context.sh 2>/… ✓ (239ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n '/^## Recent lessons/,$p' /… ✓ (4ms)
+  ▶ edit scripts/yoyo_context.sh (2 → 4 lines)
+  - #   _LEARNINGS_LEAN  only the distilled "## Wisdom" tier, for phases that act
+  - #                    on one task and do not choose work (implementer, journal)
+  + #   _LEARNINGS_LEAN  the distilled "## Wisdom" tier plus one line per Recent-tier
+  + #                    lesson (title + first takeaway sentence, capped; #1269),
+  + #                    for phases that act on one task and do not choose work
+  + #                    (implementer, journal). The Medium tier stays out.
+ ✓ (1ms)
+  - #   _LEARNINGS_LEAN  only the distilled "## Wisdom" tier, for phases that act
+  - #                    on one task and do not choose work (implementer, journal)
+  + #   _LEARNINGS_LEAN  the distilled "## Wisdom" tier plus one line per Recent-tier
+  + #                    lesson (title + first takeaway sentence, capped; #1269),
+  + #                    for phases that act on one task and do not choose work
+  + #                    (implementer, journal). The Medium tier stays out.
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 24.5s (4 ✓)
+
+Now the tests. The old "none of the recent lessons" check is a claim this issue deliberately inverts, so I'll rewrite it to the new truth and add the three fixture cases.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ edit tests/harness_logic.sh (2 → 11 lines)
+  - check "learnings: the lean context has the Wisdom tier and none of the recent lessons" \
+  -     "$(ctx_case "$SMALL" 'printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "old truth"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "body a"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "=== YOUR VOICE ==="' | tr '\n' ' ')" "1 0 1 "
+  + check "learnings: the lean context has the Wisdom tier and the recent lesson as one line, not its full text" \
+  +     "$(ctx_case "$SMALL" 'printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "old truth"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "^- a — body a$"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "^## Lesson: a$"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "=== YOUR VOICE ==="' | tr '\n' ' ')" "1 1 0 1 "
+  + # #1269: implementer and journal see this fortnight's lessons (title + first takeaway), never the Medium tier.
+  + TIERS='"# Active Learnings\n\n## Recent — Days 1–3\n\n## Lesson: first ✓ lesson\n**Day:** 1\nTake one — first. More one.\n\n## Lesson: second lesson\n**Day:** 2\nTake two. More two.\n\n## Lesson: newest lesson — em dash\n**Day:** 3\nTake three ✓ is newest. Second sentence stays out.\n\n## Medium — Days 0\n### Census\n- medium-only line\n\n## Wisdom — 8+ weeks\n## Wisdom: t\nold truth\n"'
+  + check "learnings (#1269): lean carries the newest Recent title and its first takeaway sentence, Wisdom, no Medium, under the cap" \
+  +     "$(ctx_case "$TIERS" 'L=$(_yoyo_learnings "$d/memory/active_learnings.md" lean); printf "%s\n" "$L" | grep -cx -- "- Day 3: newest lesson — em dash — Take three ✓ is newest\."; printf "%s" "$L" | grep -c "Second sentence stays out"; printf "%s" "$L" | grep -c "old truth"; printf "%s" "$L" | grep -c "medium-only line"; printf "%s\n" "$L" | grep -c "^- Day [123]: "; printf "%s\n" "$L" | sed -n "/^## Recent lessons/,\$p" | tail -1 | grep -c "^- Day 3:"; n=$(printf "%s\n" "$L" | sed -n "/^… [yoyo: 112 more bytes elided — diff lines are capped at 500 bytes]
+  + check "learnings (#1269): with no Recent tier, lean is the Wisdom tier and nothing else breaks" \
+  +     "$(ctx_case '"# Active Learnings\n\n## Medium — x\n- medium-only line\n\n## Wisdom — 8+ weeks\n## Wisdom: t\nold truth\n"' 'L=$(_yoyo_learnings "$d/memory/active_learnings.md" lean; echo "rc=$?"); printf "%s" "$L" | grep -c "old truth"; printf "%s" "$L" | grep -c "Recent lessons"; printf "%s" "$L" | grep -c "medium-only line"; printf "%s" "$L" | grep -c "^rc=0$"' | tr '\n' ' ')" "1 0 0 1 "
+  + MANY='"# Active Learnings\n\n## Recent\n" + "".join("## Lesson: L%d title\n**Day:** %d\nTakeaway %d.\n\n" % (i, 100 + i, i) for i in range(25)) + "## Wisdom — 8+ weeks\n## Wisdom: t\nold truth\n"'
+  + check "learnings (#1269): more Recent lessons than the cap keeps the newest 16 and states the omitted count" \
+  +     "$(ctx_case "$MANY" 'L=$(_yoyo_learnings "$d/memory/active_learnings.md" lean); printf "%s\n" "$L" | grep -c "^- Day 124: L24 title — Takeaway 24\.$"; printf "%s\n" "$L" | grep -c "^- Day 108: L8 title"; printf "%s\n" "$L" | grep -c "^- Day 109: L9 title"; printf "%s\n" "$L" | grep -c "^- Day "; printf "%s\n" "$L" | grep -cx "(9 older recent lessons omitted)"' | tr '\n' ' ')" "1 0 1 16 1 "
+ ✓ (1ms)
+  - check "learnings: the lean context has the Wisdom tier and none of the recent lessons" \
+  -     "$(ctx_case "$SMALL" 'printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "old truth"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "body a"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "=== YOUR VOICE ==="' | tr '\n' ' ')" "1 0 1 "
+  + check "learnings: the lean context has the Wisdom tier and the recent lesson as one line, not its full text" \
+  +     "$(ctx_case "$SMALL" 'printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "old truth"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "^- a — body a$"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "^## Lesson: a$"; printf "%s" "$YOYO_CONTEXT_LEAN" | grep -c "=== YOUR VOICE ==="' | tr '\n' ' ')" "1 1 0 1 "
+  + # #1269: implementer and journal see this fortnight's lessons (title + first takeaway), never the Medium tier.
+  + TIERS='"# Active Learnings\n\n## Recent — Days 1–3\n\n## Lesson: first ✓ lesson\n**Day:** 1\nTake one — first. More one.\n\n## Lesson: second lesson\n**Day:** 2\nTake two. More two.\n\n## Lesson: newest lesson — em dash\n**Day:** 3\nTake three ✓ is newest. Second sentence stays out.\n\n## Medium — Days 0\n### Census\n- medium-only line\n\n## Wisdom — 8+ weeks\n## Wisdom: t\nold truth\n"'
+  + check "learnings (#1269): lean carries the newest Recent title and its first takeaway sentence, Wisdom, no Medium, under the cap" \
+  +     "$(ctx_case "$TIERS" 'L=$(_yoyo_learnings "$d/memory/active_learnings.md" lean); printf "%s\n" "$L" | grep -cx -- "- Day 3: newest lesson — em dash — Take three ✓ is newest\."; printf "%s" "$L" | grep -c "Second sentence stays out"; printf "%s" "$L" | grep -c "old truth"; printf "%s" "$L" | grep -c "medium-only line"; printf "%s\n" "$L" | grep -c "^- Day [123]: "; printf "%s\n" "$L" | sed -n "/^## Recent lessons/,\$p" | tail -1 | grep -c "^- Day 3:"; n=$(printf "%s\n" "$L" | sed -n "/^… [yoyo: 112 more bytes elided — diff lines are capped at 500 bytes]
+  ... (5 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash tests/harness_logic.sh > /tmp… ✓ (19.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n -A4 'FAIL\|^  bad\|✗' /tmp… ✓ (18.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git stash -q; bash tests/harness_l… ✓ (19.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 9s (4 ✓)
+
+Both failures exist identically on unmodified HEAD (490 passed, 2 failed) — pre-existing, not mine. Now the positive control, as one atomic command:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp scripts/yoyo_context.sh /tmp/ct… ✓ (38.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i 's/^        if recent:$/   … ✓ (19.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '^### ' ARCHITECTURE.md | … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (18 lines) ✓ (41ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 17s (4 ✓)
+
+Wait — I wrote NEUTERED into ARCHITECTURE.md. Let me check what tests/neutered_guards.rs scans before cargo test catches it.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -nE 'fn |\.md|scripts|extensi… ✓ (4ms)
+
+.md isn't scanned; scripts/ and tests/ are, and neither contains the marker now. Full checks:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'NEUTERED' scripts/yoyo_c… ✓ (4m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E '^test r… ✓ (8m 9s)
+  2 tools completed in 12m 22s (2 ✓)
+
+All green. Commit.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > /tmp/yoy… (45 lines) ✓ (65ms)
+
+I've committed the fix for #1269 as 5895b4c. The implementer and journal phases now get the Recent tier's lessons as one line each (title plus the first sentence of the takeaway), on top of the Wisdom tier they already had.
+
+What changed (in scripts/yoyo_context.sh): after the Wisdom tier, the lean context now adds a ## Recent lessons, one line each (newest last) block in the form - Day N: <title> — <first takeaway sentence>.
+• It's capped at 16 lines and 5,120 bytes. If the cap cuts, it keeps the newest lessons and says (N older recent lessons omitted).
+• The Medium tier stays out.
+• If there's no Recent tier, nothing is added and nothing errors.
+• The old "if you need them" sentence pointing at the file is replaced by one that says the titles are here and the full text is in the file.
+
+Size budget: the script says lean mode exists for phases that act on one task and don't choose work. The new block has its own cap, so it can't grow with the learnings file. Measured on the real memory/active_learnings.md:
+
+| | Before | After |
+|---|---|---|
+| Lean learnings | 9,051 B | 13,907 B |
+| Lean context | 37,567 B | 42,423 B |
+
+The block itself is 18 lines and 4,803 B. It keeps 16 of the 24 Recent lessons (Days 272–278) and omits the 8 oldest. The full context didn't change (63,536 B).
+
+Tests (in tests/harness_logic.sh): three new learnings (#1269) cases cover the three-tier fixture, the fixture with no Recent tier, and 25 lessons against a cap of 16. I also rewrote one existing check: it asserted that lean had none of the recent lessons, which was exactly the behaviour #1269 asked to remove. It now checks that the one-line form is present and the full lesson heading is not. The commit body names this reversal.
+
+Positive control (one command): with the block disabled and marked NEUTERED, the three cases that check the block is there failed by name (5 failures in total). After restoring it, those three pass, the marker is gone, and only the intended files were modified.
+
+Two harness failures that aren't from this change: "projects: with no bot login none are fetched" and "evolve.sh: runs from a private copy" also fail on the unmodified HEAD (490 passed, 2 failed), so tests/harness_logic.sh doesn't exit clean. I didn't look into why.
+
+cargo fmt, build, clippy with -D warnings and cargo test (7,860 passed) are all green. In ARCHITECTURE.md I added a new entry and marked the older claim that "lean carries only the Wisdom tier" as superseded.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

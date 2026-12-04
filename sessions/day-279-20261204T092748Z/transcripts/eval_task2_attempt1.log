@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "ParseIssue" src/bash_pa… ✓ (18ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.2s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_2.md. I judged the commit (df6ef73d) from the diff and one search; I didn't re-run the build or tests, since the harness already shows them passing.
+
+• What the task asked: The /read and /plan guard now calls one shared function, read_guard_refusal. It still checks the raw text first, then checks each command that bash_parse::extract_check_units pulls out. A command that can't be parsed is refused, with a message saying it couldn't be parsed so it couldn't be verified. The test helper calls that same function instead of copying it, and the normal (non-read-mode) path is unchanged.
+• The pre-edit measurement disproved the task's premise: The glued shapes the task listed (echo $(rm -rf build), backticks, (rm x) and so on) were already refused by the existing text check. The real leaks were commands led by a shell keyword, such as { touch y; }, if …; then touch y; fi, loops, function definitions and ! rm x. Those six are now refused, and ARCHITECTURE.md says so plainly.
+• Nothing left dangling: The new enum's three variants are all handled. The new function is used by both the guard and the tests. extract_check_units lost its test-only marker and has a production caller at tool_wrappers.rs:1334. The size cap for tool_wrappers.rs was raised with a reason.
+• Tests: No existing rows were deleted. The glued and keyword-led writes were added as must-refuse rows, 12 read-only commands as must-allow rows, plus a test for the unparsable case.
+• Docs: docs/src/usage/commands.md got a sentence on the new behaviour. ARCHITECTURE.md got a Day 279 entry that lists the cases still open: sh -c, eval, quoted command names, and nice/exec wrappers.
+• Product safety: This is a product-kind task, and it only makes the guard stricter inside /read and /plan, which users switch on themselves. No defaults, CLI flags or startup behaviour changed.
+
+Not checked:
+• Issue comments: The two #1202 comments (the before and after tables) aren't visible in the diff.
+• Valid commands misread as parse errors: I didn't test whether valid commands like [[ ]], $((…)) or find -exec could fail to parse and be refused in read mode. That refusal is what the task asked for, but it could make read mode stricter than intended.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
