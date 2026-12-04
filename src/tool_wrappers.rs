@@ -1293,6 +1293,11 @@ impl AgentTool for ReadModeGuardTool {
                                      be parsed, so it could not be verified as read-only and \
                                      was blocked. Plain read-only commands are allowed."
                                     .to_string(),
+                                ReadGuardRefusal::Unverifiable(why) => format!(
+                                    "this bash command was blocked because it could not be \
+                                     verified as read-only ({why}). Plain read-only commands \
+                                     are allowed."
+                                ),
                             };
                             return Err(yoagent::types::ToolError::Failed(format!(
                                 "{} is active — {why} {}",
@@ -1318,22 +1323,29 @@ pub(crate) enum ReadGuardRefusal {
     /// The parse tree had an error, so the per-command pass could not run;
     /// read mode promises nothing is written, so it fails closed.
     Unparsed,
+    /// It parses, but what runs is decided at run time (`eval`, `$cmd x`,
+    /// `bash -c "$X"`, `sh -c` nested past the cap), so it fails closed too.
+    Unverifiable(String),
 }
 
 /// The read/plan guard's whole verdict on a bash command, shared by the guard
 /// and its tests (src/read_guard_delete_tests.rs) so the two cannot drift.
-/// Both classifiers run on the raw text, then on every check unit the parse
-/// tree extracts: the text pass reads `{ touch y; }`, `if …; then rm x; fi`
-/// and `! rm x` as led by `{`/`then`/`!` and let them through (Day 279).
+/// Both classifiers run on the raw text, then on every unit
+/// `bash_parse::read_guard_units` lists: the text pass reads `{ touch y; }`,
+/// `if …; then rm x; fi` and `! rm x` as led by `{`/`then`/`!` and let them
+/// through (Day 279), and it never saw inside `bash -c "touch x"`, behind
+/// `eval`, or past a quoted name (`"rm" x`) (#1202 step 3).
 pub(crate) fn read_guard_refusal(cmd: &str) -> Option<ReadGuardRefusal> {
+    use crate::bash_parse::{read_guard_units, ReadUnitsIssue};
     let classify = |c: &str| {
         crate::safety::analyze_bash_command(c)
             .map(ReadGuardRefusal::Destructive)
             .or_else(|| crate::safety::detect_write_command(c).map(ReadGuardRefusal::Writes))
     };
-    classify(cmd).or_else(|| match crate::bash_parse::extract_check_units(cmd) {
+    classify(cmd).or_else(|| match read_guard_units(cmd) {
         Ok(units) => units.iter().find_map(|unit| classify(unit)),
-        Err(_) => Some(ReadGuardRefusal::Unparsed),
+        Err(ReadUnitsIssue::Parse(_)) => Some(ReadGuardRefusal::Unparsed),
+        Err(ReadUnitsIssue::Unanalyzable(why)) => Some(ReadGuardRefusal::Unverifiable(why)),
     })
 }
 

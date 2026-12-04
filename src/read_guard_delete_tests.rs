@@ -71,6 +71,25 @@ const MUST_REFUSE: &[&str] = &[
     "while read l; do touch $l; done < f",
     "f() { touch y; }; f",
     "! rm x",
+    // #1202 step 3: a `sh/bash/zsh -c` script is commands, `eval` runs a
+    // string, and a quoted command name is still the command.
+    "bash -c \"touch x\"",
+    "sh -c 'rm x'",
+    "bash -lc \"echo hi > f\"",
+    "zsh -c \"touch a; touch b\"",
+    "eval touch x",
+    "eval \"rm x\"",
+    "\"rm\" x",
+    "'touch' y",
+    "bash -c \"bash -c 'touch x'\"",
+    // Behind a wrapper, an expanded script, an expanded command name.
+    "sudo bash -c \"touch x\"",
+    "env FOO=1 sh -c 'rm x'",
+    "bash -c \"$X\"",
+    "$cmd x",
+    "command eval touch x",
+    // A backslash-escaped name is the command too (argv re-spelling).
+    "\\rm x",
 ];
 
 /// Reads that merely mention a delete verb. These must stay allowed, or the
@@ -97,6 +116,12 @@ const MUST_ALLOW: &[&str] = &[
     "if [ -f x ]; then cat x; fi",
     "{ ls; pwd; }",
     "cat <<EOF\nhello\nEOF",
+    // #1202 step 3 near-misses: read-only `-c` scripts and mentions.
+    "bash -c \"ls -la\"",
+    "sh -c 'cat f | wc -l'",
+    "echo 'bash -c \"touch x\"'",
+    "grep -rn \"eval\" src",
+    "echo \"rm x\"",
 ];
 
 #[test]
@@ -144,4 +169,54 @@ fn an_unparsable_command_is_refused_as_unverifiable() {
         read_guard_refusal("echo $(ls"),
         Some(ReadGuardRefusal::Unparsed)
     );
+}
+
+/// #1202 step 3: what runs is decided at run time, so read mode cannot check
+/// it and refuses it by name, not as a write it never saw. (`$cmd x` is in
+/// MUST_REFUSE: `analyze_bash_command`'s text pass already refuses it, as
+/// Destructive, before the unit list is read; so is `bash -c "$X"`.)
+#[test]
+fn run_time_commands_are_refused_as_unverifiable() {
+    for cmd in [
+        "eval ls",
+        "eval \"cat f\"",
+        "sh -c \"ls $DIR\"",
+        "bash -o \"$OPT\" -c ls",
+    ] {
+        assert!(
+            matches!(
+                read_guard_refusal(cmd),
+                Some(ReadGuardRefusal::Unverifiable(_))
+            ),
+            "{cmd}: {:?}",
+            read_guard_refusal(cmd)
+        );
+    }
+}
+
+/// `bash -c` wrapped `levels` times around `ls`, each body double-quoted.
+fn nest_dash_c(levels: usize) -> String {
+    let mut cmd = "ls".to_string();
+    for _ in 0..levels {
+        let mut body = String::new();
+        for c in cmd.chars() {
+            if matches!(c, '"' | '\\' | '$' | '`') {
+                body.push('\\');
+            }
+            body.push(c);
+        }
+        cmd = format!("bash -c \"{body}\"");
+    }
+    cmd
+}
+
+/// The recursion reads 8 `-c` levels; a ninth fails closed instead of being
+/// waved through unread.
+#[test]
+fn dash_c_nesting_past_the_cap_fails_closed() {
+    assert_eq!(read_guard_refusal(&nest_dash_c(8)), None);
+    assert!(matches!(
+        read_guard_refusal(&nest_dash_c(9)),
+        Some(ReadGuardRefusal::Unverifiable(_))
+    ));
 }

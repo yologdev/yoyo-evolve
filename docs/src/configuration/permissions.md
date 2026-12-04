@@ -220,8 +220,10 @@ the rest of the session.
 
 Note that `head *` covers `head -5` but not a bare `head`, because the pattern's space must
 match. A command the safety analyzer warned about is approved by an allow rule only if the rule
-already approved its whole text before this change. Not changed yet: `/read` and `/plan` still
-judge writes from the command's text, not from this tree (#1202).
+already approved its whole text before this change. `/read` and `/plan` read the same tree: they
+check every command in it, each one also with its quotes removed (`"rm" x` is `rm x`), and the
+commands inside a literal `bash`/`sh`/`zsh -c` script, up to 8 levels deep. What counts as a write
+is still decided by matching each command's text (#1202 is porting those checks to the argv).
 
 ### A command yoyo cannot read always asks
 
