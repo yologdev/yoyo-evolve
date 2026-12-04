@@ -294,6 +294,58 @@ fn diff_header_path(line: &str) -> Option<String> {
     Some(new_path.to_string())
 }
 
+/// What a diff did to one file as a whole, read from git's extended header
+/// (`new file mode` / `deleted file mode`). Everything else — edits, renames,
+/// mode-only and binary changes — is `Edited` (#1268).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WholeFile {
+    Added,
+    Deleted,
+    Edited,
+}
+
+/// The bare file name with its extension kept — `src/config_syntax.rs` →
+/// `config_syntax.rs`. Splits on `/` only, so no byte index is ever taken.
+fn file_name_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// `a` / `a and b` / `a, b and c`.
+fn join_names(names: &[&str]) -> String {
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => (*last).to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The summary for a small diff (≤3 files) that adds or deletes at least one whole
+/// file: one clause per kind, `add …; delete …; update …`, naming every file. `None`
+/// when no file was added or deleted whole, so the old `add changes` / `remove code`
+/// / `update code` summary is untouched for ordinary edits and renames.
+fn whole_file_summary(files: &[String], kinds: &[WholeFile]) -> Option<String> {
+    if !kinds.iter().any(|k| *k != WholeFile::Edited) {
+        return None;
+    }
+    let clauses: Vec<String> = [
+        (WholeFile::Added, "add"),
+        (WholeFile::Deleted, "delete"),
+        (WholeFile::Edited, "update"),
+    ]
+    .iter()
+    .filter_map(|(kind, verb)| {
+        let names: Vec<&str> = files
+            .iter()
+            .zip(kinds)
+            .filter(|(_, k)| *k == kind)
+            .map(|(f, _)| file_name_of(f))
+            .collect();
+        (!names.is_empty()).then(|| format!("{verb} {}", join_names(&names)))
+    })
+    .collect();
+    Some(clauses.join("; "))
+}
+
 /// Generate a conventional commit message from a diff using simple heuristics.
 /// This is a local, token-free approach — no AI calls needed.
 pub fn generate_commit_message(diff: &str) -> String {
@@ -319,6 +371,14 @@ pub fn generate_commit_message(diff: &str) -> String {
     // mention; it is flushed at the next header and at end of diff (round 81).
     let mut pending_header_path: Option<String> = None;
 
+    // Whole-file kind of each entry in `files_changed`, parallel by index (#1268).
+    // `pending_whole` holds what the current file's extended header said; it is only
+    // read between a `diff --git` line and the first `+++`, so a hunk *content* line
+    // that reads `deleted file mode` cannot mark a file.
+    let mut whole_kinds: Vec<WholeFile> = Vec::new();
+    let mut pending_whole: Option<WholeFile> = None;
+    let mut in_extended_header = false;
+
     for line in diff.lines() {
         if let Some(path) = diff_header_path(line) {
             // The previous file was never named by a `---`/`+++` line, so this header
@@ -327,9 +387,16 @@ pub fn generate_commit_message(diff: &str) -> String {
             if let Some(prev) = pending_header_path.take() {
                 files_changed.push(prev);
                 per_file_lines.push(0);
+                whole_kinds.push(pending_whole.unwrap_or(WholeFile::Edited));
                 current = None;
             }
             pending_header_path = Some(path);
+            pending_whole = None;
+            in_extended_header = true;
+        } else if in_extended_header && line.starts_with("deleted file mode ") {
+            pending_whole = Some(WholeFile::Deleted);
+        } else if in_extended_header && line.starts_with("new file mode ") {
+            pending_whole = Some(WholeFile::Added);
         } else if let Some(path) = line
             .strip_prefix("+++ b/")
             .map(str::to_string)
@@ -342,18 +409,23 @@ pub fn generate_commit_message(diff: &str) -> String {
             // the pending header and drops the file (#829).
             pending_header_path = None;
             pending_old_path = None;
+            in_extended_header = false;
             files_changed.push(path);
             per_file_lines.push(0);
+            whole_kinds.push(pending_whole.take().unwrap_or(WholeFile::Edited));
             current = Some(files_changed.len() - 1);
         } else if line.starts_with("+++") {
             // e.g. `+++ /dev/null` (whole-file delete): the `+++` side names no
             // file, so attribute this hunk to the path the `---` line carried.
             // Its `-` lines follow this line, so they land on the right index.
             pending_header_path = None;
+            in_extended_header = false;
+            let kind = pending_whole.take().unwrap_or(WholeFile::Edited);
             match pending_old_path.take() {
                 Some(path) => {
                     files_changed.push(path);
                     per_file_lines.push(0);
+                    whole_kinds.push(kind);
                     current = Some(files_changed.len() - 1);
                 }
                 // No `---` path to fall back on: nothing to attribute to.
@@ -385,6 +457,7 @@ pub fn generate_commit_message(diff: &str) -> String {
     if let Some(path) = pending_header_path.take() {
         files_changed.push(path);
         per_file_lines.push(0);
+        whole_kinds.push(pending_whole.unwrap_or(WholeFile::Edited));
     }
 
     // Weight each changed file by the lines it actually changed; a file with no
@@ -448,6 +521,10 @@ pub fn generate_commit_message(diff: &str) -> String {
             .map(|(i, _)| file_stem_of(&files_changed[i]))
             .unwrap_or_else(|| "code".to_string());
         format!("{verb} {focus} (+{} more)", files_changed.len() - 1)
+    } else if let Some(named) = whole_file_summary(&files_changed, &whole_kinds) {
+        // #1268: a whole file added or deleted is the fact a reader most needs, and
+        // `remove code` said the same for 474 deleted lines (718f1bc6) as for one.
+        named
     } else {
         match verb {
             "add" => "add changes".to_string(),
@@ -896,8 +973,12 @@ deleted file mode 100644
         // pure deletion trips the `deletions > insertions * 2` refactor split — so
         // `refactor` is the same prefix the real commit got. Only the scope was
         // ever wrong, which is precisely the half the dropped path destroyed.
+        // #1268 changed the summary half: this pin used to bless `remove code`,
+        // which said the same for deleting a whole file as for deleting one line.
+        // The scope half (`mutants`, not `()`) is what this test was written for
+        // and is unchanged.
         assert_eq!(
-            msg, "refactor(mutants): remove code",
+            msg, "refactor(mutants): delete mutants.toml",
             "a lone deletion must name the deleted file, not render `()`: {msg}"
         );
         assert!(
@@ -907,8 +988,9 @@ deleted file mode 100644
     }
 
     /// Near-miss guard: an *added* file renders `--- /dev/null` / `+++ b/path`,
-    /// which already worked. Byte-identical to the pre-fix output, captured by
-    /// running the old body.
+    /// which already worked. Was byte-identical to the pre-fix output (`add
+    /// changes`) until #1268 deliberately made the summary name the added file; the
+    /// scope and prefix are still byte-identical.
     #[test]
     fn test_added_file_message_is_byte_identical_to_before() {
         let diff = "\
@@ -920,7 +1002,7 @@ new file mode 100644
 +fn a() {}
 +fn b() {}
 ";
-        assert_eq!(generate_commit_message(diff), "feat(new): add changes");
+        assert_eq!(generate_commit_message(diff), "feat(new): add new.rs");
     }
 
     /// Near-miss guard: an ordinary modification is untouched by the fix.
@@ -957,7 +1039,7 @@ deleted file mode 100644
             msg.starts_with("test("),
             "deleting only a test file must type as `test`: {msg}"
         );
-        assert_eq!(msg, "test(foo_test): remove code");
+        assert_eq!(msg, "test(foo_test): delete foo_test.rs");
     }
 
     /// The threshold: five deletions must take the `> 3 files` path.
@@ -1005,7 +1087,179 @@ deleted file mode 100644
             msg.contains("added") && msg.contains("removed"),
             "both files must appear in the scope: {msg}"
         );
-        assert_eq!(msg, "feat(added, removed): update code");
+        assert_eq!(msg, "feat(added, removed): add added.rs; delete removed.rs");
+    }
+
+    // ---- #1268: whole-file adds and deletes are named, not "add changes"/"remove code" ----
+    //
+    // Every fixture below is verbatim `git diff --cached` output captured from a scratch
+    // repo with git 2.56.1 (`git rm`, `git add`, `git mv`), not hand-typed. Specimen:
+    // 718f1bc6 deleted all 474 lines of src/config_syntax.rs and was titled
+    // `refactor(config_syntax): remove code` — the same subject as deleting one line.
+
+    #[test]
+    fn whole_file_deletion_names_the_deleted_file() {
+        let diff = "\
+diff --git a/src/config_syntax.rs b/src/config_syntax.rs
+deleted file mode 100644
+index 83021ca..0000000
+--- a/src/config_syntax.rs
++++ /dev/null
+@@ -1,2 +0,0 @@
+-fn a() {}
+-fn b() {}
+";
+        assert_eq!(
+            generate_commit_message(diff),
+            "refactor(config_syntax): delete config_syntax.rs"
+        );
+    }
+
+    #[test]
+    fn whole_file_addition_names_the_added_file() {
+        let diff = "\
+diff --git a/src/foo.rs b/src/foo.rs
+new file mode 100644
+index 0000000..b5c0f9a
+--- /dev/null
++++ b/src/foo.rs
+@@ -0,0 +1 @@
++fn new() {}
+";
+        assert_eq!(generate_commit_message(diff), "feat(foo): add foo.rs");
+    }
+
+    /// An empty new file has no `---`/`+++` lines and no counted lines, so the old
+    /// summary was `update code`; the `new file mode` header is its only evidence.
+    #[test]
+    fn empty_new_file_is_named_as_added() {
+        let diff = "\
+diff --git a/empty.txt b/empty.txt
+new file mode 100644
+index 0000000..e69de29
+";
+        assert_eq!(generate_commit_message(diff), "feat(empty): add empty.txt");
+    }
+
+    #[test]
+    fn three_whole_file_deletions_are_all_named() {
+        let diff = "\
+diff --git a/src/b.rs b/src/b.rs
+deleted file mode 100644
+index 1a9cc2b..0000000
+--- a/src/b.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-p
+diff --git a/src/c.rs b/src/c.rs
+deleted file mode 100644
+index bca70f3..0000000
+--- a/src/c.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-q
+diff --git a/src/config_syntax.rs b/src/config_syntax.rs
+deleted file mode 100644
+index 83021ca..0000000
+--- a/src/config_syntax.rs
++++ /dev/null
+@@ -1,2 +0,0 @@
+-fn a() {}
+-fn b() {}
+";
+        assert_eq!(
+            generate_commit_message(diff),
+            "refactor(b, c, config_syntax): delete b.rs, c.rs and config_syntax.rs"
+        );
+        // Two files: joined by "and" alone.
+        let two = diff
+            .split("diff --git a/src/config_syntax.rs")
+            .next()
+            .unwrap();
+        assert_eq!(
+            generate_commit_message(two),
+            "refactor(b, c): delete b.rs and c.rs"
+        );
+    }
+
+    /// Mixed: the deleted file is named, and the edited file is not dropped from the
+    /// summary — it gets its own `update` clause, separated by `;` so the clause
+    /// boundary cannot be confused with the `,` inside a name list.
+    #[test]
+    fn deleted_plus_edited_names_both_clauses() {
+        let diff = "\
+diff --git a/src/config_syntax.rs b/src/config_syntax.rs
+deleted file mode 100644
+index 83021ca..0000000
+--- a/src/config_syntax.rs
++++ /dev/null
+@@ -1,2 +0,0 @@
+-fn a() {}
+-fn b() {}
+diff --git a/src/keep.rs b/src/keep.rs
+index 04ec35a..206b378 100644
+--- a/src/keep.rs
++++ b/src/keep.rs
+@@ -1,3 +1,2 @@
+ x
+-y
+ z
+";
+        assert_eq!(
+            generate_commit_message(diff),
+            "refactor(config_syntax, keep): delete config_syntax.rs; update keep.rs"
+        );
+    }
+
+    /// Near-miss: lines removed from a file that still exists (no `deleted file
+    /// mode`) keep the old `remove code` summary.
+    #[test]
+    fn partial_deletion_still_says_remove_code() {
+        let diff = "\
+diff --git a/src/keep.rs b/src/keep.rs
+index 04ec35a..206b378 100644
+--- a/src/keep.rs
++++ b/src/keep.rs
+@@ -1,3 +1,2 @@
+ x
+-y
+ z
+";
+        assert_eq!(generate_commit_message(diff), "refactor(keep): remove code");
+    }
+
+    /// Near-miss: a rename is not a delete plus an add — no `deleted file mode` /
+    /// `new file mode` appears, so the summary is unchanged.
+    #[test]
+    fn rename_is_not_read_as_delete_and_add() {
+        let diff = "\
+diff --git a/src/keep.rs b/src/kept.rs
+similarity index 100%
+rename from src/keep.rs
+rename to src/kept.rs
+";
+        let msg = generate_commit_message(diff);
+        assert_eq!(msg, "feat(kept): update code");
+        assert!(!msg.contains("delete") && !msg.contains("add "), "{msg}");
+    }
+
+    /// Near-miss: a hunk *content* line that happens to read like the header must
+    /// not mark the file; only the extended-header zone (before `---`/`+++`) counts.
+    #[test]
+    fn header_text_inside_a_hunk_is_not_a_header() {
+        let diff = "\
+diff --git a/notes.rs b/notes.rs
+index 04ec35a..206b378 100644
+--- a/notes.rs
++++ b/notes.rs
+@@ -1,3 +1,2 @@
+ deleted file mode 100644
+-y
+";
+        assert_eq!(
+            generate_commit_message(diff),
+            "refactor(notes): remove code"
+        );
     }
 
     // ---- Round 81: the fixture-shape census ----
@@ -1141,7 +1395,8 @@ new file mode 100644
 +fn main() {}
 +// hi
 ";
-        assert_eq!(generate_commit_message(added), "feat(new): add changes");
+        // #1268: the summary names the file; scope and prefix unchanged.
+        assert_eq!(generate_commit_message(added), "feat(new): add new.rs");
 
         let deleted = "\
 diff --git a/gone.rs b/gone.rs
@@ -1154,7 +1409,7 @@ deleted file mode 100644
 ";
         assert_eq!(
             generate_commit_message(deleted),
-            "refactor(gone): remove code"
+            "refactor(gone): delete gone.rs"
         );
     }
 
@@ -1259,7 +1514,7 @@ index 8b14c4f..0000000
 ";
         assert_eq!(
             generate_commit_message(diff),
-            "refactor(nàme2): remove code"
+            "refactor(nàme2): delete nàme2.txt"
         );
     }
 
@@ -1335,7 +1590,8 @@ index 0000000..94954ab
 +hello
 +world
 ";
-        assert_eq!(generate_commit_message(added), "feat(new): add changes");
+        // #1268: the summary names the file; scope and prefix unchanged.
+        assert_eq!(generate_commit_message(added), "feat(new): add new.txt");
 
         let deleted = "\
 diff --git a/gone.txt b/gone.txt
@@ -1349,7 +1605,7 @@ index 94954ab..0000000
 ";
         assert_eq!(
             generate_commit_message(deleted),
-            "refactor(gone): remove code"
+            "refactor(gone): delete gone.txt"
         );
     }
 
