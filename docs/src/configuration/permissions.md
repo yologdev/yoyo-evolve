@@ -714,7 +714,7 @@ is tracked in issue #749.
 | `--deny-dir <dir>` | File tools | Block paths under these dirs |
 | `[permissions]` in config | Bash commands | Same as `--allow`/`--deny` (project-local `allow` needs `--trust-project`) |
 | `[directories]` in config | File tools | Same as `--allow-dir`/`--deny-dir` |
-| "Always" persistence | Bash + file tools | Offers to save patterns to `.yoyo.toml` on "always" |
+| "Always" persistence | Bash + file tools | Offers to save patterns to `.yoyo.toml` on "always", built from the command's first two words; a command the safety check cannot read gets no offer |
 | Project-config trust | MCP servers and `[permissions] allow` from `./.yoyo.toml` | Not started/applied unless `--trust-project`, or the directory was recorded by `--trust-project-always` |
 | `--trust-project-always` | This directory | Records the canonicalized cwd in `~/.config/yoyo/trusted_dirs`; exact match only, no subdirectory inheritance; revoke by deleting the line |
 

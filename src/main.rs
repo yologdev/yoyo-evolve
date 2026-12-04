@@ -154,6 +154,8 @@ mod output_ceiling_tests;
 mod outside_read;
 mod partial_read_guard;
 #[cfg(test)]
+mod persist_offer_tests;
+#[cfg(test)]
 mod provider_presets_tests;
 #[cfg(test)]
 mod shell_form_tests;

@@ -395,7 +395,7 @@ impl AgentTool for StreamingBashTool {
                 )));
             }
             if let Some(ref confirm) = self.confirm_fn {
-                if !confirm(&format!("⚠️  {warning}{WARNED_COMMAND_SEP}{command}")) {
+                if !confirm(&warned_confirm_text(&warning, command)) {
                     return Err(ToolError::Failed(
                         "Command was not confirmed by the user.".into(),
                     ));
@@ -1161,11 +1161,18 @@ fn already_offered_persistence(pattern: &str) -> bool {
     !set.insert(pattern.to_string())
 }
 
+/// #1276: the allow pattern an "always" answer may offer to save, built from
+/// the command inside the confirm text, never from its warning; `None` when the
+/// check cannot read the command, since no saved pattern may approve that (#1202).
+pub(crate) fn persist_offer_pattern(confirm_text: &str) -> Option<String> {
+    let cmd = warned_command(confirm_text);
+    let readable = crate::bash_parse::unanalyzable_reason(cmd).is_none();
+    readable.then(|| simplify_command_pattern(cmd))
+}
+
 /// After the user says "always", offer to persist the pattern to .yoyo.toml.
 /// Returns without action if the pattern was already offered this session.
-fn offer_persist_pattern(cmd: &str) {
-    let pattern = simplify_command_pattern(cmd);
-
+fn offer_persist_pattern(pattern: String) {
     // Don't re-ask if we already offered this pattern this session
     if already_offered_persistence(&pattern) {
         return;
@@ -1260,6 +1267,11 @@ pub fn build_tools(
 /// What sits between a soft warning and the command in the confirm text.
 const WARNED_COMMAND_SEP: &str = "\nCommand: ";
 
+/// The confirm text `execute` hands the callback for a warned command.
+pub(crate) fn warned_confirm_text(warning: &str, command: &str) -> String {
+    format!("⚠️  {warning}{WARNED_COMMAND_SEP}{command}")
+}
+
 /// The command inside a confirm text: `execute` hands the callback either the
 /// command or `⚠️  {warning}{WARNED_COMMAND_SEP}{command}`.
 pub(crate) fn warned_command(text: &str) -> &str {
@@ -1346,8 +1358,10 @@ pub(crate) fn build_bash_tool(
                 eprintln!(
                     "{GREEN}  ✓ All subsequent operations will be auto-approved this session.{RESET}"
                 );
-                // Offer to persist this pattern to .yoyo.toml
-                offer_persist_pattern(cmd);
+                // Offer to persist the command's pattern; none if unanalyzable (#1276)
+                if let Some(pattern) = persist_offer_pattern(cmd) {
+                    offer_persist_pattern(pattern);
+                }
             }
             approved
         })
