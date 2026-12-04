@@ -4,10 +4,11 @@
 //! prices instead of keeping its own. This module is the lookup; the ids it
 //! answers for are deleted from yoyo's table (`no_yoyo_price_row_is_shadowed_by_yoagent`).
 
-/// yoagent's price for `id`, from the process-wide resolved table (bundled
-/// snapshot, plus any `YOAGENT_PRICES` override or fetched layer installed
-/// before this call: read per lookup, nothing cached, so a live layer that
-/// slice 2 installs later is seen).
+/// yoagent's price for `id`, from the process-wide resolved table: yoyo's own
+/// `prices.json` (installed as yoagent's fetched layer by
+/// `ensure_bundled_prices`, #1273; until Day 279 it was yoagent's bundled
+/// snapshot, same rates), with any `YOAGENT_PRICES` user file on top. Read per
+/// lookup, nothing cached, so a layer installed later is seen.
 ///
 /// Flat rates only: an entry's `context_tiers` are ignored here exactly as the
 /// flat lookup always ignored them. The per-request tier path
@@ -56,12 +57,30 @@ pub(crate) fn cost_row(c: &yoagent::provider::CostConfig) -> (f64, f64, f64, f64
     )
 }
 
-/// yoagent's bundled price for `id` as `/cost` bills it, for tests that pin a
-/// yoagent-priced row: read from `PriceTable::builtin()`, never hand-typed, so
-/// a yoagent upgrade that re-prices a row moves the expectation with it.
+/// yoyo's own offline price table (#1273), compiled in from `prices.json`
+/// beside this file. yoagent 0.28 removed its bundled snapshot, so yoyo owns
+/// the table it bills from; the file began as a byte-for-byte copy of yoagent
+/// 0.27.9's snapshot rates on 2026-12-04, so adopting it changed no price.
+/// It is the table `ensure_bundled_prices` installs and the one
+/// `anthropic_output_maximum` reads limits from.
+///
+/// Parsed once. The `expect` cannot fire on a shipped build: the file is
+/// `include_str!`'d and `yoyo_price_table_parses_and_matches_yoagent_0_27_9`
+/// parses it on every `cargo test`.
+pub(crate) fn yoyo_price_table() -> &'static yoagent::provider::PriceTable {
+    static TABLE: std::sync::OnceLock<yoagent::provider::PriceTable> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        yoagent::provider::PriceTable::from_json_str(include_str!("prices.json"))
+            .expect("src/format/cost/prices.json is compiled in and must parse (pinned by a test)")
+    })
+}
+
+/// yoyo's table price for `id` as `/cost` bills it, for tests that pin a
+/// table-priced row: read from `yoyo_price_table()`, never hand-typed, so a
+/// re-priced row in `prices.json` moves the expectation with it.
 #[cfg(test)]
 pub(crate) fn yoagent_builtin_row(id: &str) -> Option<(f64, f64, f64, f64)> {
-    unique_cost_for_id(&yoagent::provider::PriceTable::builtin(), id).map(|c| cost_row(&c))
+    unique_cost_for_id(yoyo_price_table(), id).map(|c| cost_row(&c))
 }
 
 #[cfg(test)]

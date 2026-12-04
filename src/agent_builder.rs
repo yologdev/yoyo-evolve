@@ -748,19 +748,32 @@ pub(crate) fn insert_client_headers(config: &mut ModelConfig) {
 }
 
 /// yoagent 0.25 made model pricing opt-in: every `ModelConfig` constructor
-/// leaves `cost` as `None` until `yoagent::provider::prices::enable_bundled()`
-/// has run, and the bundled table only reaches configs built AFTER that call.
-/// So the call lives here, on the constructor path every preset goes through
-/// (`anthropic_preset`, `openai_preset`, `create_model_config`), rather than in
-/// `main`: unit tests never run `main`, and a startup-only call would leave
-/// every test that reads a preset's price reading `None`. `Once` keeps it to a
-/// single install per process; `enable_bundled` is itself idempotent, so the
-/// `Once` is only there to skip the table resolve on every preset lookup.
-/// Bundled only, never `enable_live`: no network at config time (#1007).
+/// leaves `cost` as `None` until some price layer is installed, and a layer only
+/// reaches configs built AFTER it is. So the install lives here, on the
+/// constructor path every preset goes through (`anthropic_preset`,
+/// `openai_preset`, `create_model_config`), rather than in `main`: unit tests
+/// never run `main`, and a startup-only call would leave every test that reads
+/// a preset's price reading `None`. `Once` keeps it to one install per process.
+///
+/// What it installs is yoyo's own table (`format::yoyo_price_table`,
+/// `src/format/cost/prices.json`), not yoagent's bundled snapshot (#1273:
+/// yoagent 0.28 removed `enable_bundled`). Superseded, recorded rather than
+/// erased: until Day 279 this called `prices::enable_bundled()`.
+///
+/// The layer is `install_fetched`, chosen by reading yoagent 0.27.9's
+/// `provider/prices/global.rs`: layers stack bundled < fetched < user, and the
+/// user layer is where a `YOAGENT_PRICES` file is loaded. `install_override`
+/// would *replace* that user layer (yoagent warns "replaces the user layer
+/// loaded from YOAGENT_PRICES"), silently dropping a user's own prices; the
+/// fetched layer sits under it, so a user's override still wins. Nothing else
+/// in yoyo installs a fetched layer, so this never replaces one.
+/// Offline only, never `enable_live`: no network at config time (#1007).
 pub(crate) fn ensure_bundled_prices() {
-    static BUNDLED: std::sync::Once = std::sync::Once::new();
-    BUNDLED.call_once(|| {
-        let _ = yoagent::provider::prices::enable_bundled();
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let _ = yoagent::provider::prices::global::install_fetched(
+            crate::format::yoyo_price_table().clone(),
+        );
     });
 }
 
@@ -1385,8 +1398,10 @@ ceiling {ceiling}. The provider may reject the request with a 400. Lower max_tok
 /// than compared against the wrong number. A preset's `max_tokens` is the
 /// request *default*, not this ceiling, so it cannot serve here.
 ///
-/// Read from yoagent 0.27.2's price table (`max_output`, #1144) for every id
-/// that table states it for (Opus 4.7 / 4.6 / 4.5): yoyo keeps no copy.
+/// Read from yoyo's own price table (`format::yoyo_price_table`, #1273), whose
+/// `max_output` rows (Opus 4.7 / 4.6 / 4.5) are copied from yoagent 0.27.9's
+/// snapshot (#1144). Superseded, recorded rather than erased: until Day 279
+/// this read yoagent's `PriceTable::builtin()` and said "yoyo keeps no copy".
 /// The two hand rows are ids whose named presets state their 128K maximum only
 /// in yoagent's doc prose ("defaults to 64K of the model's 128K max output"),
 /// not as data: `claude-opus-5*` from Anthropic's own rejection quoted in #964
@@ -1394,7 +1409,7 @@ ceiling {ceiling}. The provider may reject the request with a 400. Lower max_tok
 /// overview (Day 222). Without them a user who sets max_tokens above 128K on
 /// those models gets a 400 and no warning first. Nothing re-derives them.
 pub(crate) fn anthropic_output_maximum(model: &str) -> Option<u32> {
-    let table = yoagent::provider::prices::PriceTable::builtin();
+    let table = crate::format::yoyo_price_table();
     if let Some(max) = table.entry("anthropic", model).and_then(|e| e.max_output) {
         return Some(max);
     }

@@ -155,3 +155,50 @@ fn a_zero_yoagent_cache_rate_bills_at_the_input_rate() {
     let ours = crate::format::estimate_cost(&usage, "gemini-3.8-flash").unwrap();
     assert!((ours - entry.cost_usd(&usage)).abs() < 1e-9, "{ours}");
 }
+
+/// #1273 pre-bump slice (Day 279): yoyo's own `prices.json` parses, and on
+/// yoagent 0.27.9 it holds exactly the entries `PriceTable::builtin()` holds,
+/// every (provider, id) equal as a whole `PriceEntry` (rates, cache flags,
+/// limits). That is the control that makes adopting yoyo's table a provable
+/// no-change for every bill. The bump slice to yoagent 0.28 replaces this
+/// test, because `builtin()` is gone there; from then on a rate change is an
+/// edit to `prices.json`, named in its own commit.
+#[test]
+fn yoyo_price_table_parses_and_matches_yoagent_0_27_9() {
+    let ours = super::yoyo_price_table();
+    let theirs = yoagent::provider::PriceTable::builtin();
+    // Anti-vacuous: a table that parsed to nothing would match nothing below.
+    assert!(ours.len() >= 40, "only {} entries", ours.len());
+    assert_eq!(ours.len(), theirs.len(), "entry counts differ");
+    for (provider, id, entry) in theirs.iter() {
+        assert_eq!(
+            ours.entry(provider, id),
+            Some(entry),
+            "{provider}/{id} differs from yoagent 0.27.9's snapshot"
+        );
+    }
+}
+
+/// #1273: after `ensure_bundled_prices` (which now installs yoyo's table, not
+/// yoagent's bundled snapshot), a Claude preset is priced, at exactly its row
+/// in yoyo's table. Pricing is opt-in since yoagent 0.25, so `None` here would
+/// mean the install turned nothing on.
+#[test]
+fn ensure_bundled_prices_prices_presets_from_yoyos_table() {
+    crate::agent_builder::ensure_bundled_prices();
+    for (id, config) in [
+        (
+            "claude-opus-5-5",
+            yoagent::provider::ModelConfig::claude_opus_5_5(),
+        ),
+        (
+            "claude-haiku-4-5",
+            yoagent::provider::ModelConfig::claude_haiku_4_5(),
+        ),
+    ] {
+        let row = super::yoyo_price_table()
+            .entry("anthropic", id)
+            .unwrap_or_else(|| panic!("{id}: no row in prices.json"));
+        assert_eq!(config.cost.as_ref(), Some(&row.cost), "{id}");
+    }
+}

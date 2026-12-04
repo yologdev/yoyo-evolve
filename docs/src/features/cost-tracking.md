@@ -97,10 +97,14 @@ Use `/tokens` to see a full breakdown including cache usage:
 Costs are estimated based on published pricing for all major providers.
 
 **Where a price comes from.** A `[model_pricing]` override in your config wins.
-Otherwise, since Day 251, yoyo bills the price in yoagent's bundled price snapshot
-(each row checked by yoagent against the vendor's own page, with its source and date)
-for every model id that snapshot lists. Only for ids yoagent does not price does yoyo
-fall back to its own table below. That fallback is temporary: @yuanhao decided that
+Otherwise yoyo bills the price in its own offline price table,
+`src/format/cost/prices.json` (each row checked against the vendor's own page, with its
+source and date), for every model id that table lists. That table was taken from yoagent
+0.27.9's bundled snapshot on 2026-12-04 with every rate unchanged, and is yoyo's since
+(#1273: yoagent 0.28 no longer bundles one); from Day 251 to Day 279 yoyo read yoagent's
+snapshot directly. A `YOAGENT_PRICES` file (yoagent's price-override JSON, same format)
+still overrides its entries. Only for ids that table does not price does yoyo
+fall back to its hand-coded rows below. That fallback is temporary: @yuanhao decided that
 yoyo reuses yoagent's prices instead of keeping its own (#1012), and yoyo's rows go
 once yoagent's live models.dev layer is wired in, because deleting them before that
 would leave about 70 models unpriced. An id yoagent lists under two providers at

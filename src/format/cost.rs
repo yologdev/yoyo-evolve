@@ -11,10 +11,10 @@ pub(crate) use bedrock_region::bedrock_preset_cost;
 pub(crate) use bedrock_region::REGIONAL_PREMIUM as BEDROCK_REGIONAL_PREMIUM;
 // #1012 (Day 251): yoagent's PriceTable is consulted before yoyo's own rows.
 mod yoagent_price;
-pub(crate) use yoagent_price::cost_row;
 #[cfg(test)]
 pub(crate) use yoagent_price::yoagent_builtin_row;
 use yoagent_price::yoagent_price_row;
+pub(crate) use yoagent_price::{cost_row, yoyo_price_table};
 mod xai_region;
 pub use xai_region::{is_xai_us_endpoint, set_xai_us_region};
 
