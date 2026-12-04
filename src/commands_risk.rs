@@ -6310,26 +6310,18 @@ src/help_data.rs
     /// only shrink: a registered template that becomes covered is also fatal.
     const REGISTERED_UNMATCHED_SUBJECTS: &[(&str, &str)] = &[
         (
-            "Day $DAY ($SESSION_TIME): assessment",
-            "DRIFT, and it already happened: the vocabulary carries the older \
-             `assessment (draft)` / `docs(assessment)` wording while the harness \
-             now emits a bare `assessment`. Live instance in this repo's history: \
-             `2d31726f Day 181 (13:56): assessment`. Retuning the vocabulary is \
-             deliberately out of scope for #857, which adds the detector only.",
-        ),
-        (
             "$msg",
             "Fully interpolated — the safety-commit path builds its subject at \
              runtime, so there is no literal fragment to match. Invisible to a \
              literal extractor by construction, which is the gate's stated limit.",
         ),
-        (
-            "Day $DAY ($SESSION_TIME): $task_title (Task $TASK_NUM)",
-            "CORRECT BY DESIGN, not debt: this is a delivered task commit and it \
-             MUST stay non-mechanical, or a genuine repair loses its corroborating \
-             power. The plain `(Task N)` suffix is deliberately not matched by \
-             `has_retry_suffix` (only `(Task N,` — the retry marker — is).",
-        ),
+        // Two entries left this list on 2026-12-04 because their templates left
+        // `scripts/evolve.sh` (#1263, #1215), not because the filter learned them:
+        // the assessment is no longer committed at all, and the delivered task
+        // commit is now made with `git commit -F <message file>`, which a
+        // `git commit -m` extractor cannot see. That commit still ends in a plain
+        // `(Task N)` and must stay non-mechanical; only `(Task N,` is a retry
+        // marker, which now also covers the harness's `(Task N, leftovers)` sweep.
         (
             "Day $DAY ($SESSION_TIME): fix build errors",
             "DRIFT: build-fix commits were never in the vocabulary. Out of scope \
