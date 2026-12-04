@@ -54,6 +54,24 @@ The one exception is your own `deny` list: a bash command matching a `--deny` pa
 
 > ⚠️ **Use with caution.** This gives yoyo unrestricted access to your shell and filesystem.
 
+### Nested yoyo: `--yes` under a session that asks
+
+When yoyo's bash tool asks you before each command (the REPL without `-y`), every command it
+runs gets `YOYO_PARENT_CONFIRMS=1` in its environment. A yoyo started underneath it — say the
+model runs `yoyo -p "..." --yes` — then ignores `--yes`, prints
+`--yes ignored: started from a yoyo session that asks before commands (YOYO_PARENT_CONFIRMS) ...`
+on stderr, and refuses any bash command the safety check warns about, with a message that names
+the variable. Piped input and `--print` do not approve such a command there either. The child
+still runs: ordinary commands run as in any `-p` run, and your deny list still applies. Only
+commands launched through that asking bash tool carry the variable. MCP servers, hooks, `/run`,
+and sessions under `-y` or with no terminal (the ones that do not ask) do not set it, so scripted
+`yoyo -p` pipelines behave as before.
+
+This guards against accidents, not against a command written to get around it: the same command
+line can remove the variable (`env -u YOYO_PARENT_CONFIRMS yoyo ...`). The other half, where the
+asking session itself treats `yoyo ... --yes` as a command that always needs your confirmation,
+is tracked on issue #1277.
+
 ## Command Filtering: `--allow` and `--deny`
 
 For finer control over which bash commands run automatically, use glob patterns:

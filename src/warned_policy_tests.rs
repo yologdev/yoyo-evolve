@@ -162,3 +162,84 @@ async fn the_pinned_working_folder_by_its_absolute_path_is_refused_unattended() 
     );
     assert!(proj.exists(), "the refused delete ran");
 }
+
+// === #1277: a yoyo started from a confirming session's bash tool ===
+
+async fn marker_seen_by(tool: &StreamingBashTool) -> String {
+    run(
+        tool,
+        "printf 'marker=[%s]' \"${YOYO_PARENT_CONFIRMS-unset}\"",
+    )
+    .await
+    .expect("runs")
+}
+
+/// A bash that asks a person marks what it spawns; one that does not ask
+/// adds nothing (it passes on whatever this process already has, which is the
+/// grandchild case and must stay inherited).
+#[tokio::test]
+async fn the_marker_is_set_only_by_a_bash_that_asks() {
+    assert_eq!(PARENT_CONFIRMS_ENV, "YOYO_PARENT_CONFIRMS");
+    let asking = StreamingBashTool::default().with_confirm(|_: &str| true);
+    let seen = marker_seen_by(&asking).await;
+    assert!(seen.contains("marker=[1]"), "{seen}");
+    let inherited = std::env::var(PARENT_CONFIRMS_ENV).unwrap_or_else(|_| "unset".into());
+    let seen = marker_seen_by(&StreamingBashTool::default()).await;
+    assert!(seen.contains(&format!("marker=[{inherited}]")), "{seen}");
+}
+
+#[test]
+fn the_marker_reads_set_nonempty_and_not_zero() {
+    use std::ffi::OsStr;
+    assert!(parent_confirms(Some(OsStr::new("1"))));
+    assert!(parent_confirms(Some(OsStr::new("true"))));
+    assert!(!parent_confirms(Some(OsStr::new("0"))));
+    assert!(!parent_confirms(Some(OsStr::new(""))));
+    assert!(!parent_confirms(None));
+}
+
+/// Every Run row becomes Refuse under the marker; Ask and Refuse are kept.
+#[test]
+fn under_a_confirming_parent_nothing_in_the_run_approves() {
+    assert_eq!(under_parent(Run, true), Refuse);
+    assert_eq!(under_parent(Ask, true), Ask);
+    assert_eq!(under_parent(Refuse, true), Refuse);
+    // Near-miss: no marker, the table is untouched.
+    for p in [Ask, Run, Refuse] {
+        assert_eq!(under_parent(p, false), p);
+    }
+}
+
+#[test]
+#[serial]
+fn yes_is_dropped_only_under_the_marker_and_print_keeps_its_own() {
+    let mut c = parsed(&["--yes", "-p", "clean up"]);
+    assert!(!drop_yes_under_parent(&mut c, false), "no marker: kept");
+    assert!(c.explicit_yes && c.auto_approve);
+    assert!(drop_yes_under_parent(&mut c, true));
+    assert!(!c.explicit_yes && !c.auto_approve);
+    let mut c = parsed(&["--yes", "--print", "-p", "clean up"]);
+    assert!(drop_yes_under_parent(&mut c, true));
+    assert!(
+        !c.explicit_yes && c.auto_approve,
+        "--print still implies its own"
+    );
+    let mut c = parsed(&["-p", "clean up"]);
+    assert!(
+        !drop_yes_under_parent(&mut c, true),
+        "no --yes: nothing to note"
+    );
+}
+
+/// The nested remedy must not tell the user to do the thing that no longer works.
+#[test]
+fn the_nested_refusal_names_the_marker_not_rerun_with_yes() {
+    let warning = crate::safety::analyze_bash_command(WARNED).expect("fixture is warned");
+    let nested = unattended_refusal_with(&warning, true);
+    assert!(nested.contains("YOYO_PARENT_CONFIRMS"), "{nested}");
+    assert!(!nested.contains("rerun with --yes"), "{nested}");
+    assert_eq!(
+        unattended_refusal_with(&warning, false),
+        unattended_refusal(&warning)
+    );
+}

@@ -220,6 +220,7 @@ ask on, the answer depends on whether you chose to skip the question:
 | `--yes` / `-y`, with or without `-p` | runs without asking |
 | a prompt on the command line (`-p`, `--prompt`, a bare `yoyo "..."`, also with `--print`) and no `--yes` | **refused** |
 | piped stdin (`echo "..." \| yoyo`), no prompt flag, no `--yes` | runs without asking |
+| any of the rows above that run it, started from a yoyo session that asks before commands (`YOYO_PARENT_CONFIRMS` set) | **refused**, and `--yes` is ignored ([details](../configuration/permissions.md#nested-yoyo---yes-under-a-session-that-asks)) |
 
 The refusal names the warning and the remedy, and goes back to the model
 as the tool's result, so the run carries on without that command:

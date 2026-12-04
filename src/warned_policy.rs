@@ -75,8 +75,77 @@ pub fn needs_confirmation(who_cannot: &str, warning: &str, then: &str) -> String
 }
 
 /// The refusal for a warned command under [`WarnedCommandPolicy::Refuse`].
+/// Under a confirming parent (#1277) "rerun with --yes" would be false advice,
+/// so the remedy names the marker and sends the command back to that session.
 pub fn unattended_refusal(warning: &str) -> String {
-    needs_confirmation("this run", warning, UNATTENDED_REMEDY)
+    unattended_refusal_with(warning, UNDER_CONFIRMING_PARENT.load(Ordering::Relaxed))
+}
+
+/// [`unattended_refusal`], pure: `nested` is whether a confirming parent's
+/// marker was present.
+pub fn unattended_refusal_with(warning: &str, nested: bool) -> String {
+    let remedy = if nested {
+        NESTED_REMEDY
+    } else {
+        UNATTENDED_REMEDY
+    };
+    needs_confirmation("this run", warning, remedy)
+}
+
+/// #1277: set by a yoyo bash tool that asks a person before each command, on
+/// the `bash` it spawns (`StreamingBashTool::execute`), and read by a yoyo
+/// started underneath it (`main`). One name, both ends read this const.
+/// Defence against accident, not injection: `env -u` on the same command line
+/// strips it; the strip-proof half is the parent's own check (#1277 Q2).
+pub const PARENT_CONFIRMS_ENV: &str = "YOYO_PARENT_CONFIRMS";
+
+/// Whether the marker is present: set and neither empty nor `0`.
+pub fn parent_confirms(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// The one stderr line when `--yes` is dropped under the marker.
+pub const YES_IGNORED_NOTE: &str = "--yes ignored: started from a yoyo session that asks \
+     before commands (YOYO_PARENT_CONFIRMS), so commands it would ask about are refused \
+     here instead of approved.";
+
+/// The remedy under a confirming parent: no flag of this run can approve.
+pub const NESTED_REMEDY: &str = "This yoyo was started from a yoyo session that asks \
+     before commands (YOYO_PARENT_CONFIRMS is set), so --yes and piped input cannot \
+     approve it here. Run the command from that session, where the user can confirm it.";
+
+/// Under a confirming parent, nothing in this run may approve a command the
+/// parent would have asked about: `--yes`, `--print`, and piped input all move
+/// from Run to Refuse. Ask stays Ask (a real terminal can still answer).
+pub fn under_parent(policy: WarnedCommandPolicy, parent_confirms: bool) -> WarnedCommandPolicy {
+    if parent_confirms && policy == WarnedCommandPolicy::Run {
+        WarnedCommandPolicy::Refuse
+    } else {
+        policy
+    }
+}
+
+/// `main`'s seam for #1277: under the marker, `--yes` no longer auto-approves
+/// (the config behaves as if it were absent; `--print` keeps its own implied
+/// approval). Returns whether `--yes` was dropped, so `main` prints the note.
+pub fn drop_yes_under_parent(
+    config: &mut crate::cli_config::Config,
+    parent_confirms: bool,
+) -> bool {
+    if !parent_confirms || !config.explicit_yes {
+        return false;
+    }
+    config.explicit_yes = false;
+    config.auto_approve = config.print_mode;
+    true
+}
+
+/// Set once, in `main`, from [`parent_confirms`]; read by [`unattended_refusal`]
+/// so the remedy it gives is one that works. Tests never set it.
+static UNDER_CONFIRMING_PARENT: AtomicBool = AtomicBool::new(false);
+
+pub fn set_under_confirming_parent(nested: bool) {
+    UNDER_CONFIRMING_PARENT.store(nested, Ordering::Relaxed);
 }
 
 #[cfg(test)]

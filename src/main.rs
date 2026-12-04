@@ -1434,9 +1434,18 @@ async fn main() {
         std::process::exit(2);
     }
 
-    let Some(config) = parse_args(&args) else {
+    let Some(mut config) = parse_args(&args) else {
         return; // --help or --version was handled
     };
+    // #1277: started from a yoyo bash tool that asks a person before commands,
+    // --yes must not approve what that session would have asked about.
+    let parent_confirms = warned_policy::parent_confirms(
+        std::env::var_os(warned_policy::PARENT_CONFIRMS_ENV).as_deref(),
+    );
+    warned_policy::set_under_confirming_parent(parent_confirms);
+    if warned_policy::drop_yes_under_parent(&mut config, parent_confirms) {
+        eprintln!("{}", warned_policy::YES_IGNORED_NOTE);
+    }
 
     if !apply_config_flags(&config) {
         return;
@@ -1505,12 +1514,16 @@ async fn main() {
     let is_interactive = io::stdin().is_terminal() && config.prompt_arg.is_none();
     let auto_approve = config.auto_approve || !is_interactive;
     // #1231: a prompt on the command line without --yes refuses warned commands.
+    // #1277: under a confirming parent, no flag or pipe of this run approves.
     warned_policy::set_refuse_warned(
-        warned_policy::warned_command_policy(
-            config.auto_approve,
-            config.explicit_yes,
-            config.prompt_arg.is_some(),
-            io::stdin().is_terminal(),
+        warned_policy::under_parent(
+            warned_policy::warned_command_policy(
+                config.auto_approve,
+                config.explicit_yes,
+                config.prompt_arg.is_some(),
+                io::stdin().is_terminal(),
+            ),
+            parent_confirms,
         ) == warned_policy::WarnedCommandPolicy::Refuse,
     );
 

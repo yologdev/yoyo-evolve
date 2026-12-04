@@ -455,6 +455,13 @@ impl AgentTool for StreamingBashTool {
             cmd.current_dir(cwd);
         }
         crate::subprocess_env::apply_scrub(&mut cmd, &self.scrub_vars);
+        // #1277: this bash asks a person, so a yoyo started under it must not
+        // approve via --yes what we would have asked about. Only here, as
+        // Claude Code marks only what it launches per command: MCP servers,
+        // hooks and `/run` are long-lived or user-initiated and stay unmarked.
+        if self.confirm_fn.is_some() {
+            cmd.env(crate::warned_policy::PARENT_CONFIRMS_ENV, "1");
+        }
 
         // Pipe stdout/stderr for line-by-line reading
         cmd.stdout(std::process::Stdio::piped());

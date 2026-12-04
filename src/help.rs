@@ -818,6 +818,14 @@ pub fn cli_help_text() -> String {
         s,
         "                        false, are off. The flag and this env var are OR-ed"
     );
+    let _ = writeln!(
+        s,
+        "  YOYO_PARENT_CONFIRMS  Set by a yoyo bash tool that asks before commands;"
+    );
+    let _ = writeln!(
+        s,
+        "                        a yoyo started under it ignores --yes (#1277)"
+    );
     let _ = writeln!(s);
     let _ = writeln!(s, "Config files (searched in order, first found wins):");
     let _ = writeln!(
