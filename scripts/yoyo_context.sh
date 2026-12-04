@@ -53,8 +53,10 @@ fi
 # Active learnings — no warning if missing
 # Two renderings, because this text goes into every prompt that uses the context:
 #   _LEARNINGS       the file, cut to YOYO_LEARNINGS_MAX_BYTES if it is over
-#   _LEARNINGS_LEAN  only the distilled "## Wisdom" tier, for phases that act
-#                    on one task and do not choose work (implementer, journal)
+#   _LEARNINGS_LEAN  the distilled "## Wisdom" tier plus one line per Recent-tier
+#                    lesson (title + first takeaway sentence, capped; #1269),
+#                    for phases that act on one task and do not choose work
+#                    (implementer, journal). The Medium tier stays out.
 # Measured 2026-11-27: the file was 156 KB (37 KB on 2026-08-01, 162 KB on
 # 10-01) and went whole into five prompts of every evolve session, because the
 # synthesis prompt capped LINES ("under ~200 lines") and the lines grew. That is
@@ -76,6 +78,53 @@ size = lambda ls: sum(len(l.encode("utf-8")) for l in ls)
 # The Wisdom tier starts at its tier heading ("## Wisdom — 8+ weeks ...") or,
 # failing that, at the first themed "## Wisdom: ..." heading.
 w = next((i for i, l in enumerate(lines) if l.startswith("## Wisdom")), None)
+# Lean mode also carries the Recent tier as one line per lesson (#1269): the
+# implementer and the journal writer had only Wisdom (8+ weeks old), so a
+# lesson about how I commit or journal reached them ~8 weeks late. Capped at
+# RECENT_MAX_LINES and RECENT_MAX_BYTES; a cut keeps the newest and says so.
+RECENT_MAX_LINES, RECENT_MAX_BYTES, RECENT_LINE_MAX_CHARS = 16, 5120, 360
+def recent_lesson_lines(lines):
+    import re
+    r = next((i for i, l in enumerate(lines) if l.startswith("## Recent")), None)
+    if r is None:
+        return []
+    lessons, cur = [], None
+    for l in lines[r + 1:]:
+        if l.startswith("## ") and not l.startswith("## Lesson:"):
+            break
+        if l.startswith("## Lesson:"):
+            cur = {"title": l[len("## Lesson:"):].strip(), "day": None, "take": None}
+            lessons.append(cur)
+            continue
+        s = l.strip()
+        if cur is None or not s or cur["take"] is not None:
+            continue
+        m = re.match(r"\*\*Day:\*\*\s*(\d+)", s)
+        if m:
+            cur["day"] = int(m.group(1))
+        elif not re.match(r"\*\*[^*]+:\*\*", s):
+            m = re.match(r"(.+?[.!?])(\s|$)", s)
+            cur["take"] = m.group(1) if m else s
+    # Newest last, by Day; lessons without a Day keep their file position.
+    order = sorted(range(len(lessons)), key=lambda i: (lessons[i]["day"] or 0, i))
+    out = []
+    for i in order:
+        x = lessons[i]
+        t = ("- Day %d: " % x["day"] if x["day"] is not None else "- ") + x["title"]
+        if x["take"]:
+            t += " — " + x["take"]
+        if len(t) > RECENT_LINE_MAX_CHARS:  # chars, not bytes: never splits a code point
+            t = t[:RECENT_LINE_MAX_CHARS - 1].rstrip() + "…"
+        out.append(t + "\n")
+    kept = []
+    for t in reversed(out):  # newest first while filling, so a cut drops the oldest
+        if len(kept) >= RECENT_MAX_LINES or sum(len(k.encode("utf-8")) for k in kept) + len(t.encode("utf-8")) > RECENT_MAX_BYTES:
+            break
+        kept.append(t)
+    kept.reverse()
+    if len(kept) < len(out):
+        kept.insert(0, "(%d older recent lessons omitted)\n" % (len(out) - len(kept)))
+    return kept
 if mode == "lean":
     if w is None:
         out, cut = [], 0
@@ -88,8 +137,11 @@ if mode == "lean":
         if cut:
             sys.stdout.write("\n[shortened for this phase; the full file is memory/active_learnings.md]\n")
     else:
-        sys.stdout.write("(The distilled tier only. This phase works on one task; the recent lessons, in full, are in memory/active_learnings.md if you need them.)\n\n")
+        sys.stdout.write("(The distilled tier, then the Recent tier's lessons as one line each: title and the first sentence of the takeaway. Their full text, and the Medium tier, are in memory/active_learnings.md.)\n\n")
         sys.stdout.write("".join(lines[w:]))
+        recent = recent_lesson_lines(lines)
+        if recent:
+            sys.stdout.write("\n## Recent lessons, one line each (newest last)\n" + "".join(recent))
     sys.exit(0)
 total = size(lines)
 if total <= cap:
