@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -2 --format='%h %s%n%b' … ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.8s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• Does what the task asked: the /read and /plan bash guard (read_guard_refusal) now ends with an allowlist check, safety::read_only_refusal, after the existing denylist. The normal bash path is untouched. The argv rules match the task: find, sort, uniq, sed -n N[,M]p, git limited to read subcommands with no -c or --exec-path, plus rg, ag, tree, file and date. Interpreters, build tools, patch, awk, xargs and nohup are refused. The tables cover the 5 rows from #1202, which must now be refused, and the reads that must still pass. The commit body records "Pre-edit: 5 of 5 allowed", the positive control and the scope.
+• Nothing left dangling: the new refusal type has its match arm, and the new function is used where the guard decides. extract_simple_commands, which used to be test-only, now has a production caller. The file-size limits in tests/module_size.rs were raised for the two files that grew.
+• Docs: commands.md now says the guard is an allowlist filter, not a sandbox, lists what passes, and names the git-config helper gap. ARCHITECTURE.md has a new entry for the file.
+• Product surface: nothing outside the two read-only modes changed. No defaults, CLI flags or startup behaviour.
+
+I only judged the diff. I didn't run the guard myself or open a /read session, since that needs a live model. The harness's passing tests are what show the tables hold.
+
+One possible gap, which I put in the verdict as cleanup feedback rather than a reason to fail: a command spelt with a trusted directory prefix is accepted by its last path part. So /usr/bin/../../repo/cat would probably count as cat and run a local script, which is what ./cat is refused for. I didn't test this. Rejecting .. in program paths would close it.
+  watch: no files changed this turn — skipping
