@@ -30,10 +30,15 @@
 //! `YOYO_SUBPROCESS_ENV_SCRUB=0` (or `false`) turns it off
 //! ([`hook_scrub_enabled_from`]). The model's bash keeps the opt-in decision
 //! ([`scrub_enabled_from`]) unchanged, because a user running yoyo (or a
-//! provider-calling test suite) from inside it needs the key. `/run`, `/bg`,
-//! `/watch`, and sub-agent child bash (built from
-//! yoagent's own `BashTool`, not this constructor) still inherit the full
-//! environment; they stay on #1064.
+//! provider-calling test suite) from inside it needs the key. Day 279: the
+//! shell commands the user types (`/run`, `!`, `yoyo run` through
+//! `commands_run::run_shell_command`, and `/bg run` through
+//! `BackgroundJobTracker::launch`) take the same opt-in list
+//! ([`scrub_vars_for_session`]), not the hooks' default-on one: they are the
+//! user's own commands, like the model's bash. `/watch`, the `/goal` verify
+//! command, and sub-agent child bash (built from yoagent's own `BashTool`,
+//! not this constructor) still inherit the full environment; they stay on
+//! #1064.
 
 /// The opt-in switch, read once when the session's bash tool is built.
 pub(crate) const SCRUB_ENV_VAR: &str = "YOYO_SUBPROCESS_ENV_SCRUB";

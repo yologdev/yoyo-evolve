@@ -265,15 +265,30 @@ fn spawn_stream_reader<R: std::io::Read + Send + 'static>(
 }
 
 /// Run a shell command, streaming output in real-time and returning a [`RunResult`].
+///
+/// Reaches `/run`, `!<command>` and the shell's `yoyo run`. The child gets the
+/// same opt-in credential scrub as the model's bash tool (#1064): with
+/// `YOYO_SUBPROCESS_ENV_SCRUB=1` the provider API keys are removed from it.
 pub fn run_shell_command(cmd: &str) -> RunResult {
+    run_shell_command_with(cmd, &[], &crate::subprocess_env::scrub_vars_for_session())
+}
+
+/// [`run_shell_command`] with the child's extra environment and scrub list
+/// passed in, so a test can hand the child a canary credential without
+/// mutating the process-wide environment. `extra_env` is applied first, so a
+/// name in both is removed.
+fn run_shell_command_with(cmd: &str, extra_env: &[(&str, &str)], scrub: &[&str]) -> RunResult {
     use std::process::{Command, Stdio};
 
     let start = std::time::Instant::now();
-    let child = Command::new("sh")
+    let mut command = Command::new("sh");
+    command
         .args(["-c", cmd])
+        .envs(extra_env.iter().copied())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+        .stderr(Stdio::piped());
+    crate::subprocess_env::apply_scrub_std(&mut command, scrub);
+    let child = command.spawn();
 
     let mut child = match child {
         Ok(c) => c,
@@ -963,6 +978,35 @@ mod tests {
     fn test_run_shell_command_line_splitting_matches_bufread_lines() {
         let result = run_shell_command("printf 'a\\r\\nb\\n\\nc'");
         assert_eq!(result.stdout, "a\nb\n\nc");
+    }
+
+    /// #1064: `/run` and `!` honour the scrub list the way the model's bash
+    /// tool does. The canary is set on the child only (no `set_var`), so the
+    /// only thing that can make it vanish is the scrub at the spawn site.
+    fn run_scrub_canary(scrub: &[&str]) -> String {
+        let env = [
+            ("ANTHROPIC_API_KEY", "sk-run-canary"),
+            ("YOYO_TEST_PLAIN_VAR", "plain-value"),
+        ];
+        let result = run_shell_command_with(
+            "echo \"${ANTHROPIC_API_KEY:-absent} ${YOYO_TEST_PLAIN_VAR:-absent}\"",
+            &env,
+            scrub,
+        );
+        assert_eq!(result.exit_code, 0, "stderr: {}", result.stderr);
+        result.stdout.trim().to_string()
+    }
+
+    #[test]
+    fn run_child_loses_the_provider_key_when_scrub_lists_it() {
+        let names = crate::subprocess_env::credential_vars();
+        assert!(names.contains(&"ANTHROPIC_API_KEY"), "{names:?}");
+        assert_eq!(run_scrub_canary(&names), "absent plain-value");
+    }
+
+    #[test]
+    fn run_child_keeps_the_provider_key_with_an_empty_scrub_list() {
+        assert_eq!(run_scrub_canary(&[]), "sk-run-canary plain-value");
     }
 
     #[test]

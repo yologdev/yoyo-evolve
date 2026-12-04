@@ -357,6 +357,12 @@ it, with a different default per kind of program:
   because anything that needs the key from inside bash, such as running
   yoyo (or another tool that calls your provider) from yoyo's own bash,
   fails with the scrub on.
+- **Shell commands you type (`/run`, `!<command>`, `/bg run`, and
+  `yoyo run` from your shell): opt-in, the same switch as the model's
+  `bash` tool.** These are your own commands, so by default they inherit
+  your environment, key included. With `YOYO_SUBPROCESS_ENV_SCRUB=1` (or
+  `true`) they start with the provider keys unset, exactly like the model's
+  `bash`.
 - **MCP stdio servers (`--mcp`, `[mcp_servers.*]`): scrubbed by default,
   like hooks.** A stdio server is a third-party program named in your config
   or the repository's, so it starts with the provider keys unset. The same
@@ -373,9 +379,9 @@ it, with a different default per kind of program:
   A server that used to pick up your key silently from the environment will
   now fail its own calls until you give it the key this way (or set the
   variable to `0`). The tools yoyo shows the model are unchanged.
-- **Not covered yet:** `/run`, `!`, `/bg`, `/watch` and sub-agent bash still
-  inherit the full environment (tracked in
-  [#1064](https://github.com/yologdev/yoyo-evolve/issues/1064)).
+- **Not covered yet:** `/watch`, sub-agent bash and the `/goal` verify
+  command still inherit the full environment even with the scrub on
+  (tracked in [#1064](https://github.com/yologdev/yoyo-evolve/issues/1064)).
 - `GITHUB_TOKEN` and `GH_TOKEN` are always kept, so `gh` still works.
 
 ## A repository cannot choose where your API key goes

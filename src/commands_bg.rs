@@ -57,7 +57,27 @@ impl BackgroundJobTracker {
     }
 
     /// Spawn a command in the background. Returns the job ID.
+    ///
+    /// The job's shell gets the same opt-in credential scrub as the model's
+    /// bash tool (#1064): with `YOYO_SUBPROCESS_ENV_SCRUB=1` the provider API
+    /// keys are removed from it.
     pub fn launch(&self, command: &str) -> u32 {
+        self.launch_with(
+            command,
+            Vec::new(),
+            crate::subprocess_env::scrub_vars_for_session(),
+        )
+    }
+
+    /// [`Self::launch`] with the child's extra environment and scrub list
+    /// passed in, so a test can hand the job a canary credential without
+    /// mutating the process-wide environment.
+    fn launch_with(
+        &self,
+        command: &str,
+        extra_env: Vec<(String, String)>,
+        scrub: Vec<&'static str>,
+    ) -> u32 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let output = Arc::new(Mutex::new(String::new()));
         let finished = Arc::new(AtomicBool::new(false));
@@ -85,7 +105,12 @@ impl BackgroundJobTracker {
         let group = Arc::clone(&job.group);
 
         let handle = tokio::spawn(async move {
-            run_background_command(&cmd_string, out, fin, code, rt, job_start, group).await;
+            let spawn = BgSpawn {
+                command: cmd_string,
+                extra_env,
+                scrub,
+            };
+            run_background_command(spawn, out, fin, code, rt, job_start, group).await;
         });
 
         {
@@ -334,8 +359,16 @@ async fn terminate_groups(groups: &mut [crate::tools::GroupKill], grace: std::ti
 pub(crate) const BG_HELD_OPEN_NOTE: &str = "[yoyo: the shell exited, but a background process it started still holds the output; anything it writes is appended below]";
 
 /// Run a shell command, streaming output into the shared buffer.
+/// What a background job's shell runs, and the environment changes applied
+/// to it: `extra_env` first, then `scrub` (so a name in both is removed).
+struct BgSpawn {
+    command: String,
+    extra_env: Vec<(String, String)>,
+    scrub: Vec<&'static str>,
+}
+
 async fn run_background_command(
-    command: &str,
+    spawn: BgSpawn,
     output: Arc<Mutex<String>>,
     finished: Arc<AtomicBool>,
     exit_code: Arc<std::sync::Mutex<Option<i32>>>,
@@ -350,16 +383,17 @@ async fn run_background_command(
     // background group that reads the terminal is stopped by SIGTTIN and
     // would sit "running" forever, so stdin is null on unix, the same pairing
     // as `StreamingBashTool` and yoagent.
-    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut std_cmd = std::process::Command::new("sh");
     #[cfg(unix)]
     {
         std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
         std_cmd.stdin(std::process::Stdio::null());
     }
+    std_cmd.envs(spawn.extra_env.iter().map(|(k, v)| (k, v)));
+    crate::subprocess_env::apply_scrub_std(&mut std_cmd, &spawn.scrub);
     let child = tokio::process::Command::from(std_cmd)
         .arg("-c")
-        .arg(command)
+        .arg(&spawn.command)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         // Backstop: an aborted job task drops the `Child`; kill `sh` then too.
@@ -771,6 +805,41 @@ mod tests {
         let id2 = tracker.launch("echo two");
         assert_eq!(id1, 1);
         assert_eq!(id2, 2);
+    }
+
+    // --- `/bg` honours the opt-in credential scrub like the bash tool (#1064) ---
+
+    /// The canary is set on the job's child only (no `set_var`), so the only
+    /// thing that can make it vanish is the scrub at the spawn site.
+    async fn bg_scrub_canary(scrub: Vec<&'static str>) -> String {
+        let tracker = create_tracker();
+        let env = vec![
+            ("ANTHROPIC_API_KEY".to_string(), "sk-bg-canary".to_string()),
+            ("YOYO_TEST_PLAIN_VAR".to_string(), "plain-value".to_string()),
+        ];
+        let id = tracker.launch_with(
+            "echo \"${ANTHROPIC_API_KEY:-absent} ${YOYO_TEST_PLAIN_VAR:-absent}\"",
+            env,
+            scrub,
+        );
+        wait_for_finish(&tracker, id).await;
+        let output = tracker.get_output(id).await.expect("job exists");
+        output.trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn bg_child_loses_the_provider_key_when_scrub_lists_it() {
+        let names = crate::subprocess_env::credential_vars();
+        assert!(names.contains(&"ANTHROPIC_API_KEY"), "{names:?}");
+        assert_eq!(bg_scrub_canary(names).await, "absent plain-value");
+    }
+
+    #[tokio::test]
+    async fn bg_child_keeps_the_provider_key_with_an_empty_scrub_list() {
+        assert_eq!(
+            bg_scrub_canary(Vec::new()).await,
+            "sk-bg-canary plain-value"
+        );
     }
 
     // --- signal deaths are named, `-1` no longer doubles as "could not wait" (#878) ---
