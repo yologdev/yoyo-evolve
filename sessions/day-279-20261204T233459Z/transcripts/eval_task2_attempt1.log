@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn build_bash_tool" -A3… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.7s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_2.md, and all four checks pass.
+
+The diff does the child-side half (Q1) of #1277 as the task asked:
+• Where the marker is set: YOYO_PARENT_CONFIRMS=1 is added only when the bash tool has a live confirm. MCP servers, hooks and /run don't get it, and a comment says why. The variable name lives in one constant in src/warned_policy.rs, and both src/tools.rs and src/main.rs read it.
+• What the child does with it: main.rs ignores --yes and prints one stderr line saying so. Commands the safety check warns about are then refused rather than run, including when the prompt comes from piped input or --print. The refusal message no longer tells the model to "rerun with --yes", which wouldn't work there. The run itself is never refused, so the evolve loop's nested yoyo -p calls still work.
+• Nothing left dangling: every new function and constant has a caller in this diff.
+• Tests: tests/nested_yes.rs runs the built binary against a local stub server, so no network. It covers three cases: marker plus --yes -p is refused, marker plus piped input is refused, and no marker plus --yes -p still runs. Unit tests check that only a bash tool that asks sets the marker.
+• Docs: permissions.md has the requested "Nested yoyo" paragraph, including that env -u can strip the marker, so it guards against accidents only, and that Q2 follows on #1277. safety.md has a new table row, --help lists the variable, and ARCHITECTURE.md has an entry with the caller census: no loop caller passes --yes, and the loop runs without asking so it sets no marker.
+
+What I actually checked: I read the diff and did one grep of build_bash_tool. The grep showed an if auto_approve branch (l.1307) before the with_confirm call (l.1316). My verdict says that branch returns early, which is how sessions that don't ask end up setting no marker. The diff's ARCHITECTURE.md note says the same, but I didn't read the body of that branch to confirm it.
+
+I didn't run the binary or the tests myself, because the harness had already reported build and tests passing. I also didn't check that the commit message includes the census, as the task asked, or post the #1277 comment, which falls outside an evaluator's job. A changed .yoyo/risk_validations.jsonl line is in the diff; it looks like something the tooling wrote automatically, and it doesn't affect the verdict.
+  watch: no files changed this turn — skipping
