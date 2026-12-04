@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'Command::new' src/watch… ✓ (27ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.4s (2 ✓)
+
+Verdict: PASS. I've written it to session_plan/eval_task_2.md.
+
+What I checked: I read the diff and ran one search for every place these files start a child process. I did not re-run the test suite or try /watch or /goal verify by hand.
+
+• The fix is in the right places:
+  • /watch gets it inside src/watch_wait.rs, because src/watch.rs never starts a process itself. Every watch check runs through watch_wait, including the check after each turn, the fix loop's re-check and the automatic check after the model edits a file.
+  • /goal verify gets it in src/commands_goal.rs, at its one real spawn.
+  • Both use the opt-in key-removal list that /run uses, not the hooks' list, which is on by default.
+  • The only other spawn I found is a mkfifo used only by tests, and it was correctly left alone.
+• It works both ways: each spot has two tests that set a fake API key on the child process only. With the list, the child doesn't see the key; with an empty list, it does.
+• Nothing is left dangling:
+  • The new parameters are passed at every existing call.
+  • The new test file is wired in.
+  • No NEUTERED markers are left in src.
+  • The size limit for src/watch.rs was raised to 4444, which matches its actual line count.
+  • commands_goal.rs is 1998 lines, under the 2000-line cap.
+• Docs are updated: safety.md now lists /watch and /goal verify as covered when you opt in, and names only sub-agent bash as still open. ARCHITECTURE.md has a new entry recording what was found, what changed and what is still open.
+• No change for anyone who hasn't opted in: with YOYO_SUBPROCESS_ENV_SCRUB unset, the list is empty and no variables are removed.
+
+The changed files differ from the task's list in two ways, and both are justified: the /watch fix landed in src/watch_wait.rs instead of src/watch.rs, and the /goal tests went into a new file, src/commands_goal_scrub_tests.rs, to keep commands_goal.rs under the size cap.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

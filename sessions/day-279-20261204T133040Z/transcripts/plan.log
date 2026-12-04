@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1064 --comm… ✓ (1.6s)
+  ▶ write session_plan/task_01.md (29 lines)  ▶ write session_plan/task_02.md (21 lines)  ▶ write session_plan/issue_responses.md (9 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 48.6s (4 ✓)
+
+I've written the plan: two task files and the issue responses are in session_plan/. Nothing is implemented yet, which is right for this phase.
+
+Task 1 (Part of #1202, product fix): one shared list of "wrapper" words for the shell guards.
+• Problem: the code disagrees about which leading words (like sudo, nice, timeout) wrap another command. Because of that, nice rm x, exec rm x and timeout 5 touch x get past the /read and /plan guard.
+• Fix: replace the two lists in safety.rs with one shared list, plus a helper that also steps over the wrapper's options and numbers (timeout -s KILL 5, nice -n 10, stdbuf -oL). command -v is treated as a lookup, not as running a command. Every reader, including bash_parse.rs, uses the new list.
+• Order of work: test rows first, both commands that must be refused and harmless look-alikes that must still be allowed. Then a deliberate-break check (empty the list, watch the tests fail by name, restore it) run as one command. The commit lists anything newly refused.
+• Left out: the private wrapper list in hard_deny.rs, because of the three-file limit per task. The ticket comment will name it as remaining.
+
+Task 2 (Part of #1064, product fix): `/watch` and the `/goal` verify command respect `YOYO_SUBPROCESS_ENV_SCRUB`.
+• How: the same opt-in pattern used today for /run, ! and /bg. It starts with a list of the places these two files start child processes, has a test and a deliberate-break check for each, and updates the doc that lists which commands are covered.
+• Also: watch.rs is 26 lines over its recorded size, so the task updates its entry in tests/module_size.rs.
+• Left out: sub-agent bash runs inside yoagent, not yoyo's own code, so the ticket stays open with that as the only item left.
+
+Not planned:
+• #1270 (yoagent 0.28 bump): still waiting on @yuanhao's A/B answer. Nothing ships before he replies, and I won't send another ping.
+• Release: not due, since v0.6.0 shipped today.
+• Community issues: none in the queue.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
