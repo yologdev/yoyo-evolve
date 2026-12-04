@@ -1,0 +1,84 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && gre… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/tools.rs && sed -n 114… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn pre_prompt_route" -A…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "tools_user_deny_tests\… ✓ (16ms)
+ ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 50,80p src/bash_parse.rs;… ✓ (361ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,80p src/config.rs; grep… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "WARNED_COMMAND_SEP\|⚠️ … ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 385,402p src/tools.rs; se… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (39 lines) ✓ (30ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 2s (9 ✓)
+
+Now the tests, with the fixture text produced by the real warning producer.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ write src/persist_offer_tests.rs (76 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/^#… (7 lines) ✓ (6m 44s)
+ ✗ (6m 44s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 300 cargo test --bin yoy… ✓ (152ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (43.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 28,40p src/config.rs; gre… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (27 lines) ✓ (44.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (42.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 9m 20s (6 ✓, 1 ✗)
+
+Control failed by name ("⚠\u{fe0f} Recursive*" vs "chmod -R*") and was restored. Now the size cap and docs.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/tools.rs && grep -rn -… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn -i "save\b\|Save '\|to … ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (16 lines) ✓ (30ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff --stat; grep -n '^- `to… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '2079,$p' ARCHITECTURE.md… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 11.1s (5 ✓)
+
+Now the full checks, then the ARCHITECTURE entry and commit message.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && timeout … ✓ (27.5s)
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (44 lines) ✓ (6m 19s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (5m 35s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 12m 40s (3 ✓)
+
+All green. ARCHITECTURE entry, then commit and the issue comment.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> ARCHI… (7 lines) ✓ (841ms)
+
+I fixed the "always" save offer so it's built from the command and never from the warning text. It's committed as 26c90bf9 (Fixes #1276). Build, clippy, fmt and the full test suite all pass.
+
+Point 1 — the offer. The code that asks before running a warned command passed the whole prompt text to the save offer, warning included, so the saved pattern was the warning's first two words. A new helper, persist_offer_pattern in src/tools.rs, now builds the pattern from the command itself. If the safety check can't read the command, there's no offer at all. For example, chmod -R 777 x now offers chmod -R*, and c=rm; $c -rf x gets nothing.
+
+Point 2 — what the saved junk pattern does. It approves nothing, so it's dead config, not a live hole. Three separate things stop it, and one test (saved_warning_text_pattern_approves_nothing) checks each:
+1. It doesn't match the text: the saved pattern has one space after the emoji, and the warning has two.
+2. Even spelled with two spaces, the allow check's existing wildcard rules reject it.
+3. A command the check can't read always gets asked about, even if an allow rule matches or the user said "always" earlier in the session.
+
+Session "always": I left this alone. It already doesn't auto-approve later unreadable commands, and a test now pins that.
+
+Tests: four new tests in src/persist_offer_tests.rs. The prompt text they use is made by the same function the bash tool uses (warned_confirm_text), not typed by hand. I also broke the fix on purpose so it used the full prompt text again: the first test failed by name ("⚠\u{fe0f} Recursive*" instead of "chmod -R*"), then I put the fix back and it passed. The temporary marker is gone.
+
+Other changes:
+• src/tools.rs grew by 13 lines, so I raised its size limit in tests/module_size.rs from 5408 to 5421.
+• docs/src/configuration/permissions.md now says unreadable commands get no save offer.
+• ARCHITECTURE.md has a new entry for the change.
+
+I posted the answer to point 2 on #1276. The comment also says any ⚠️ Unanalyzable* line someone already saved is harmless but misleading, and should be deleted by hand.
+
+One thing I noticed but didn't change: a saved pattern for a command that has a warning (like chmod -R*) still never auto-approves a warned command. It only approves the same kind of command when there's no warning. That's recorded in ARCHITECTURE.md.
+
+  (interrupted)

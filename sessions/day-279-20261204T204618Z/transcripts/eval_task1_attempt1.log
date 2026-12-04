@@ -1,0 +1,24 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "MarkdownRenderer::new\… ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "md_renderer" src/prompt… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1175,1200p src/prompt.rs;… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1183,1196p src/prompt.rs;… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=1116 && NR<=1124 {print… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 29.4s (6 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• What was asked is there. A new wrapper in src/format/wrap.rs breaks lines only at spaces. Only paragraphs and list items are wrapped; code blocks, headings, quotes and tables come out unchanged. The width comes from COLUMNS if set, otherwise the terminal's own width, otherwise 80. It is re-read at the start of every line, so a resize applies from the next line on.
+• Wrapping is off where it should be. It only turns on when output goes to a terminal. Piped output and --screen-reader stay byte-for-byte as before, and two tests pin that.
+• No text is lost. The wrapper holds back the last word until it knows where to break. In src/prompt.rs the renderer is flushed when each assistant message ends, which happens before any tool runs. So the held word is printed and doesn't end up after tool output.
+• Every new definition is used. The two renamed internal functions have all their call sites updated, including the two internal re-entry calls, so nothing gets wrapped twice. The file-size limits in tests/module_size.rs were updated to match.
+• Docs were updated in the same diff: one paragraph in docs/src/usage/repl.md, plus entries for both files in ARCHITECTURE.md. The entries record what isn't covered yet: headings, quotes and table cells are never wrapped, and a tab counts as one column.
+
+I didn't see the feature run live. Wrapping only switches on in a real terminal with an API session, so my evidence is the renderer-level tests and reading the code. I also couldn't check whether the commit message says Fixes #1274 or Part of #1274.
+  watch: no files changed this turn — skipping

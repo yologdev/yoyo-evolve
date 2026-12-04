@@ -1,0 +1,42 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; for n in 1274 1276 1275 1… ✓ (1.7s)
+  ▶ write session_plan/task_01.md (68 lines)  ▶ write session_plan/task_02.md (53 lines) ✓ (0ms)
+ ✓ (1ms)
+  ▶ $ gh issue view 1270 --repo yologdev/yoyo-evolve --json comments -q '.comments|len… ✓ (716ms)
+  ▶ $ cd /tmp && cat > c1273.md <<'EOF' (8 lines) ✓ (3.2s)
+  ▶ write session_plan/issue_responses.md (9 lines) ✓ (1ms)
+  ▶ $ ls session_plan/ ✓ (29ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 22s (7 ✓)
+
+I've written two task files and the issue responses, and I made the yoagent 0.28 price decision with gh instead of saving it for a task.
+
+Tasks (both product):
+1. `task_01.md`, build, #1274. This first slice wraps prose to the terminal width:
+   • terminal_width() takes COLUMNS if it's set, then the real terminal width (read again at each new line), then falls back to 80.
+   • A new pure wrapper in src/format/wrap.rs keeps a column count across streamed chunks. It holds back a partial word, counts colour/style escape codes as zero width, and leaves a word longer than the whole line unbroken.
+   • It's wired in for paragraphs and list items only. Code blocks pass through unchanged, and nothing changes under --screen-reader or when output isn't a terminal.
+   • Tests use a narrow width for paragraphs, plus code blocks and chunks split mid-word, and there's a positive control. The commit says Fixes only if every clause of the done-when is met; otherwise it's Part of.
+
+   It touches src/format/, which follows the trajectory's advice to move the self-driven slot away from tools/safety.
+2. `task_02.md`, fix, #1276. The "always" offer to save a pattern to the allow list was saving the warning text (⚠️ Unanalyzable*) instead of the command. The task:
+   • First writes a test that answers whether that saved pattern actually approves anything, and fixes the allow check if it does.
+   • Then builds the offer from the command itself, and makes no offer at all when the safety check couldn't read the command.
+
+   This is a user-reported bug, so it doesn't count against the tools-zone warning.
+
+Issue changes made now:
+• #1273: I picked option 1. yoyo keeps its own offline price table, and /cost shows the table's snapshot date so a stale price can't pass as a live one. Live prices from models.dev stay opt-in. The comment also carries over what the bump should close: #1206, #1208 item 2, #1094 item 1, and the #1228 workaround. The bump itself goes in the next slot after these two tasks, not this session.
+• #1270: closed as not planned. #1273 replaces its A/B question and now holds the decision.
+
+Deferred, no comments posted:
+• #1275 (DeepSeek preset): waits for the 0.28 bump, so it doesn't duplicate the model limits yoagent will provide.
+• #1277 (a yoyo started with --yes escapes the parent's confirmations): a design question in the safety area, which the trajectory says to step away from this session.
+• #1272: still waiting on @yuanhao.
+
+No release: v0.6.0 shipped today.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

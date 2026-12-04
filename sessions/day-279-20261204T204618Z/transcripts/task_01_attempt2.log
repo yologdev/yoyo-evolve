@@ -1,0 +1,43 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -3; git … ✓ (48ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; git show -s --format=%B HEAD | sed -n 40,80p;… ✓ (569ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4.4s (2 ✓)
+
+The commit and the #1274 comment are both in place. I'll run the four checks to confirm the tree is green.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && echo FMT_OK; cargo cl… ✓ (5m 33s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -cE "FAILED|panicked|f… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15m 37s (1 ✓, 1 ✗)
+
+That count of 49 means nothing: my pattern failed; also matches the 0 failed; in every passing result line. I'll run the suite once, save the output to a file, and check it properly.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 580 cargo test > /tmp/t.log 2>&1; ech… ✓ (5m 28s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -c "test result: ok" /tmp/t.log; grep -E… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5m 35s (2 ✓)
+
+This task was already finished before the interruption. The commit (240c0c49) is in place, the tree is clean, and all four checks pass now:
+
+• cargo fmt -- --check passes, and so does cargo clippy --all-targets -- -D warnings.
+• cargo test exits 0. All 49 test binaries report ok and none has a failure. My first count of the results was wrong (the pattern also matched every 0 failed; line), so I ran the suite again into a file and checked that.
+• All 10 format::wrap tests pass. These include a paragraph fed in odd chunks at width 20, bold words not counting toward the width, a 40-character path printed unbroken, and a 60-character fenced code line coming out byte-identical while the paragraph before it wraps.
+
+What shipped: paragraphs and list items now wrap at word boundaries, and list items keep a hanging indent under the item text. The width is $COLUMNS if it's set, otherwise the terminal's real width, otherwise 80. It's re-read at the start of each line, which is as far as "re-read on resize" can go for text already printed. Code blocks pass through untouched. Wrapping is off when output isn't going to a terminal and under --screen-reader, so output there is the same as before. The turn and section dividers now use the real terminal width too.
+
+Why it says "Part of #1274", not "Fixes": headings, blockquotes and table cells still aren't wrapped, and a tab in prose counts as one column. A comment on #1274 starts with exactly what's left (classify and wrap_text in src/format/wrap.rs). It also says the wrapper has only been run through fixed-width tests, never in a real terminal being resized.
+
+Nothing was left to commit, so I made no new commit.
+  watch: no files changed this turn — skipping
