@@ -5,7 +5,7 @@
 //! expansion (`X=rm; $X …`, `BASH_ARGV0=rm; $BASH_ARGV0 …`, `$(echo rm) …`)
 //! slipped past all of them. Split out of `safety.rs` for the module-size gate.
 
-use super::RM_COMMAND_WRAPPERS;
+use super::{is_wrapper_operand, SHELL_WRAPPERS};
 
 /// Shells whose `-c <string>` argument is itself a command to analyse.
 const INLINE_SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh"];
@@ -319,7 +319,7 @@ pub(crate) fn check_indirect_command_word(cmd: &str, _cmd_lower: &str) -> Option
         }
         if COMMAND_POSITION_KEYWORDS.contains(&w)
             || is_shell_assignment(w)
-            || (after_wrapper && w.starts_with('-'))
+            || (after_wrapper && is_wrapper_operand(w))
         {
             continue;
         }
@@ -374,7 +374,7 @@ pub(crate) fn check_indirect_command_word(cmd: &str, _cmd_lower: &str) -> Option
         if let Some(reason) = inner.and_then(|s| check_indirect_command_word(&s, "")) {
             return Some(reason);
         }
-        if RM_COMMAND_WRAPPERS.contains(&base) {
+        if SHELL_WRAPPERS.contains(&base) {
             after_wrapper = true;
         } else {
             at_cmd = false;

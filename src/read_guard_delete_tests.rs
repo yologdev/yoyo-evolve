@@ -90,6 +90,27 @@ const MUST_REFUSE: &[&str] = &[
     "command eval touch x",
     // A backslash-escaped name is the command too (argv re-spelling).
     "\\rm x",
+    // #1202 wrapper rows (Day 279): one wrapper list, with the wrapper's own
+    // options and numeric arguments stepped over (`safety::SHELL_WRAPPERS`).
+    "nice rm x",
+    "nice -n 10 rm x",
+    "nice -10 rm x",
+    "exec rm x",
+    "timeout 5 touch x",
+    "timeout -s KILL 5 rm x",
+    "timeout --kill-after=2 5s rm x",
+    "stdbuf -oL tee f",
+    "doas rm x",
+    "builtin echo hi > f",
+    "ionice -c3 rm x",
+    "ionice -c 2 -n 7 rm x",
+    "setsid rm x",
+    "noglob rm x",
+    "sudo -u root touch x",
+    "env -u HOME touch x",
+    "xargs -n 1 touch",
+    "find . | xargs -0 rm",
+    "chrt -f 10 rm x",
 ];
 
 /// Reads that merely mention a delete verb. These must stay allowed, or the
@@ -122,6 +143,17 @@ const MUST_ALLOW: &[&str] = &[
     "echo 'bash -c \"touch x\"'",
     "grep -rn \"eval\" src",
     "echo \"rm x\"",
+    // #1202 wrapper near-misses: a lookup, a wrapped read, a mention.
+    "command -v rm",
+    "command -V touch",
+    "time ls",
+    "nice ls",
+    "nice -n 10 ls",
+    "timeout 5 cat f",
+    "echo nice rm x",
+    "grep -rn timeout src",
+    "sudo -u root ls",
+    "env -u HOME ls",
 ];
 
 #[test]

@@ -297,10 +297,9 @@ fn benign_exit_note(command: &str, exit_code: i32) -> Option<&'static str> {
         return None;
     }
     // Same command-word rule `safety::detect_write_command` uses: step over
-    // leading `VAR=value` assignments and wrapper words.
-    let word = command
-        .split_whitespace()
-        .find(|t| !t.contains('=') && !crate::safety::COMMAND_WRAPPERS.contains(t))?;
+    // leading `VAR=value` assignments, wrapper words and their arguments.
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let word = words[crate::safety::wrapped_command_index(&words)?];
     // `/usr/bin/grep` is still grep.
     let word = word.rsplit('/').next().unwrap_or(word);
     BENIGN_EXITS

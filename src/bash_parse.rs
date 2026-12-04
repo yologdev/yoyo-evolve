@@ -464,8 +464,9 @@ fn eval_in_command_position(node: tree_sitter::Node, src: &str) -> Option<String
                     .to_string(),
             );
         }
-        let skip = crate::safety::RM_COMMAND_WRAPPERS.contains(&base)
-            || (word.kind() != "command_name" && (lexed.starts_with('-') || lexed.contains('=')));
+        let skip = crate::safety::SHELL_WRAPPERS.contains(&base)
+            || (word.kind() != "command_name"
+                && (lexed.contains('=') || crate::safety::is_wrapper_operand(&lexed)));
         if !skip {
             return None;
         }
@@ -551,9 +552,8 @@ fn dash_c_script(node: tree_sitter::Node, src: &str) -> Option<DashC> {
         let w = words.next()?;
         let word = plain(w)?;
         let base = word.rsplit('/').next().unwrap_or("").to_string();
-        let wrapper = crate::safety::RM_COMMAND_WRAPPERS.contains(&base.as_str())
-            || crate::safety::COMMAND_WRAPPERS.contains(&base.as_str())
-            || (!first && (word.starts_with('-') || word.contains('=')));
+        let wrapper = crate::safety::SHELL_WRAPPERS.contains(&base.as_str())
+            || (!first && (word.contains('=') || crate::safety::is_wrapper_operand(&word)));
         first = false;
         if !wrapper {
             break base;

@@ -32,7 +32,9 @@
 use std::sync::LazyLock;
 
 mod indirect_command;
+mod shell_wrappers;
 pub(crate) use indirect_command::{check_indirect_command_word, user_deny_spelling_refusal};
+pub(crate) use shell_wrappers::{is_wrapper_operand, wrapped_command_index, SHELL_WRAPPERS};
 
 use regex::Regex;
 
@@ -313,13 +315,6 @@ fn check_fd_redirect(cmd: &str, _cmd_lower: &str) -> Option<String> {
     None
 }
 
-/// Shell wrappers that run their argument as a command, so the word after
-/// them (and after their `-flag` / `VAR=value` words) is still in command
-/// position for [`normalise_rm_command_words`].
-pub(crate) const RM_COMMAND_WRAPPERS: &[&str] = &[
-    "sudo", "doas", "env", "command", "builtin", "exec", "nohup", "time", "nice",
-];
-
 /// Rewrite every command-position word that the shell would run as `rm` but
 /// that is not spelled `rm` — `\rm`, `'rm'`, `"rm"`, `r\m`, `/bin/'rm'` — to
 /// its dequoted form, so the `rm `-needle scan in [`check_rm_destruction`]
@@ -330,7 +325,7 @@ pub(crate) const RM_COMMAND_WRAPPERS: &[&str] = &[
 /// from a word before running it, so all of those spellings delete exactly
 /// what `rm` does, and every one of them passed the guard. Only words in
 /// command position are rewritten (start of command, after a separator, or
-/// after a [`RM_COMMAND_WRAPPERS`] wrapper and its flags/assignments), so an
+/// after a [`SHELL_WRAPPERS`] wrapper and its options/assignments/numbers), so an
 /// argument that merely *mentions* rm — `grep "rm" -r /etc` — stays an
 /// argument. Limit, stated: a quoted word nested inside another command's
 /// string (`bash -c "\rm -rf /"`) is not in command position here and is
@@ -368,12 +363,13 @@ fn normalise_rm_command_words(cmd: &str) -> Option<String> {
         at_cmd = if word.ends_with(';') || word.ends_with('&') || word.ends_with('|') {
             after_wrapper = false;
             true
-        } else if in_cmd_pos && RM_COMMAND_WRAPPERS.contains(&base) {
+        } else if in_cmd_pos && SHELL_WRAPPERS.contains(&base) {
             after_wrapper = true;
             true
-        } else if (at_cmd || after_wrapper)
-            && split == 0
-            && (tail.starts_with('-') || (tail.contains('=') && !tail.starts_with('=')))
+        } else if split == 0
+            && ((at_cmd && tail.contains('=') && !tail.starts_with('='))
+                || (at_cmd && tail.starts_with('-'))
+                || (after_wrapper && is_wrapper_operand(tail)))
         {
             true
         } else {
@@ -2055,11 +2051,6 @@ fn git_write_subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
     }
 }
 
-/// Wrapper tokens skipped when locating the actual command of a segment
-/// (`sudo touch x` is still a `touch`). `xargs` is included so piped
-/// fan-outs like `find | xargs touch` are caught too.
-pub(crate) const COMMAND_WRAPPERS: &[&str] = &["sudo", "env", "command", "nohup", "time", "xargs"];
-
 /// Replace quoted regions and backslash-escaped characters with spaces so
 /// that a `>` (or a write verb) inside a string literal — `echo "use >
 /// carefully"` — is never mistaken for a real redirection. The returned
@@ -2282,9 +2273,14 @@ pub fn detect_write_command(cmd: &str) -> Option<String> {
     let stripped = strip_quoted_regions(cmd);
 
     for segment in stripped.split(SEGMENT_BREAKS) {
-        let mut tokens = segment.split_whitespace();
-        let cmd_token = tokens.find(|t| !COMMAND_WRAPPERS.contains(t) && !t.contains('='));
-        let Some(cmd_token) = cmd_token else { continue };
+        // The command behind any wrappers and their arguments (#1202:
+        // `nice rm x`, `timeout 5 touch x`), via the one wrapper list.
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let Some(at) = wrapped_command_index(&words) else {
+            continue;
+        };
+        let cmd_token = words[at];
+        let tokens = words[at + 1..].iter().copied();
         // Basename, so full-path invocations (`/usr/bin/touch`) are caught.
         let base = cmd_token.rsplit('/').next().unwrap_or(cmd_token);
         if WRITE_VERBS.contains(&base) {
@@ -2373,10 +2369,14 @@ pub fn detect_git_redirection_escape(
     }
 
     for segment in stripped.split(SEGMENT_BREAKS) {
-        let mut tokens = segment.split_whitespace();
-        // Locate the command token, skipping wrappers and env assignments.
-        let cmd_token = tokens.find(|t| !COMMAND_WRAPPERS.contains(t) && !t.contains('='));
-        let Some(cmd_token) = cmd_token else { continue };
+        // Locate the command token, skipping wrappers, their arguments and
+        // env assignments.
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let Some(at) = wrapped_command_index(&words) else {
+            continue;
+        };
+        let cmd_token = words[at];
+        let tokens = words[at + 1..].iter().copied();
         // Basename, so `/usr/bin/git` is still git.
         let base = cmd_token.rsplit('/').next().unwrap_or(cmd_token);
         if base != "git" {
@@ -4348,7 +4348,9 @@ mod assignment_prefix_guards {
     //!
     //! The mechanism being pinned is the command-word search in
     //! [`detect_write_command`]:
-    //! `tokens.find(|t| !COMMAND_WRAPPERS.contains(t) && !t.contains('='))`.
+    //! `tokens.find(|t| !COMMAND_WRAPPERS.contains(t) && !t.contains('='))`
+    //! (superseded Day 279, #1202: now `shell_wrappers::wrapped_command_index`,
+    //! which keeps the any-`=` skip and also steps over wrapper arguments).
     //! A token carrying `=` is stepped over, so `git`/`touch` is still found,
     //! and `git_write_subcommand` receives an argv already positioned past
     //! `git` — which is why #838's subcommand rule runs normally under a
