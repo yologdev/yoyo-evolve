@@ -1298,6 +1298,11 @@ impl AgentTool for ReadModeGuardTool {
                                      verified as read-only ({why}). Plain read-only commands \
                                      are allowed."
                                 ),
+                                ReadGuardRefusal::NotShownReadOnly(what) => format!(
+                                    "{what} was blocked: /read and /plan only run commands yoyo \
+                                     can show are read-only (read programs such as cat, grep, \
+                                     rg, ls, find, sed -n, and git log/diff/show/status)."
+                                ),
                             };
                             return Err(yoagent::types::ToolError::Failed(format!(
                                 "{} is active — {why} {}",
@@ -1326,6 +1331,9 @@ pub(crate) enum ReadGuardRefusal {
     /// It parses, but what runs is decided at run time (`eval`, `$cmd x`,
     /// `bash -c "$X"`, `sh -c` nested past the cap), so it fails closed too.
     Unverifiable(String),
+    /// The denylist found nothing, but a program (or its argv) is not on the
+    /// read-only allowlist (`safety::read_only_refusal`, #1202), so it fails closed.
+    NotShownReadOnly(String),
 }
 
 /// The read/plan guard's whole verdict on a bash command, shared by the guard
@@ -1334,7 +1342,8 @@ pub(crate) enum ReadGuardRefusal {
 /// `bash_parse::read_guard_units` lists: the text pass reads `{ touch y; }`,
 /// `if …; then rm x; fi` and `! rm x` as led by `{`/`then`/`!` and let them
 /// through (Day 279), and it never saw inside `bash -c "touch x"`, behind
-/// `eval`, or past a quoted name (`"rm" x`) (#1202 step 3).
+/// `eval`, or past a quoted name (`"rm" x`) (#1202 step 3). Last, when the
+/// denylist finds nothing, the allowlist must show every program read-only.
 pub(crate) fn read_guard_refusal(cmd: &str) -> Option<ReadGuardRefusal> {
     use crate::bash_parse::{read_guard_units, ReadUnitsIssue};
     let classify = |c: &str| {
@@ -1343,7 +1352,9 @@ pub(crate) fn read_guard_refusal(cmd: &str) -> Option<ReadGuardRefusal> {
             .or_else(|| crate::safety::detect_write_command(c).map(ReadGuardRefusal::Writes))
     };
     classify(cmd).or_else(|| match read_guard_units(cmd) {
-        Ok(units) => units.iter().find_map(|unit| classify(unit)),
+        Ok(units) => units.iter().find_map(|unit| classify(unit)).or_else(|| {
+            crate::safety::read_only_refusal(cmd).map(ReadGuardRefusal::NotShownReadOnly)
+        }),
         Err(ReadUnitsIssue::Parse(_)) => Some(ReadGuardRefusal::Unparsed),
         Err(ReadUnitsIssue::Unanalyzable(why)) => Some(ReadGuardRefusal::Unverifiable(why)),
     })
@@ -1371,8 +1382,9 @@ pub(crate) fn with_read_guard_arc(tool: Arc<dyn AgentTool>) -> Arc<dyn AgentTool
 
 /// Wrap the bash tool with read/plan-mode enforcement: while a blocking mode
 /// is on, commands flagged by the destructive-pattern classifier OR the
-/// write-command detector (`safety::detect_write_command`) are refused;
-/// read-only commands pass through.
+/// write-command detector (`safety::detect_write_command`) are refused, and so
+/// is any command the allowlist (`safety::read_only_refusal`, #1202) cannot
+/// show is read-only; see [`read_guard_refusal`].
 pub(crate) fn with_read_guard_bash(tool: Box<dyn AgentTool>) -> Box<dyn AgentTool> {
     Box::new(ReadModeGuardTool {
         inner: Arc::from(tool),

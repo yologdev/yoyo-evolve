@@ -27,10 +27,10 @@ pub enum ParseIssue {
     HasError,
 }
 
-/// Source text of every simple command in `cmd`, outermost first. Test-only:
-/// it pins what the tree calls a command; production reads the wider
-/// `extract_check_units`.
-#[cfg(test)]
+/// Source text of every simple command in `cmd`, outermost first: what the
+/// tree calls a command. The /read and /plan allowlist
+/// (`safety::read_only_programs`) reads it, since it judges programs, not
+/// pipelines; the deny pass reads the wider check units.
 pub fn extract_simple_commands(cmd: &str) -> Result<Vec<String>, ParseIssue> {
     collect_nodes(cmd, &["command"])
 }
@@ -745,7 +745,6 @@ pub(crate) fn tree_allow_verdict(
     }
 }
 
-#[cfg(test)]
 fn collect_nodes(cmd: &str, kinds: &[&str]) -> Result<Vec<String>, ParseIssue> {
     let mut out = Vec::new();
     walk_nodes(cmd, kinds, &mut |text, _| out.push(text.to_string()))?;
