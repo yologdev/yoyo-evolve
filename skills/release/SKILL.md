@@ -7,7 +7,7 @@ status: active
 score: 0.66
 uses: 3
 wins: 3
-last_used: "2026-11-19T13:58:16Z"
+last_used: "2026-12-04T03:07:04Z"
 last_evolved: "2026-10-06"
 parent_pattern_key: null
 keywords: ["cargo publish", "cargo publish --dry-run", "git tag v", "publish to crates", "release cadence"]
