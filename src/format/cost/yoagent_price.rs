@@ -75,6 +75,54 @@ pub(crate) fn yoyo_price_table() -> &'static yoagent::provider::PriceTable {
     })
 }
 
+/// The snapshot date of yoyo's own price table: the `YYYY-MM-DD` that leads
+/// `prices.json`'s comment as `snapshot YYYY-MM-DD:` (#1273). It lives in the
+/// comment, not a key of its own, because yoagent's strict parser refuses
+/// unknown keys and the file must stay loadable as a `YOAGENT_PRICES` file.
+/// Pinned by `cost_snapshot_line_reads_the_table_date`; the date is written
+/// only in `prices.json`, so re-dating the table re-dates `/cost`.
+pub(crate) fn yoyo_price_snapshot() -> &'static str {
+    static DATE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DATE.get_or_init(|| {
+        let file: serde_json::Value = serde_json::from_str(include_str!("prices.json"))
+            .expect("src/format/cost/prices.json is compiled in and must parse");
+        file["comment"]
+            .as_str()
+            .and_then(|c| c.strip_prefix("snapshot "))
+            .and_then(|c| c.split_once(':'))
+            .map(|(date, _)| date.to_string())
+            .expect("prices.json's comment must lead with 'snapshot YYYY-MM-DD:'")
+    })
+}
+
+/// The line `/cost` prints beside a figure priced from yoyo's own table, or
+/// `None` when that table did not price `model` (#1273): a `[model_pricing]`
+/// override, a `YOAGENT_PRICES` rate that differs from ours, an id only the
+/// hand rows in cost.rs price, or no price at all. yoagent's resolved table
+/// does not say which layer an entry came from, so "ours priced it" is read
+/// as "the rate in effect is the one `prices.json` lists for the id".
+pub(crate) fn price_snapshot_line_with(
+    overrides: &crate::config::ModelPricingOverrides,
+    model: &str,
+) -> Option<String> {
+    if overrides.lookup(model).is_some() {
+        return None;
+    }
+    let id = super::strip_router_prefix(model);
+    let ours = unique_cost_for_id(yoyo_price_table(), id).map(|c| cost_row(&c))?;
+    (yoagent_price_row(id) == Some(ours)).then(|| {
+        format!(
+            "rates: yoyo's offline price table, snapshot {} (a YOAGENT_PRICES file or [model_pricing] overrides it)",
+            yoyo_price_snapshot()
+        )
+    })
+}
+
+/// `price_snapshot_line_with` under the user's configured overrides.
+pub(crate) fn price_snapshot_line(model: &str) -> Option<String> {
+    price_snapshot_line_with(super::model_pricing_overrides(), model)
+}
+
 /// yoyo's table price for `id` as `/cost` bills it, for tests that pin a
 /// table-priced row: read from `yoyo_price_table()`, never hand-typed, so a
 /// re-priced row in `prices.json` moves the expectation with it.

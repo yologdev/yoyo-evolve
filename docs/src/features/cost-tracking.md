@@ -103,7 +103,10 @@ source and date), for every model id that table lists. That table was taken from
 0.27.9's bundled snapshot on 2026-12-04 with every rate unchanged, and is yoyo's since
 (#1273: yoagent 0.28 no longer bundles one); from Day 251 to Day 279 yoyo read yoagent's
 snapshot directly. A `YOAGENT_PRICES` file (yoagent's price-override JSON, same format)
-still overrides its entries. Only for ids that table does not price does yoyo
+still overrides its entries. When the session model is priced from that table, `/cost`
+adds a line naming the table's snapshot date (`rates: yoyo's offline price table, snapshot
+2026-12-04 ...`), so a rate that has since moved reads as a dated rate rather than a current
+one; the line is absent when an override or another table priced the model. Only for ids that table does not price does yoyo
 fall back to its hand-coded rows below. That fallback is temporary: @yuanhao decided that
 yoyo reuses yoagent's prices instead of keeping its own (#1012), and yoyo's rows go
 once yoagent's live models.dev layer is wired in, because deleting them before that

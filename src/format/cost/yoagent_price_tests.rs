@@ -248,11 +248,14 @@ fn yoagent_prices_user_file_child() {
     let none = crate::config::ModelPricingOverrides::default();
     let row = |id: &str| crate::format::model_pricing_with(&none, id);
     let preset = yoagent::provider::ModelConfig::claude_opus_5_5().cost;
+    let line = |id: &str| super::price_snapshot_line_with(&none, id);
     println!(
-        "PRICE\topus\t{:?}\nPRICE\thaiku\t{:?}\nPRICE\tpreset\t{:?}",
+        "PRICE\topus\t{:?}\nPRICE\thaiku\t{:?}\nPRICE\tpreset\t{:?}\nPRICE\topus-line\t{:?}\nPRICE\thaiku-line\t{:?}",
         row("claude-opus-5-5"),
         row("claude-haiku-4-5"),
         preset.map(|c| (c.input_per_million, c.output_per_million)),
+        line("claude-opus-5-5"),
+        line("claude-haiku-4-5"),
     );
 }
 
@@ -299,4 +302,66 @@ fn a_yoagent_prices_user_file_beats_yoyos_price_table() {
     assert_eq!(field("preset"), "Some((99.0, 199.0))", "{stdout}");
     let haiku = super::yoagent_builtin_row("claude-haiku-4-5").expect("haiku in prices.json");
     assert_eq!(field("haiku"), format!("{:?}", Some(haiku)), "{stdout}");
+    // #1273: the dated line follows the layer that priced the id. The user's
+    // file priced opus, so /cost must not call its rate yoyo's snapshot;
+    // haiku still bills from prices.json, so its figure carries the date.
+    assert_eq!(field("opus-line"), "None", "{stdout}");
+    let want = super::price_snapshot_line_with(&Default::default(), "claude-haiku-4-5");
+    assert!(want.is_some(), "haiku must carry the line in the parent");
+    assert_eq!(field("haiku-line"), format!("{want:?}"), "{stdout}");
+}
+
+/// #1273 (Day 280): `/cost` dates a figure priced from yoyo's own table, and
+/// the date is read from `prices.json` (its comment's leading
+/// `snapshot YYYY-MM-DD:`), never typed a second time in src/. The expected
+/// date here is parsed from the file with serde_json independently of
+/// `yoyo_price_snapshot`, so re-dating the file moves both together, while a
+/// parser that drifts from the file's shape fails by name.
+#[test]
+fn cost_snapshot_line_reads_the_table_date() {
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("prices.json")).expect("prices.json is JSON");
+    let comment = file["comment"].as_str().expect("prices.json has a comment");
+    let (head, _) = comment
+        .split_once(':')
+        .expect("the comment leads with 'snapshot YYYY-MM-DD:'");
+    let date = head
+        .strip_prefix("snapshot ")
+        .expect("the comment leads with 'snapshot '");
+    assert_eq!(super::yoyo_price_snapshot(), date);
+    assert_eq!(date.len(), 10, "{date:?} is not YYYY-MM-DD");
+
+    // A table-priced id gets the line, carrying that date and the way out.
+    let none = crate::config::ModelPricingOverrides::default();
+    let line = super::price_snapshot_line_with(&none, "claude-haiku-4-5")
+        .expect("haiku is priced from prices.json");
+    assert!(line.contains(&format!("snapshot {date}")), "{line}");
+    assert!(line.contains("YOAGENT_PRICES"), "{line}");
+
+    // Near misses that must stay silent: an id nothing prices, an id only
+    // yoyo's hand rows in cost.rs price, and a `[model_pricing]` override.
+    assert_eq!(
+        super::price_snapshot_line_with(&none, "no-such-model-xyz"),
+        None
+    );
+    let hand_only = yoyo_exact_price_ids()
+        .into_iter()
+        .find(|id| super::yoagent_builtin_row(id).is_none())
+        .expect("cost.rs still has a hand row prices.json lacks");
+    assert!(
+        crate::format::model_pricing_with(&none, &hand_only).is_some(),
+        "{hand_only} must be priced (by the hand rows) for this near miss to mean anything"
+    );
+    assert_eq!(
+        super::price_snapshot_line_with(&none, &hand_only),
+        None,
+        "{hand_only}"
+    );
+    let overridden = crate::config::parse_model_pricing_from_config(
+        "[model_pricing.\"claude-haiku-4-5\"]\ninput = 1.0\noutput = 2.0\n",
+    );
+    assert_eq!(
+        super::price_snapshot_line_with(&overridden, "claude-haiku-4-5"),
+        None
+    );
 }

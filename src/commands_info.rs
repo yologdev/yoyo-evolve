@@ -647,6 +647,9 @@ pub fn handle_cost(session_total: &Usage, model: &str, messages: &[yoagent::Agen
                 println!("      cache read:  {}", format_cost(cr_cost));
             }
         }
+        if let Some(line) = crate::format::price_snapshot_line(model) {
+            println!("    {line}"); // #1273: a dated rate, not a timeless one
+        }
 
         // Per-turn breakdown
         let turn_costs = extract_turn_costs(messages, model);
