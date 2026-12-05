@@ -1291,8 +1291,12 @@ pub(crate) fn unknown_model_warning(provider: &str, model: &str) -> Option<Strin
     if known.is_empty() {
         return None;
     }
+    // #1275: a router's spelling of a model the vendor names differently.
+    let hint = crate::providers::vendor_id_for_router_spelling(provider, model)
+        .map(|id| format!(" {provider} serves this model as '{id}'; use --model {id}."))
+        .unwrap_or_default();
     Some(format!(
-        "{YELLOW}warning:{RESET} Unknown model '{model}' for provider '{provider}'. \
+        "{YELLOW}warning:{RESET} Unknown model '{model}' for provider '{provider}'.{hint} \
          Known models: {}. Proceeding anyway (custom models are valid).",
         known[..known.len().min(5)].join(", ")
     ))
@@ -3255,6 +3259,26 @@ mod tests {
                  'deepseek'. Known models: deepseek-flash, deepseek-v4-pro, deepseek-v4-flash. \
                  Proceeding anyway (custom models are valid)."
             ))
+        );
+        // #1275: OpenRouter's spelling of V4.1 Flash on provider deepseek names
+        // DeepSeek's own id, and stays a warning (the id is not rewritten).
+        assert_eq!(
+            unknown_model_warning("deepseek", "deepseek-v4.1-flash"),
+            Some(format!(
+                "{YELLOW}warning:{RESET} Unknown model 'deepseek-v4.1-flash' for provider \
+                 'deepseek'. deepseek serves this model as 'deepseek-flash'; use --model \
+                 deepseek-flash. Known models: deepseek-flash, deepseek-v4-pro, deepseek-v4-flash. \
+                 Proceeding anyway (custom models are valid)."
+            ))
+        );
+        // The hint is specific to that id: no other provider or id gets it.
+        assert_eq!(
+            crate::providers::vendor_id_for_router_spelling("openrouter", "deepseek-v4.1-flash"),
+            None
+        );
+        assert_eq!(
+            crate::providers::vendor_id_for_router_spelling("deepseek", "deepseek-v4-flash"),
+            None
         );
         // A provider with no list stays silent, so a wider rule cannot start
         // shouting at `custom`/`openrouter` users.

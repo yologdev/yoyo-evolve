@@ -326,3 +326,42 @@ fn cost_prices_dashed_and_dotted_opus_ids_alike() {
         assert_eq!(b, c, "{dotted}");
     }
 }
+
+/// #1275 (Day 280): DeepSeek V4.x behind OpenRouter takes DeepSeek's own
+/// documented limits (1,048,576-token window, 393,216-token output), not the
+/// generic guess and its 4096-token cap. Unlisted `deepseek/*` ids keep the guess.
+#[test]
+fn deepseek_v4_ids_on_openrouter_get_deepseeks_documented_limits() {
+    use crate::providers::openrouter_routed_preset;
+    for model in [
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4-pro",
+    ] {
+        let p = openrouter_routed_preset(model).unwrap_or_else(|| panic!("{model}: no preset"));
+        assert_eq!(p.context_window, 1_048_576, "{model}");
+        assert_eq!(p.max_tokens, 393_216, "{model}");
+        let c = create_model_config("openrouter", model, None);
+        assert_eq!(
+            (c.context_window, c.max_tokens),
+            (1_048_576, 393_216),
+            "{model}"
+        );
+        assert_ne!((c.context_window, c.max_tokens), guess(), "{model}");
+        assert!(!runs_on_guessed_limits("openrouter", model), "{model}");
+        assert_eq!(c.id, model, "the id sent to OpenRouter is the user's");
+        assert_eq!(c.provider, "openrouter");
+        assert_eq!(c.base_url, "https://openrouter.ai/api/v1");
+    }
+    for model in [
+        "deepseek/deepseek-r9",
+        "deepseek/deepseek-v4-flash:free",
+        "deepseek/",
+        "deepseek-v4-pro",
+    ] {
+        assert!(openrouter_routed_preset(model).is_none(), "{model}");
+    }
+    let c = create_model_config("openrouter", "deepseek/deepseek-r9", None);
+    assert_eq!((c.context_window, c.max_tokens), guess());
+    assert!(runs_on_guessed_limits("openrouter", "deepseek/deepseek-r9"));
+}

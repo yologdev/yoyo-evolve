@@ -237,17 +237,64 @@ pub(crate) fn openrouter_anthropic_preset_id(model: &str) -> Option<String> {
 /// respelled, and other vendors keep yoagent's refusal.
 pub(crate) fn openrouter_routed_preset(model: &str) -> Option<yoagent::provider::ModelConfig> {
     use yoagent::provider::ModelConfig;
-    ModelConfig::preset("openrouter", model).or_else(|| {
-        let id = model.strip_prefix("anthropic/")?;
-        let num = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-        let (head, minor) = id.rsplit_once('-')?;
-        if id.contains(':') || !num(minor) || !head.rsplit_once('-').is_some_and(|(_, m)| num(m)) {
-            return None;
-        }
-        let mut p = ModelConfig::preset("openrouter", &format!("anthropic/{head}.{minor}"))?;
-        (p.id, p.name) = (model.to_string(), model.to_string());
-        Some(p)
-    })
+    ModelConfig::preset("openrouter", model)
+        .or_else(|| {
+            let id = model.strip_prefix("anthropic/")?;
+            let num = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            let (head, minor) = id.rsplit_once('-')?;
+            if id.contains(':')
+                || !num(minor)
+                || !head.rsplit_once('-').is_some_and(|(_, m)| num(m))
+            {
+                return None;
+            }
+            let mut p = ModelConfig::preset("openrouter", &format!("anthropic/{head}.{minor}"))?;
+            (p.id, p.name) = (model.to_string(), model.to_string());
+            Some(p)
+        })
+        .or_else(|| openrouter_deepseek_preset(model))
+}
+
+/// The vendor's own id for a model `provider` rejects under a router's
+/// spelling (#1275): DeepSeek serves V4.1 Flash as `deepseek-flash`, and a
+/// live call with `deepseek-v4.1-flash` (OpenRouter's spelling, minus the
+/// prefix) returned 400 on 2026-12-05. The id is never rewritten; the
+/// "Unknown model" warning names the real one.
+pub(crate) fn vendor_id_for_router_spelling(provider: &str, model: &str) -> Option<&'static str> {
+    match (provider, model) {
+        ("deepseek", "deepseek-v4.1-flash") => Some("deepseek-flash"),
+        _ => None,
+    }
+}
+
+/// DeepSeek V4.x behind OpenRouter (#1275): yoagent 0.27.9 has no `deepseek`
+/// row in its OpenRouter vendor table, so these ids ran on the generic guess
+/// (128K window, 4096-token output). The limits are DeepSeek's own, read
+/// 2026-12-05: `GET https://api.deepseek.com/models` gives context_window
+/// 1,048,576 and max_output_tokens 393,216 (the "1M" / "384K" printed on
+/// https://api-docs.deepseek.com/quick_start/pricing) for `deepseek-flash` (V4.1 Flash, which also serves the legacy
+/// `deepseek-v4-flash`) and `deepseek-v4-pro`. OpenRouter's own 943,718
+/// `max_completion_tokens` is a router figure, not the model's, so it is not
+/// used. `max_tokens` follows the provider `deepseek` arm, which sends the
+/// model's full output maximum (`ModelConfig::deepseek`). No price is copied:
+/// OpenRouter bills its own rate. Any other `deepseek/*` id (and any
+/// `:variant`) keeps the guess and its warning. Upstream ask: #1279.
+fn openrouter_deepseek_preset(model: &str) -> Option<yoagent::provider::ModelConfig> {
+    const IDS: &[&str] = &[
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4-pro",
+    ];
+    if !IDS.contains(&model) {
+        return None;
+    }
+    let mut p = yoagent::provider::ModelConfig::deepseek(model, model);
+    p.provider = "openrouter".into();
+    p.base_url = "https://openrouter.ai/api/v1".into();
+    p.compat = Some(yoagent::provider::OpenAiCompat::openrouter());
+    p.cost = None;
+    (p.context_window, p.max_tokens) = (1_048_576, 393_216);
+    Some(p)
 }
 
 /// The `max_tokens` a Bedrock agent sends (#1173, #1198): one rule per
