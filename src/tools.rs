@@ -1314,64 +1314,79 @@ pub(crate) fn build_bash_tool(
         deny: Vec::new(),
     };
     base_bash.with_confirm(move |cmd: &str| {
-            // "always", then the allow list, approve without asking, except a
-            // command yoyo cannot read (#1202 step 1: fails closed to a prompt).
-            // #1202 step 2: an allow rule approves only a word-only tree whose
-            // every command it covers (`tree_allow_verdict`).
-            use crate::bash_parse::{pre_prompt_route, tree_allow_verdict, unanalyzable_reason, PrePrompt};
-            let always = flag.load(Ordering::Relaxed);
-            let (allow, tree_ask) = tree_allow_verdict(cmd, warned_command(cmd), &|c| perms.check(c));
-            let unreadable = unanalyzable_reason(warned_command(cmd));
-            match pre_prompt_route(always, allow, unreadable.is_some()) {
-                PrePrompt::Approve => {
-                    let label = if always { "Auto-approved" } else { "Permitted" };
-                    let shown = truncate_with_ellipsis(cmd, 120);
-                    eprintln!("{GREEN}  ✓ {label}: {RESET}{shown}");
-                    return true;
-                }
-                PrePrompt::Refuse => {
-                    let shown = truncate_with_ellipsis(cmd, 120);
-                    eprintln!("{RED}  ✗ Denied by permission rule: {RESET}{shown}");
-                    return false;
-                }
-                PrePrompt::Ask => {}
+        // "always", then the allow list, approve without asking, except a
+        // command yoyo cannot read (#1202 step 1: fails closed to a prompt).
+        // #1202 step 2: an allow rule approves only a word-only tree whose
+        // every command it covers (`tree_allow_verdict`).
+        // #1277 Q2: so is a yoyo started with --yes (`confirm_plan`).
+        use crate::bash_parse::{confirm_answer, confirm_plan, PrePrompt};
+        let always = flag.load(Ordering::Relaxed);
+        let exe = std::env::current_exe().ok();
+        let plan = confirm_plan(
+            cmd,
+            warned_command(cmd),
+            always,
+            &|c| perms.check(c),
+            exe.as_deref(),
+        );
+        let (allow, tree_ask, unreadable) = (plan.allow, plan.tree_ask, plan.unreadable);
+        match plan.route {
+            PrePrompt::Approve => {
+                let label = if always { "Auto-approved" } else { "Permitted" };
+                let shown = truncate_with_ellipsis(cmd, 120);
+                eprintln!("{GREEN}  ✓ {label}: {RESET}{shown}");
+                return true;
             }
-            let unread = unreadable.is_some();
-            if let Some(reason) = unreadable.filter(|r| !cmd.contains(r.as_str())) {
-                eprintln!("{YELLOW}  ⚠ {reason}{RESET}");
-            }
-            if let Some(why) = tree_ask.as_ref().filter(|_| !unread) {
-                eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
-            }
-            if always || allow == Some(true) || tree_ask.is_some() {
-                eprintln!("{DIM}  (asking even though \"always\" or an allow rule matched){RESET}");
-            }
-            use std::io::BufRead;
-            // Show the command and ask for approval
-            eprint!(
-                "{YELLOW}  ⚠ Allow: {RESET}{}{YELLOW} ? {RESET}({GREEN}y{RESET}/{RED}n{RESET}/{GREEN}a{RESET}lways) ",
-                truncate_with_ellipsis(cmd, 120)
-            );
-            io::stderr().flush().ok();
-            let mut response = String::new();
-            let stdin = io::stdin();
-            if stdin.lock().read_line(&mut response).is_err() {
+            PrePrompt::Refuse => {
+                let shown = truncate_with_ellipsis(cmd, 120);
+                eprintln!("{RED}  ✗ Denied by permission rule: {RESET}{shown}");
                 return false;
             }
-            let response = response.trim().to_lowercase();
-            let approved = matches!(response.as_str(), "y" | "yes" | "a" | "always");
-            if matches!(response.as_str(), "a" | "always") {
-                flag.store(true, Ordering::Relaxed);
-                eprintln!(
-                    "{GREEN}  ✓ All subsequent operations will be auto-approved this session.{RESET}"
-                );
-                // Offer to persist the command's pattern; none if unanalyzable (#1276)
-                if let Some(pattern) = persist_offer_pattern(cmd) {
-                    offer_persist_pattern(pattern);
-                }
+            PrePrompt::Ask => {}
+        }
+        let unread = unreadable.is_some();
+        if let Some(reason) = unreadable.filter(|r| !cmd.contains(r.as_str())) {
+            eprintln!("{YELLOW}  ⚠ {reason}{RESET}");
+        }
+        if let Some(why) = tree_ask.as_ref().filter(|_| !unread) {
+            eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
+        }
+        if let Some(why) = plan.nested_yes.as_ref() {
+            eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
+        }
+        if always || allow == Some(true) || tree_ask.is_some() {
+            eprintln!("{DIM}  (asking even though \"always\" or an allow rule matched){RESET}");
+        }
+        use std::io::BufRead;
+        // Show the command and ask for approval
+        let offer_always = plan.nested_yes.is_none();
+        let choices = match offer_always {
+            true => format!("{GREEN}y{RESET}/{RED}n{RESET}/{GREEN}a{RESET}lways"),
+            false => format!("{GREEN}y{RESET}/{RED}n{RESET}"),
+        };
+        eprint!(
+            "{YELLOW}  ⚠ Allow: {RESET}{}{YELLOW} ? {RESET}({choices}) ",
+            truncate_with_ellipsis(cmd, 120)
+        );
+        io::stderr().flush().ok();
+        let mut response = String::new();
+        let stdin = io::stdin();
+        if stdin.lock().read_line(&mut response).is_err() {
+            return false;
+        }
+        let (approved, set_always) = confirm_answer(&response, offer_always);
+        if set_always {
+            flag.store(true, Ordering::Relaxed);
+            eprintln!(
+                "{GREEN}  ✓ All subsequent operations will be auto-approved this session.{RESET}"
+            );
+            // Offer to persist the command's pattern; none if unanalyzable (#1276)
+            if let Some(pattern) = persist_offer_pattern(cmd) {
+                offer_persist_pattern(pattern);
             }
-            approved
-        })
+        }
+        approved
+    })
 }
 
 /// Stem of yoagent's `ReadLog` overwrite refusal (`tools/file.rs`, 0.27.2),
@@ -1728,8 +1743,11 @@ pub(crate) fn child_confirm_refusal(
         return None;
     }
     // #1202 step 1: what the parent would ask about even after "always".
+    // #1277 Q2: and a yoyo started with --yes, which the parent always asks about.
+    let exe = std::env::current_exe().ok();
     let warning = child_bash_warning(command, pinned_cwd)
-        .or_else(|| crate::bash_parse::unanalyzable_reason(command))?;
+        .or_else(|| crate::bash_parse::unanalyzable_reason(command))
+        .or_else(|| crate::bash_parse::starts_auto_approving_yoyo(command, exe.as_deref()))?;
     Some(crate::warned_policy::needs_confirmation(
         "a sub-agent",
         &warning,

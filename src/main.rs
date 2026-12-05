@@ -146,6 +146,8 @@ mod instruction_size;
 mod mcp_prefix;
 mod model_limits_note;
 mod nested_instructions;
+#[cfg(test)]
+mod nested_yes_confirm_tests;
 mod non_regular_read;
 #[cfg(test)]
 mod openai_preset_tests;

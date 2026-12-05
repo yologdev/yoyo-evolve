@@ -745,6 +745,116 @@ pub(crate) fn tree_allow_verdict(
     }
 }
 
+// ---- #1277 Q2: a command that starts yoyo with auto-approve ----------------
+
+/// Why the parent asks about `cmd` even after "always" or an allow rule:
+/// one of its simple commands (behind wrappers, in `$(…)`, in a literal
+/// `sh -c` body) starts yoyo with `--yes`/`-y`. The marker a confirming bash
+/// sets (`YOYO_PARENT_CONFIRMS`) lives in the child's environment, so the
+/// same command line can strip it (`env -u …`); this check runs in the parent,
+/// out of that command's reach. A yoyo is a command word whose basename is
+/// `yoyo`, or a path naming `own_exe` (this binary, whatever it is called).
+pub(crate) fn starts_auto_approving_yoyo(
+    cmd: &str,
+    own_exe: Option<&std::path::Path>,
+) -> Option<String> {
+    let mut found = None;
+    let _ = walk_nodes(cmd, &["command"], &mut |_, node| {
+        if found.is_some() {
+            return;
+        }
+        let words = command_words(node, cmd);
+        let refs: Vec<&str> = words.iter().map(String::as_str).collect();
+        let hit = crate::safety::wrapped_command_index(&refs).is_some_and(|i| {
+            is_yoyo_word(&words[i], own_exe)
+                && crate::cli_config::has_option(&words[i..], &["--yes", "-y"])
+        });
+        found = match hit {
+            true => Some(NESTED_YES_REASON.to_string()),
+            false => dash_c_body(node, cmd)
+                .and_then(|body| nested(|| starts_auto_approving_yoyo(&body, own_exe)).flatten()),
+        };
+    });
+    found
+}
+
+/// What the confirm prompt says when [`starts_auto_approving_yoyo`] fires.
+pub(crate) const NESTED_YES_REASON: &str = "this starts yoyo with --yes, which would approve its \
+     own commands; it is asked about every time, and \"always\" or an allow rule cannot approve it";
+
+/// The argv of a simple command: its words from the name on, quotes removed
+/// where [`lex_word`] can (else the source text, which is never `yoyo`).
+fn command_words(node: tree_sitter::Node, src: &str) -> Vec<String> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .skip_while(|w| w.kind() != "command_name")
+        .filter(|w| ARGV_WORD_KINDS.contains(&w.kind()))
+        .filter_map(|w| {
+            let text = w.utf8_text(src.as_bytes()).ok()?;
+            Some(lex_word(text).map_or_else(
+                || text.to_string(),
+                |l| l.chars.iter().map(|ch| ch.c).collect(),
+            ))
+        })
+        .collect()
+}
+
+fn is_yoyo_word(word: &str, own_exe: Option<&std::path::Path>) -> bool {
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    matches!(base, "yoyo" | "yoyo.exe")
+        || (word.contains('/')
+            && own_exe.is_some_and(|exe| {
+                std::fs::canonicalize(word)
+                    .is_ok_and(|w| w == exe || std::fs::canonicalize(exe).is_ok_and(|e| e == w))
+            }))
+}
+
+/// Everything the bash confirm closure decides before it would prompt.
+#[derive(Debug)]
+pub(crate) struct ConfirmPlan {
+    pub route: PrePrompt,
+    /// The allow list's verdict ([`tree_allow_verdict`]).
+    pub allow: Option<bool>,
+    /// Why an allow rule's match was not enough.
+    pub tree_ask: Option<String>,
+    /// [`unanalyzable_reason`] of the command.
+    pub unreadable: Option<String>,
+    /// [`starts_auto_approving_yoyo`] of the command: asked every time, and
+    /// the prompt offers no "always" (#1277 Q2).
+    pub nested_yes: Option<String>,
+}
+
+/// The confirm closure's decision: `text` is what it was handed (maybe with
+/// a warning prefix), `inner` the command in it. A deny verdict still wins.
+pub(crate) fn confirm_plan(
+    text: &str,
+    inner: &str,
+    always: bool,
+    check: &dyn Fn(&str) -> Option<bool>,
+    own_exe: Option<&std::path::Path>,
+) -> ConfirmPlan {
+    let (allow, tree_ask) = tree_allow_verdict(text, inner, check);
+    let unreadable = unanalyzable_reason(inner);
+    let nested_yes = starts_auto_approving_yoyo(inner, own_exe);
+    let must_ask = unreadable.is_some() || nested_yes.is_some();
+    ConfirmPlan {
+        route: pre_prompt_route(always, allow, must_ask),
+        allow,
+        tree_ask,
+        unreadable,
+        nested_yes,
+    }
+}
+
+/// A typed answer to the bash prompt: (approve, set the session "always").
+/// When "always" is not offered, `a` approves this command once only.
+pub(crate) fn confirm_answer(response: &str, always_offered: bool) -> (bool, bool) {
+    let response = response.trim().to_lowercase();
+    let always = matches!(response.as_str(), "a" | "always");
+    let approved = always || matches!(response.as_str(), "y" | "yes");
+    (approved, always && always_offered)
+}
+
 fn collect_nodes(cmd: &str, kinds: &[&str]) -> Result<Vec<String>, ParseIssue> {
     let mut out = Vec::new();
     walk_nodes(cmd, kinds, &mut |text, _| out.push(text.to_string()))?;

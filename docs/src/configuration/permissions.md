@@ -67,10 +67,19 @@ commands launched through that asking bash tool carry the variable. MCP servers,
 and sessions under `-y` or with no terminal (the ones that do not ask) do not set it, so scripted
 `yoyo -p` pipelines behave as before.
 
-This guards against accidents, not against a command written to get around it: the same command
-line can remove the variable (`env -u YOYO_PARENT_CONFIRMS yoyo ...`). The other half, where the
-asking session itself treats `yoyo ... --yes` as a command that always needs your confirmation,
-is tracked on issue #1277.
+The variable alone guards against accidents, not against a command written to get around it:
+the same command line can remove it (`env -u YOYO_PARENT_CONFIRMS yoyo ...`). So the asking
+session also checks the command itself, where that command cannot reach. A bash command that
+starts yoyo with `--yes` or `-y` — directly, behind wrappers such as `env`, `timeout` or `nohup`,
+inside `$(...)` or a literal `sh -c '...'` — is **always asked about**, with
+`⚠ Asking: this starts yoyo with --yes, which would approve its own commands ...`. No `--allow`
+rule (not even `*`) and no earlier `a` (always) answer approves it, and its prompt offers only
+`y/n`: typing `a` approves that one command and does not turn on "always". A yoyo is a command
+named `yoyo` (any path) or the running yoyo binary itself under another name. `yoyo -p ...`
+without `--yes` is not affected (it inherits the variable and asks on its own), nor is a yoyo
+that is only an argument (`echo yoyo --yes`). A `sub_agent` child of an asking session refuses
+such a command, since it has nobody to ask. Sessions that do not ask (`-y`, `-p`, piped input)
+are unchanged: the yoyo they start is no more permissive than they are.
 
 ## Command Filtering: `--allow` and `--deny`
 
