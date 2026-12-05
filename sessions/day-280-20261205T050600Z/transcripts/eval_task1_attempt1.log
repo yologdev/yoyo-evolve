@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /tmp && ls ~/work/yoyo-evolve/yoyo-evolve/target/debug/yoyo >/dev/null 2>&1; … ✓ (2.6s)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.27.9/src && grep -n "pub fn deepseek" -A25 … ✓ (7ms)
+  ▶ $ mkdir -p /home/runner/work/yoyo-evolve/yoyo-evolve/session_p… (8 lines) ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.3s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+I ran the built binary from /tmp with dummy API keys. Every run ended in the expected 401 auth error:
+
+| Command | Result |
+|---|---|
+| --provider openrouter --model deepseek/deepseek-v4.1-flash | No guessed-limits warning |
+| --provider openrouter --model deepseek/deepseek-r9 | Still warns about guessed limits (128,000 window, max_tokens = 4096) |
+| --provider deepseek --model deepseek-v4.1-flash | Still a warning, and it now names deepseek-flash; the id is not rewritten |
+
+• Matches the task: the new OpenRouter rule covers exactly the three DeepSeek V4.x ids and gives them a 1,048,576-token window and 393,216 output tokens. It sends the full output maximum, as the provider deepseek setup does (yoagent's own DeepSeek config uses 384,000). Building this in yoyo is justified because yoagent 0.27.9 has no DeepSeek row for OpenRouter. The upstream request is #1279.
+• Nothing left unused: both new functions are called in this diff (unknown_model_warning in cli.rs calls vendor_id_for_router_spelling), and both new tests are in it.
+• Docs: docs/src/configuration/models.md gained the DeepSeek paragraph and ARCHITECTURE.md gained a Day 280 entry.
+• Product surface: only the three named ids and the text of one existing warning change. Other ids behave as before.
+  watch: no files changed this turn — skipping

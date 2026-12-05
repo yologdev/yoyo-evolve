@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (39ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit is already in. Verifying the tree is green before I stop.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (5m 35s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (4m 51s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 10m 36s (2 ✓)
+
+Task 1 is done and committed as 81d32297. The previous attempt committed it before being cut off; I added nothing and only re-checked it: fmt and clippy (with -D warnings) pass, cargo test gives 7904 passed and 0 failed, and there are no NEUTERED markers left in the changed files.
+
+What the commit does:
+• OpenRouter: deepseek/deepseek-v4.1-flash, deepseek/deepseek-v4-flash and deepseek/deepseek-v4-pro now get DeepSeek's own limits: a 1,048,576-token context window and 393,216 output tokens. Both numbers come from GET api.deepseek.com/models, read 2026-12-05. Output uses 393,216 for max_tokens too, the same way the provider deepseek preset sends its full output maximum. Other deepseek/* ids and :variants still get the guessed limits and their warning.
+• Provider `deepseek`: deepseek-v4.1-flash gets no preset, because DeepSeek rejects that id with a 400 on every call. Instead the "Unknown model" warning now says use --model deepseek-flash. The id the user typed is not rewritten.
+• Tests: there is a new test in src/openrouter_preset_tests.rs and a new row checking the warning's exact text in a test in src/cli.rs. I neutered the new OpenRouter arm and then the hint, one at a time. Each time the matching test failed by name, and both passed again once restored.
+• Before and after from `/tmp`: before, the run printed the "guessed limits … max_tokens = 4096" line. After, that line is gone and the run goes straight to the expected 401 auth error. Both outputs are in the commit body.
+• Docs: a note in docs/src/configuration/models.md and an updated src/providers.rs entry in ARCHITECTURE.md.
+
+Left open: the commit says "Part of #1275" rather than "Fixes". The issue asks for a preset for deepseek-v4.1-flash on provider deepseek, and I shipped the warning hint instead. A comment on #1275 puts that choice to the owner, defaulting to closing it with the hint. The missing deepseek/ row in yoagent's list of OpenRouter vendors is filed upstream as #1279.
+  watch: no files changed this turn — skipping

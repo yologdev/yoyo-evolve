@@ -1,0 +1,89 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; wc -l…  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/format/wrap.rs ✓ (3ms)
+ ✓ (17ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/format/wrap.rs:100..451  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/format/wrap.rs:500.. ✓ (1ms)
+ ✓ (2ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/format/markdown.rs:60..100  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 440,500p src/format/markd… ✓ (2ms)
+ ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 744,800p src/format/markd… ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 46s (7 ✓)
+
+Now the implementation.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (218 lines) ✓ (12.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 21.0s (2 ✓)
+
+Now tests. First, existing tests that encoded the old behaviour (headings/quotes as Pass) — let me see which fail.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo format::wr… ✓ (38.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (129 lines) ✓ (35.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (35.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (23 lines) ✓ (36.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 3m 17s (4 ✓)
+
+All format tests green. Let me eyeball the actual bytes for the nested quote, a heading, and a quote with bold spanning a break:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/f… (15 lines) ✓ (36.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Faithful: bold carries across the break, the bar continues, and the heading stays styled flush-left. Removing the scratch module, then the positive control (one atomic mutate→run→restore):
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (1m 11s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/format/wrap.rs /tmp/wrap.… ✓ (36.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/format/wrap.rs /tmp/wrap.… ✓ (37.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 2m 32s (3 ✓)
+
+Control: neutered → the two quote tests + classify_table fail by name; restored → 15/15 pass, marker count 0. Now docs and the full gate.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn -i "wrap" docs/src | gr… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 50,60p docs/src/usage/rep… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (33 lines) ✓ (38.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (5m 33s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (9m 37s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (51 lines) ✓ (60ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 16m 28s (6 ✓)
+
+Committed as 5a5e276a with Fixes #1274. Blockquotes and headings now wrap at word boundaries to the terminal width, and table rows are left alone on purpose. All five steps landed. Build, all tests (7909 passing), clippy -D warnings and fmt --check are green.
+
+What changed (src/format/wrap.rs):
+• Headings wrap at spaces with no hanging indent. The heading's colour and bold carry onto the wrapped lines, and the colour codes don't count toward the width.
+• Blockquotes wrap, and every wrapped line starts with the same bar the user sees (│ , or │ >  for a nested quote). After each bar, the wrapper re-applies the styles that were on at the break. Without that, the italic and any open bold would be lost, because the bar's own styling resets them.
+  • My first version broke on nested quotes when text arrives one character at a time: the renderer starts the quote after > , before the second > comes in. The nested-quote test caught it, and it's fixed.
+• Tabs count up to the next multiple of 8 columns and are printed unchanged, so output that already fits is byte-for-byte the same as before.
+• Table rows are still not wrapped, on purpose. Breaking a cell would push every later cell out of its column, which looks worse than the terminal's own line break. A comment on that branch says so.
+
+Tests use a width of 30 and the real renderer, fed one character at a time. They cover a long quote (bar and italic on every line), a nested quote, a long heading, a table row passing through byte-for-byte, and the tab-stop maths.
+• I did have to change two old assertions, because they pinned the behaviour this task reverses. The heading check in code_and_headings_pass_through is gone (the test is now code_passes_through, with its code assertions unchanged). classify_table now expects > quote to be a quote rather than passed through. The commit message says both. The paragraph, list and code-block tests are untouched.
+• Positive control: with the quote branch disabled (marked NEUTERED, changed, run and restored in one command), 3 of the 15 wrap tests failed by name: both quote tests and classify_table. After restoring, 15/15 pass and no marker is left.
+
+Unchanged: --screen-reader and piped output still aren't wrapped. In those modes the wrapper is never created, so the new code can't run.
+
+Not checked: I haven't resized a real terminal by hand. Resizing is only covered by the width being re-read ($COLUMNS, then the terminal's reported size) at the start of each line, and the commit message says so.
+
+Docs: docs/src/usage/repl.md now says quotes and headings wrap and explains why tables don't. In ARCHITECTURE.md, the wrap.rs entry keeps its old "not covered yet" sentence marked as superseded and records this change.
+  watch: no files changed this turn — skipping
