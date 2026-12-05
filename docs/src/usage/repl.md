@@ -51,12 +51,14 @@ yoyo uses [rustyline](https://crates.io/crates/rustyline) for a full readline ex
 5. The final text response is printed
 6. Token usage and cost are shown after each turn
 
-In a terminal, paragraphs and list items are wrapped at word boundaries to the
-terminal's width, re-read at the start of each line (so a resize applies from
-the next line on). Set `COLUMNS` to override the width. Code blocks, headings,
-quotes and tables keep their own line breaks, a single word longer than the
-line (a URL or path) is printed whole, and piped output and `--screen-reader`
-are never wrapped.
+In a terminal, paragraphs, list items, headings and quotes are wrapped at word
+boundaries to the terminal's width, re-read at the start of each line (so a
+resize applies from the next line on). Set `COLUMNS` to override the width. A
+wrapped quote repeats its `│` bar on every line, and a tab counts to the next
+multiple of 8 columns. Code blocks and tables keep their own line breaks (a
+table row is left alone on purpose: breaking a cell would push the rest of the
+row out of its columns), a single word longer than the line (a URL or path) is
+printed whole, and piped output and `--screen-reader` are never wrapped.
 
 ### Auto-continue
 

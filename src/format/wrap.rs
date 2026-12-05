@@ -4,9 +4,12 @@
 //! out, which cuts words (`NXD` / `OMAIN`) and paths (`/pr` / `oc/net/tcp`).
 //! [`ProseWrap`] sits after [`super::MarkdownRenderer`]: it is fed each raw
 //! input piece (at most one line, `\n` only at its end) together with what the
-//! renderer printed for it, and decides where to break. Only paragraph and list
-//! item lines are wrapped; code blocks (fenced or 4-space indented), headings,
-//! blockquotes and table rows pass through byte-for-byte.
+//! renderer printed for it, and decides where to break. Paragraphs, list items,
+//! headings and blockquotes are wrapped; code blocks (fenced or 4-space
+//! indented) and table rows pass through byte-for-byte.
+//!
+//! A tab in wrapped text advances to the next multiple of 8 columns (the
+//! terminal's default tab stop) when measured; it is printed unchanged.
 //!
 //! Streaming cost: the current word is held until a space or newline ends it,
 //! so output lags by at most one word. `MarkdownRenderer::flush` drains it.
@@ -54,8 +57,22 @@ pub(crate) fn wrap_enabled(stdout_is_tty: bool, plain_output: bool) -> bool {
 enum LineKind {
     /// Wrapped; continuation lines start with this many spaces.
     Prose(usize),
-    /// Printed untouched (code, heading, blockquote, table).
+    /// A blockquote, wrapped; its rendered prefix (`│ `, plus any nested `>`
+    /// markers the renderer prints literally) is this many columns wide and is
+    /// repeated at the start of every continuation line.
+    Quote(usize),
+    /// Printed untouched (code blocks, table rows).
     Pass,
+}
+
+/// Visible width of the prefix `MarkdownRenderer` prints for a quote whose
+/// leading-space-trimmed raw text is `trimmed` (starts with `>`): it drops the
+/// first `>` and one optional space for a 2-column `│ `, then prints the rest
+/// literally, so nested markers (`> > x` shows `│ > x`) count as written.
+fn quote_prefix_width(trimmed: &str) -> usize {
+    let rest = trimmed.strip_prefix('>').unwrap_or(trimmed);
+    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+    2 + rest.bytes().take_while(|&b| b == b'>' || b == b' ').count()
 }
 
 /// Classify a raw line (possibly still partial) by its start.
@@ -75,7 +92,18 @@ fn classify(raw_line: &str) -> LineKind {
     if lead.contains('\t') || lead.len() >= 4 {
         return LineKind::Pass; // indented code block
     }
-    if trimmed.starts_with(['#', '>', '|', '`']) {
+    if trimmed.starts_with('>') {
+        return LineKind::Quote(quote_prefix_width(trimmed));
+    }
+    if trimmed.starts_with('#') {
+        // A heading wraps flush left: the renderer drops `lead`, and the
+        // heading style stays on across the break (a newline resets nothing).
+        return LineKind::Prose(0);
+    }
+    // Table rows pass on purpose: breaking a cell inside the row would knock
+    // every later cell out of its column, which reads worse than the
+    // terminal's own hard break. A fence line (```) passes like code.
+    if trimmed.starts_with(['|', '`']) {
         return LineKind::Pass;
     }
     LineKind::Prose(lead.len())
@@ -119,6 +147,13 @@ pub struct ProseWrap {
     /// Raw input of the current line, for classification.
     raw_line: String,
     esc: Esc,
+    /// The rendered quote prefix (with its escapes) captured at the start of
+    /// the current line, repeated after each break of a blockquote.
+    prefix: String,
+    /// Escapes emitted on the current line after its quote prefix, replayed
+    /// after a repeated quote prefix: the prefix ends in a RESET, and this
+    /// restores the italic (and any bold) that was on at the break.
+    emitted_esc: String,
 }
 
 impl ProseWrap {
@@ -150,6 +185,8 @@ impl ProseWrap {
             gap_w: 0,
             raw_line: String::new(),
             esc: Esc::None,
+            prefix: String::new(),
+            emitted_esc: String::new(),
         };
         w.reread_width();
         w
@@ -174,7 +211,7 @@ impl ProseWrap {
         };
         let out = match kind {
             LineKind::Pass => self.pass(rendered),
-            LineKind::Prose(indent) => self.wrap_text(rendered, indent),
+            LineKind::Prose(_) | LineKind::Quote(_) => self.wrap_text(rendered, kind),
         };
         if raw.ends_with('\n') {
             self.raw_line.clear();
@@ -185,8 +222,9 @@ impl ProseWrap {
     /// Emit anything held and reset for a fresh message.
     pub fn finish(&mut self) -> String {
         let mut out = String::new();
-        if let LineKind::Prose(indent) = classify(&self.raw_line) {
-            self.place_word(&mut out, indent); // the last word may still need a break
+        let kind = classify(&self.raw_line);
+        if kind != LineKind::Pass {
+            self.place_word(&mut out, kind); // the last word may still need a break
         }
         self.release(&mut out);
         self.raw_line.clear();
@@ -198,6 +236,10 @@ impl ProseWrap {
 
     /// Emit the held gap and word unconditionally (no break decision).
     fn release(&mut self, out: &mut String) {
+        if self.gap.contains('\x1b') || self.word.contains('\x1b') {
+            self.emitted_esc.push_str(&escapes_only(&self.gap));
+            self.emitted_esc.push_str(&escapes_only(&self.word));
+        }
         out.push_str(&self.gap);
         out.push_str(&self.word);
         self.col += self.gap_w + self.word_w;
@@ -219,7 +261,7 @@ impl ProseWrap {
             if c == '\n' {
                 self.new_line();
             } else {
-                self.col += c.width().unwrap_or(0);
+                self.col += char_width(c, self.col);
             }
         }
         out
@@ -227,6 +269,8 @@ impl ProseWrap {
 
     fn new_line(&mut self) {
         self.col = 0;
+        self.prefix.clear();
+        self.emitted_esc.clear();
         self.reread_width();
     }
 
@@ -249,27 +293,62 @@ impl ProseWrap {
     }
 
     /// The held word is complete: print it here or on a new line.
-    fn place_word(&mut self, out: &mut String, indent: usize) {
+    fn place_word(&mut self, out: &mut String, kind: LineKind) {
         if self.word_w == 0 {
             return; // only escapes or nothing: keep holding with the gap
         }
+        let indent = match kind {
+            LineKind::Prose(n) | LineKind::Quote(n) => n,
+            LineKind::Pass => return,
+        };
         if self.col > indent && self.col + self.gap_w + self.word_w > self.width {
             out.push('\n');
+            let (prefix, replay) = (
+                std::mem::take(&mut self.prefix),
+                std::mem::take(&mut self.emitted_esc),
+            );
             self.new_line();
-            out.extend(std::iter::repeat_n(' ', indent));
+            if let LineKind::Quote(_) = kind {
+                // The quote bar continues: the prefix as rendered, then the
+                // style that was on at the break.
+                out.push_str(&prefix);
+                out.push_str(&replay);
+                self.prefix = prefix;
+                self.emitted_esc = replay;
+            } else {
+                out.extend(std::iter::repeat_n(' ', indent));
+            }
             self.col = indent;
             // The gap is replaced by the break, but its escapes (style
             // changes) must survive, so keep only those.
-            let gap = std::mem::take(&mut self.gap);
-            out.push_str(&escapes_only(&gap));
+            let gap = escapes_only(&std::mem::take(&mut self.gap));
+            out.push_str(&gap);
+            self.emitted_esc.push_str(&gap);
             self.gap_w = 0;
         }
         self.release(out);
     }
 
-    fn wrap_text(&mut self, rendered: &str, indent: usize) -> String {
+    fn wrap_text(&mut self, rendered: &str, kind: LineKind) -> String {
         let mut out = String::new();
         for c in rendered.chars() {
+            // A quote's own prefix is printed as rendered and remembered for
+            // continuation lines; it is never a place to break. The width can
+            // grow as a nested `> >` streams in after the first `>` rendered,
+            // so escapes already held (zero width) join the prefix too.
+            if let LineKind::Quote(w) = kind {
+                if self.col < w && c != '\n' && self.word.is_empty() && self.gap_w == 0 {
+                    let held = std::mem::take(&mut self.gap);
+                    out.push_str(&held);
+                    self.prefix.push_str(&held);
+                    out.push(c);
+                    self.prefix.push(c);
+                    if !self.step_escape(c) {
+                        self.col += char_width(c, self.col);
+                    }
+                    continue;
+                }
+            }
             if self.step_escape(c) {
                 // Zero width: escapes travel with whatever is being held.
                 if self.word.is_empty() {
@@ -281,15 +360,15 @@ impl ProseWrap {
             }
             match c {
                 '\n' => {
-                    self.place_word(&mut out, indent);
+                    self.place_word(&mut out, kind);
                     self.release(&mut out); // trailing spaces/escapes kept
                     out.push('\n');
                     self.new_line();
                 }
                 ' ' | '\t' => {
-                    self.place_word(&mut out, indent);
+                    self.place_word(&mut out, kind);
                     self.gap.push(c);
-                    self.gap_w += 1;
+                    self.gap_w += char_width(c, self.col + self.gap_w);
                 }
                 _ => {
                     self.word.push(c);
@@ -298,6 +377,19 @@ impl ProseWrap {
             }
         }
         out
+    }
+}
+
+/// Tab stop used to measure a tab: the terminal default.
+const TAB_STOP: usize = 8;
+
+/// Columns `c` advances when printed at column `col`: a tab moves to the next
+/// multiple of [`TAB_STOP`], anything else is its Unicode display width.
+fn char_width(c: char, col: usize) -> usize {
+    if c == '\t' {
+        TAB_STOP - col % TAB_STOP
+    } else {
+        c.width().unwrap_or(0)
     }
 }
 
@@ -392,12 +484,12 @@ mod tests {
     }
 
     #[test]
-    fn code_and_headings_pass_through() {
+    fn code_passes_through() {
+        // Until the second slice of #1274 this test also asserted that a long
+        // heading passed through; headings now wrap (see the heading tests).
         let mut w = ProseWrap::fixed(10);
         let long = "let x = some_function(argument_one, argument_two);\n";
         assert_eq!(w.feed(long, long, true), long);
-        let heading = "# a heading that is long\n";
-        assert_eq!(w.feed(heading, heading, false), heading);
         let indented = "    indented code that is long\n";
         assert_eq!(w.feed(indented, indented, false), indented);
     }
@@ -410,7 +502,10 @@ mod tests {
         assert_eq!(classify("    code"), LineKind::Pass);
         assert_eq!(classify("\tcode"), LineKind::Pass);
         assert_eq!(classify("| a | b |"), LineKind::Pass);
-        assert_eq!(classify("> quote"), LineKind::Pass);
+        assert_eq!(classify("> quote"), LineKind::Quote(2));
+        assert_eq!(classify(">quote"), LineKind::Quote(2));
+        assert_eq!(classify("> > nested"), LineKind::Quote(4));
+        assert_eq!(classify("  # heading"), LineKind::Prose(0));
         assert_eq!(classify("```rust"), LineKind::Pass);
         assert_eq!(classify("2026 was a year"), LineKind::Prose(0));
         assert_eq!(classify("    - nested"), LineKind::Prose(6));
@@ -506,6 +601,116 @@ mod tests {
             );
             assert_eq!(out, plain, "chunk size {n}");
         }
+    }
+
+    /// Render `doc` through the real renderer at `width` (one chunk per byte,
+    /// the worst streaming case) and return the visible lines.
+    fn render_narrow(doc: &str, width: usize) -> (String, Vec<(String, usize)>) {
+        let chunks: Vec<String> = doc.chars().map(String::from).collect();
+        let chunks: Vec<&str> = chunks.iter().map(String::as_str).collect();
+        let out = render(
+            &mut super::super::MarkdownRenderer::with_wrap_width(width),
+            &chunks,
+        );
+        let lines = visible_lines(&out);
+        (out, lines)
+    }
+
+    const QUOTE_TEXT: &str =
+        "the nameserver is reachable but answers NXDOMAIN so no package mirror works";
+
+    #[test]
+    fn long_blockquote_wraps_and_every_line_keeps_the_quote_bar() {
+        let (out, lines) = render_narrow(&format!("> {QUOTE_TEXT}\n"), 30);
+        let lines: Vec<_> = lines.into_iter().filter(|(l, _)| !l.is_empty()).collect();
+        assert!(
+            lines.len() > 2,
+            "a 76-char quote at width 30 must wrap: {out:?}"
+        );
+        for (l, width) in &lines {
+            assert!(
+                l.starts_with("│ "),
+                "line lost the quote bar: {l:?}\n{out:?}"
+            );
+            assert!(*width <= 30, "line wider than 30: {l:?}");
+        }
+        let words: Vec<&str> = lines
+            .iter()
+            .flat_map(|(l, _)| l["│ ".len()..].split(' '))
+            .collect();
+        assert_eq!(words.join(" "), QUOTE_TEXT, "a word was cut or lost");
+        // Each continuation re-opens the italic the RESET in the bar closed.
+        assert_eq!(
+            out.matches("\n\x1b[2m│\x1b[0m \x1b[3m").count(),
+            lines.len() - 1,
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn nested_blockquote_repeats_its_visible_prefix() {
+        let (out, lines) = render_narrow(&format!("> > {QUOTE_TEXT}\n"), 30);
+        let lines: Vec<_> = lines.into_iter().filter(|(l, _)| !l.is_empty()).collect();
+        assert!(lines.len() > 2, "{out:?}");
+        for (l, width) in &lines {
+            assert!(l.starts_with("│ > "), "nested prefix lost: {l:?}\n{out:?}");
+            assert!(*width <= 30, "line wider than 30: {l:?}");
+        }
+    }
+
+    #[test]
+    fn long_heading_wraps_at_spaces_flush_left() {
+        let heading = "## A heading about nameservers that answer NXDOMAIN forever";
+        let (out, lines) = render_narrow(&format!("{heading}\n"), 30);
+        let lines: Vec<_> = lines.into_iter().filter(|(l, _)| !l.is_empty()).collect();
+        assert!(lines.len() > 1, "a long heading must wrap: {out:?}");
+        for (l, width) in &lines {
+            assert!(*width <= 30, "line wider than 30: {l:?}\n{out:?}");
+            assert!(!l.starts_with(' '), "no hanging indent: {l:?}");
+        }
+        // Only spaces became breaks; the marker is dropped under color (#1029)
+        // and kept without it, so compare the text after it.
+        let joined = lines
+            .iter()
+            .map(|(l, _)| l.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            joined.ends_with("A heading about nameservers that answer NXDOMAIN forever"),
+            "{joined:?}"
+        );
+    }
+
+    #[test]
+    fn table_row_longer_than_the_width_passes_byte_for_byte() {
+        let row = "| a long cell that runs on | another long cell here |\n";
+        let mut w = ProseWrap::fixed(30);
+        assert_eq!(w.feed(row, row, false), row);
+        // And through the renderer: identical to the unwrapped render.
+        let (out, _) = render_narrow(row, 30);
+        let (plain, _) = {
+            let chunks: Vec<String> = row.chars().map(String::from).collect();
+            let chunks: Vec<&str> = chunks.iter().map(String::as_str).collect();
+            (
+                render(&mut super::super::MarkdownRenderer::new(), &chunks),
+                (),
+            )
+        };
+        assert_eq!(out, plain);
+    }
+
+    #[test]
+    fn tab_advances_to_the_next_multiple_of_eight() {
+        // "ab\tcd": the tab moves from column 2 to 8, so "cd" ends at 10.
+        let mut w = ProseWrap::fixed(10);
+        assert_eq!(feed_all(&mut w, &["ab\tcd ef"]), "ab\tcd\nef");
+        // Counted as one column (the old behaviour), "ab\tcd ef" is 8 wide and
+        // would not break at 9; at the tab stop "ab\tcd" alone is 10 wide.
+        let mut w = ProseWrap::fixed(9);
+        assert_eq!(feed_all(&mut w, &["ab\tcd ef"]), "ab\ncd ef");
+        // A tab that overruns the width is a break point like a space.
+        let mut w = ProseWrap::fixed(10);
+        assert_eq!(feed_all(&mut w, &["abcdefg\thij"]), "abcdefg\nhij");
     }
 
     #[test]
