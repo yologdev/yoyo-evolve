@@ -56,7 +56,7 @@ pub fn provider_api_key_env(provider: &str) -> Option<&'static str> {
 /// (#1064). The names are yoagent's `resolve_api_key` table for that provider,
 /// in its order: that table is private in yoagent 0.25, so it is mirrored here
 /// and `providers_key_tests.rs` checks the mirror against the real resolver in
-/// a child process <!-- yoagent-version-claim: 0.27 -->. `provider_api_key_env`
+/// a child process <!-- yoagent-version-claim: 0.28 -->. `provider_api_key_env`
 /// still returns one name (the pre-#1064 one) for hints and the wizard.
 pub fn provider_api_key_vars(provider: &str) -> &'static [&'static str] {
     match provider {
@@ -757,12 +757,16 @@ mod tests {
         ),
     ];
 
-    /// A yoagent preset or bundled price row for `google`/`id`.
+    /// A yoagent preset, bundled limits row, or a row in yoyo's own price table
+    /// (the copy of yoagent 0.27.9's price snapshot, #1273) for `google`/`id`.
+    /// yoagent 0.28 removed `PriceTable::builtin()`; `ModelLimits::of` is its
+    /// named replacement for "does yoagent know this id".
     fn yoagent_knows_gemini(id: &str) -> bool {
         yoagent::provider::ModelConfig::preset("google", id).is_some()
-            || yoagent::provider::PriceTable::builtin()
-                .iter()
-                .any(|(p, model, _)| p == "google" && model == id)
+            || yoagent::provider::ModelLimits::of("google", id).is_some()
+            || crate::format::yoyo_price_table()
+                .entry("google", id)
+                .is_some()
     }
 
     /// #1118: a Gemini id on the picker or the known list silences the
@@ -1446,12 +1450,15 @@ mod tests {
         out
     }
 
-    /// yoagent vouches for `id` on `provider`: a named preset or a bundled price row.
+    /// yoagent vouches for `id` on `provider`: a named preset or a bundled limits
+    /// row; or yoyo's own price table vouches (the copy of yoagent 0.27.9's
+    /// price snapshot that replaced `PriceTable::builtin()` at 0.28, #1273).
     fn yoagent_vouches(provider: &str, id: &str) -> bool {
         yoagent::provider::ModelConfig::preset(provider, id).is_some()
-            || yoagent::provider::PriceTable::builtin()
-                .iter()
-                .any(|(p, model, _)| p == provider && model == id)
+            || yoagent::provider::ModelLimits::of(provider, id).is_some()
+            || crate::format::yoyo_price_table()
+                .entry(provider, id)
+                .is_some()
     }
 
     const OPENAI_MODELS: &str = "developers.openai.com/api/docs/models/";

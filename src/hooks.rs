@@ -1419,7 +1419,7 @@ impl AgentTool for HookedTool {
                 // alone, so it was built and dropped (#1054). On the Anthropic wire
                 // a text-only result is one string, blocks joined by "\n", and
                 // tests/hook_feedback_request.rs pins that at the request body.
-                // yoagent-version-claim: 0.27
+                // yoagent-version-claim: 0.28
                 if let Some(feedback) = post_result.feedback {
                     final_result.content.push(Content::Text {
                         text: format!("\n[Hook feedback]\n{feedback}"),

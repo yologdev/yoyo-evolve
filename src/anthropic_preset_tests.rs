@@ -495,9 +495,12 @@ fn anthropic_stem(id: &str) -> &str {
 /// neither, so the next one fails here instead of being offered.
 fn yoagent_knows(provider: &str, id: &str) -> bool {
     let stem = anthropic_stem(id);
-    let priced = yoagent::provider::PriceTable::builtin()
-        .iter()
-        .any(|(p, model, _)| p == "anthropic" && model == stem);
+    // yoagent 0.28 removed `PriceTable::builtin()`: its limits are
+    // `ModelLimits::of`, and its old price rows live on in yoyo's table (#1273).
+    let priced = yoagent::provider::ModelLimits::of("anthropic", stem).is_some()
+        || crate::format::yoyo_price_table()
+            .entry("anthropic", stem)
+            .is_some();
     ModelConfig::preset(provider, id).is_some()
         || ModelConfig::preset("anthropic", stem).is_some()
         || priced
@@ -559,13 +562,17 @@ fn every_listed_bedrock_claude_id_resolves_a_yoagent_bedrock_preset() {
         );
         assert!(!runs_on_guessed_limits("bedrock", id), "{id}");
     }
-    // Near miss: opus-4-7 passes the weaker "known to yoagent" rule (price
-    // row) but has no Bedrock preset, so it fails this one if listed again.
-    assert!(yoagent_knows("bedrock", "anthropic.claude-opus-4-7"));
-    assert!(ModelConfig::preset("bedrock", "anthropic.claude-opus-4-7").is_none());
+    // Near miss: an id that passes the weaker "known to yoagent" rule (price
+    // row) but has no Bedrock preset fails this one if listed. Superseded
+    // specimen, recorded rather than erased: this was `anthropic.claude-opus-4-7`
+    // until yoagent 0.28.0 gave it a Bedrock preset (yoagent#460). The unsuffixed
+    // opus-4-6 still qualifies: AWS spells it `anthropic.claude-opus-4-6-v1`.
+    assert!(ModelConfig::preset("bedrock", "anthropic.claude-opus-4-7").is_some());
+    assert!(yoagent_knows("bedrock", "anthropic.claude-opus-4-6"));
+    assert!(ModelConfig::preset("bedrock", "anthropic.claude-opus-4-6").is_none());
     assert!(runs_on_guessed_limits(
         "bedrock",
-        "anthropic.claude-opus-4-7"
+        "anthropic.claude-opus-4-6"
     ));
 }
 
@@ -592,7 +599,9 @@ fn anthropic_default_leads_the_list_the_404_hint_suggests_from() {
 fn offered_claude_ids_report_yoagents_limits_not_a_yoyo_copy() {
     use crate::agent_builder::{anthropic_output_maximum, create_model_config};
     use crate::commands_info::model_context_window;
-    let table = yoagent::provider::prices::PriceTable::builtin();
+    // yoyo's copy of yoagent 0.27.9's price snapshot (#1273): 0.28 removed
+    // `PriceTable::builtin()`, and `anthropic_output_maximum` reads this table.
+    let table = crate::format::yoyo_price_table();
     for provider in ["anthropic", "bedrock"] {
         for id in crate::providers::known_models_for_provider(provider) {
             if !id.contains("claude") {

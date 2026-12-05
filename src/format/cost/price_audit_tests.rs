@@ -1290,6 +1290,11 @@ fn the_audit_asks_the_pricing_resolver_not_the_shipped_list() {
 // `enable_bundled()` (at startup AND before tests read a preset).
 // Wired Day 225 (#1007): `agent_builder::ensure_bundled_prices`, a `Once` on
 // the preset/model-config path that both `main` and unit tests reach.
+// Superseded remedy, recorded rather than erased: yoagent 0.28 removed
+// `enable_bundled()` and its price snapshot (#1273). Since Day 279
+// `ensure_bundled_prices` installs yoyo's own `src/format/cost/prices.json`
+// instead, so a red here now means that install stopped running, or a preset
+// id has no row in `prices.json`.
 
 /// Every model id yoyo can route to a yoagent preset. There is NO single
 /// registry that lists them: `anthropic_preset` matches by `starts_with` and
@@ -1353,9 +1358,9 @@ fn every_preset_model_carries_a_price_yoagent_0_25_needs_enable_bundled() {
         .collect();
     assert!(
         unpriced.is_empty(),
-        "preset(s) carry no price: {unpriced:?}. On yoagent >= 0.25 pricing is opt-in — \
-         call yoagent::provider::prices::enable_bundled() at startup, or /cost silently \
-         falls back to yoyo's loose table"
+        "preset(s) carry no price: {unpriced:?}. yoagent >= 0.28 bundles no prices — \
+         `agent_builder::ensure_bundled_prices` must install src/format/cost/prices.json \
+         (and list these ids), or /cost silently falls back to yoyo's loose table"
     );
 }
 
@@ -1366,8 +1371,8 @@ fn the_cost_resolver_returns_the_preset_price_for_opus_5_5() {
         .expect("claude-opus-5-5 resolves to a preset")
         .cost
         .expect(
-            "claude-opus-5-5 preset is unpriced — on yoagent >= 0.25 call \
-             yoagent::provider::prices::enable_bundled()",
+            "claude-opus-5-5 preset is unpriced — on yoagent >= 0.28 \
+             agent_builder::ensure_bundled_prices must install prices.json",
         );
     let expected: Rates = (
         cost.input_per_million,
@@ -1382,7 +1387,9 @@ fn the_cost_resolver_returns_the_preset_price_for_opus_5_5() {
         let preset_cost = crate::agent_builder::anthropic_preset(id)
             .or_else(|| crate::agent_builder::openai_preset(id))
             .and_then(|p| p.cost)
-            .unwrap_or_else(|| panic!("{id}: preset unpriced (enable_bundled?)"));
+            .unwrap_or_else(|| {
+                panic!("{id}: preset unpriced (ensure_bundled_prices / prices.json?)")
+            });
         assert_eq!(
             model_pricing_with(&super::ModelPricingOverrides::default(), id),
             Some((

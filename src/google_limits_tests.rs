@@ -106,10 +106,10 @@ fn presets_reach_the_run_path_and_model_info() {
 #[test]
 fn flash_lite_has_a_bundled_price() {
     assert!(
-        yoagent::provider::PriceTable::builtin()
-            .iter()
-            .any(|(p, m, _)| p == "google" && m == "gemini-2.5-flash-lite"),
-        "no bundled google price row for gemini-2.5-flash-lite"
+        crate::format::yoyo_price_table()
+            .entry("google", "gemini-2.5-flash-lite")
+            .is_some(),
+        "no google price row for gemini-2.5-flash-lite in yoyo's table (#1273)"
     );
     assert!(
         crate::format::estimate_cost(

@@ -11,7 +11,7 @@
 //! `metadata.len() > self.max_image_bytes`. Superseded claim (0.27 upgrade,
 //! #1142): this was a copied private 20 MiB (`MAX_IMAGE_SIZE_BYTES`), so a
 //! 4-20 MB `/add` was attached and then refused by the provider.
-//! <!-- yoagent-version-claim: 0.27 -->
+//! <!-- yoagent-version-claim: 0.28 -->
 
 use crate::commands_file_fence::AddReadError;
 use std::path::Path;

@@ -19,7 +19,7 @@
 //! the same shape. It deliberately does not set the process-global
 //! `CHECKPOINT_TRIGGERED` (main_tests.rs asserts its default), and passes the
 //! flag's value to `exit_code_for_outcome` instead.
-//! <!-- yoagent-version-claim: 0.27 -->
+//! <!-- yoagent-version-claim: 0.28 -->
 
 use crate::prompt::{self, PromptOutcome};
 use crate::session::SessionChanges;

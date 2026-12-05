@@ -195,6 +195,13 @@ mod tests {
             ("openai", "gpt-6-sol"),
             ("openai", "gpt-6.1-terra"),
             ("openrouter", "openai/gpt-6-sol"),
+            // #1273 (yoagent 0.28.0, yoagent#457): Google says temperature is
+            // "no longer supported and silently ignored" on Gemini 3.6 and later
+            // and 3.5 Flash-Lite. It was sent and ignored; now the note says so.
+            ("google", "gemini-3.6-flash"),
+            ("google", "gemini-3.8-flash"),
+            ("google", "gemini-4-argon"),
+            ("google", "gemini-3.5-flash-lite"),
         ];
         for (provider, model) in rejecting {
             assert!(
@@ -218,6 +225,9 @@ mod tests {
             ("bedrock", "us.anthropic.claude-unknown-9-9"),
             ("openrouter", "anthropic/claude-sonnet-4.6"),
             ("openrouter", "google/gemini-3.1-pro-preview"),
+            // Near-misses for the yoagent 0.28 Gemini rule: earlier models keep it.
+            ("google", "gemini-2.5-flash"),
+            ("google", "gemini-3.5-pro"),
             ("openrouter", "openai/gpt-5"),
             ("openai", "gpt-5"),
             // OpenAI's other reasoning models keep it (yoagent 0.27.4: their

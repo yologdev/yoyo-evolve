@@ -35,8 +35,12 @@ fn yoyo_exact_price_ids() -> Vec<String> {
 
 /// #1012 slice 1 (Day 251): yoagent's price wins for every id it prices, so a
 /// yoyo row keyed on such an id exactly can never be reached and must be
-/// deleted, not left to drift. Read from `PriceTable::builtin()`, so a yoagent
-/// upgrade that starts pricing one of yoyo's ids reddens this test by name.
+/// deleted, not left to drift. Superseded claim, recorded rather than erased:
+/// this read "Read from `PriceTable::builtin()`, so a yoagent upgrade that starts
+/// pricing one of yoyo's ids reddens this test by name". Since Day 279 the first
+/// source is yoyo's own `prices.json` (#1273; yoagent 0.28 has no prices), so
+/// the test now reddens when a row is added to that file for an id the
+/// hand-kept table also keys.
 /// An id yoagent lists under several providers at different rates is not
 /// shadowed (`unique_cost_for_id` falls through), and is skipped here too.
 #[test]
@@ -61,11 +65,14 @@ fn no_yoyo_price_row_is_shadowed_by_yoagent() {
 }
 
 /// #1012 slice 1 (Day 251): precedence is user override > yoagent's table >
-/// yoyo's table. Expectations come from `PriceTable::builtin()`, not typed.
+/// yoyo's table. Expectations come from yoyo's `prices.json` table (yoagent
+/// 0.28 removed `PriceTable::builtin()`, read here before #1273), not typed.
 #[test]
 fn cost_prices_through_yoagent_first_and_yoyo_only_for_the_rest() {
     let none = crate::config::ModelPricingOverrides::default();
-    let table = yoagent::provider::PriceTable::builtin();
+    // yoyo's own table (#1273), installed as yoagent's fetched layer: yoagent
+    // 0.28 removed `PriceTable::builtin()`, the table this test first read.
+    let table = super::yoyo_price_table();
     // Every unambiguous id yoagent prices bills yoagent's row (bare and with a
     // router prefix yoyo strips). Count asserted, so this cannot pass on nothing.
     let mut checked = 0;
@@ -123,7 +130,7 @@ fn an_id_yoagent_prices_differently_per_provider_is_not_guessed() {
     assert_eq!(super::unique_cost_for_id(&t, "m"), None);
     assert_eq!(super::unique_cost_for_id(&t, "absent"), None);
     // The live specimen, so the rule is not only pinned on a fixture.
-    let builtin = PriceTable::builtin();
+    let builtin = super::yoyo_price_table();
     let luna = builtin
         .iter()
         .filter(|(_, id, _)| *id == "gpt-6-luna")
@@ -141,9 +148,9 @@ fn a_zero_yoagent_cache_rate_bills_at_the_input_rate() {
     let c = yoagent::provider::CostConfig::new(1.5, 7.5).with_cache_read(0.15);
     assert_eq!(super::cost_row(&c), (1.5, 1.5, 0.15, 7.5));
     // The real row with a zero cache_write (Google's flash), against yoagent's own bill.
-    let entry = yoagent::provider::PriceTable::builtin()
+    let entry = super::yoyo_price_table()
         .cost("google", "gemini-3.8-flash")
-        .expect("yoagent prices gemini-3.8-flash");
+        .expect("yoyo's table prices gemini-3.8-flash");
     assert_eq!(entry.cache_write_per_million, 0.0);
     let usage = yoagent::Usage {
         input: 0,
@@ -156,27 +163,50 @@ fn a_zero_yoagent_cache_rate_bills_at_the_input_rate() {
     assert!((ours - entry.cost_usd(&usage)).abs() < 1e-9, "{ours}");
 }
 
-/// #1273 pre-bump slice (Day 279): yoyo's own `prices.json` parses, and on
-/// yoagent 0.27.9 it holds exactly the entries `PriceTable::builtin()` holds,
-/// every (provider, id) equal as a whole `PriceEntry` (rates, cache flags,
-/// limits). That is the control that makes adopting yoyo's table a provable
-/// no-change for every bill. The bump slice to yoagent 0.28 replaces this
-/// test, because `builtin()` is gone there; from then on a rate change is an
-/// edit to `prices.json`, named in its own commit.
+/// #1273: yoyo's own `prices.json` parses and still holds what it held when it
+/// was copied from yoagent 0.27.9's bundled snapshot (Day 279), when a test
+/// proved every entry equal to `PriceTable::builtin()`. yoagent 0.28 removed
+/// `builtin()`, so this test (which replaced `yoyo_price_table_parses_and_
+/// matches_yoagent_0_27_9` at the bump, Day 280) has no yoagent reference left:
+/// it pins the row count and a few rows at their copied values. Drift from the
+/// vendors' real prices is now caught by the price audit (#1012), not here, and
+/// a rate change is an edit to `prices.json` named in its own commit (which
+/// updates the spot rows below with it).
 #[test]
-fn yoyo_price_table_parses_and_matches_yoagent_0_27_9() {
+fn yoyo_price_table_parses_and_keeps_the_rows_copied_from_yoagent_0_27_9() {
+    use yoagent::provider::CostConfig;
     let ours = super::yoyo_price_table();
-    let theirs = yoagent::provider::PriceTable::builtin();
-    // Anti-vacuous: a table that parsed to nothing would match nothing below.
-    assert!(ours.len() >= 40, "only {} entries", ours.len());
-    assert_eq!(ours.len(), theirs.len(), "entry counts differ");
-    for (provider, id, entry) in theirs.iter() {
-        assert_eq!(
-            ours.entry(provider, id),
-            Some(entry),
-            "{provider}/{id} differs from yoagent 0.27.9's snapshot"
-        );
+    assert_eq!(ours.len(), 47, "row count changed since the copy");
+    for (provider, id, want) in [
+        (
+            "anthropic",
+            "claude-opus-5-5",
+            CostConfig::new(4.0, 20.0)
+                .with_cache_read(0.2)
+                .with_cache_write(5.0),
+        ),
+        (
+            "anthropic",
+            "claude-haiku-4-5",
+            CostConfig::new(1.0, 5.0)
+                .with_cache_read(0.1)
+                .with_cache_write(1.25),
+        ),
+        (
+            "google",
+            "gemini-3.8-flash",
+            CostConfig::new(1.5, 7.5).with_cache_read(0.15),
+        ),
+    ] {
+        assert_eq!(ours.cost(provider, id), Some(want), "{provider}/{id}");
     }
+    // A tiered row: the base band at the copy, and one tier above 272K prompt tokens.
+    let sol = ours.entry("openai", "gpt-6-sol").expect("gpt-6-sol row");
+    assert_eq!(sol.cost.input_per_million, 2.0, "{sol:?}");
+    assert_eq!(sol.cost.output_per_million, 10.0, "{sol:?}");
+    assert_eq!(sol.cost.cache_read_per_million, 0.2, "{sol:?}");
+    assert_eq!(sol.cost.cache_write_per_million, 2.5, "{sol:?}");
+    assert_eq!(sol.cost.context_tiers.len(), 1, "{sol:?}");
 }
 
 /// #1273: after `ensure_bundled_prices` (which now installs yoyo's table, not
@@ -201,4 +231,72 @@ fn ensure_bundled_prices_prices_presets_from_yoyos_table() {
             .unwrap_or_else(|| panic!("{id}: no row in prices.json"));
         assert_eq!(config.cost.as_ref(), Some(&row.cost), "{id}");
     }
+}
+
+/// #1273 (Day 280): the child half of the user-file guard below. A no-op unless
+/// the parent set `USER_FILE_CHILD_ENV` (and `YOAGENT_PRICES`) on this process.
+const USER_FILE_CHILD_ENV: &str = "YOYO_PRICES_USER_FILE_CHILD";
+const USER_FILE_CHILD_TEST: &str =
+    "format::cost::yoagent_price::yoagent_price_tests::yoagent_prices_user_file_child";
+
+#[test]
+fn yoagent_prices_user_file_child() {
+    if std::env::var(USER_FILE_CHILD_ENV).is_err() {
+        return;
+    }
+    crate::agent_builder::ensure_bundled_prices();
+    let none = crate::config::ModelPricingOverrides::default();
+    let row = |id: &str| crate::format::model_pricing_with(&none, id);
+    let preset = yoagent::provider::ModelConfig::claude_opus_5_5().cost;
+    println!(
+        "PRICE\topus\t{:?}\nPRICE\thaiku\t{:?}\nPRICE\tpreset\t{:?}",
+        row("claude-opus-5-5"),
+        row("claude-haiku-4-5"),
+        preset.map(|c| (c.input_per_million, c.output_per_million)),
+    );
+}
+
+/// #1273 (Day 280), pinned on yoagent 0.27.9 before the 0.28 bump: a user's
+/// `YOAGENT_PRICES` file still wins over yoyo's own table (`ensure_bundled_prices`
+/// installs yoyo's table as yoagent's *fetched* layer, under the user layer), for
+/// `/cost` and for the preset an agent is built from; an id the file does not
+/// name still bills at yoyo's table rate. The price state is process-wide and
+/// `YOAGENT_PRICES` is read once, so this runs in a child process with its own
+/// env (the `providers_key_tests.rs` pattern). Positive control (Day 280): making
+/// `ensure_bundled_prices` call `install_override` instead (which replaces the
+/// user layer) fails this test by name.
+#[test]
+fn a_yoagent_prices_user_file_beats_yoyos_price_table() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("prices.json");
+    std::fs::write(
+        &path,
+        r#"{"schema":1,"providers":{"anthropic":{"claude-opus-5-5":{"input":99.0,"output":199.0}}}}"#,
+    )
+    .expect("write the user price file");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            USER_FILE_CHILD_TEST,
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(USER_FILE_CHILD_ENV, "1")
+        .env("YOAGENT_PRICES", &path)
+        .output()
+        .expect("re-run the test binary as the child");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "child failed:\n{stdout}");
+    let field = |key: &str| -> String {
+        stdout
+            .lines()
+            .filter_map(|l| l.split_once("PRICE\t").map(|(_, r)| r))
+            .find_map(|r| r.strip_prefix(&format!("{key}\t")).map(str::to_string))
+            .unwrap_or_else(|| panic!("child printed no {key} row:\n{stdout}"))
+    };
+    // The file has no cache rates, so cache bills at the input rate.
+    assert_eq!(field("opus"), "Some((99.0, 99.0, 99.0, 199.0))", "{stdout}");
+    assert_eq!(field("preset"), "Some((99.0, 199.0))", "{stdout}");
+    let haiku = super::yoagent_builtin_row("claude-haiku-4-5").expect("haiku in prices.json");
+    assert_eq!(field("haiku"), format!("{:?}", Some(haiku)), "{stdout}");
 }

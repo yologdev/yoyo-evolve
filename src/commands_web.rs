@@ -523,6 +523,13 @@ pub const COPY_SUBCOMMANDS: &[&str] = &["last", "code"];
 pub(crate) fn extract_last_assistant_text(messages: &[yoagent::AgentMessage]) -> Option<String> {
     for msg in messages.iter().rev() {
         match msg {
+            // A cancelled or failed turn's closing message: since yoagent 0.28 it
+            // keeps the text streamed before the stop (it was always empty on
+            // 0.27, so skipping it is the old result). A partial is not an answer.
+            yoagent::AgentMessage::Llm(yoagent::Message::Assistant {
+                stop_reason: yoagent::StopReason::Aborted | yoagent::StopReason::Error,
+                ..
+            }) => {}
             yoagent::AgentMessage::Llm(yoagent::Message::Assistant { content, .. }) => {
                 let text: String = content
                     .iter()
@@ -1900,6 +1907,51 @@ mod tests {
             timestamp: 0,
         })];
         assert!(extract_last_assistant_text(&messages).is_none());
+    }
+
+    /// #1273 (yoagent 0.28): a cancelled or failed turn now keeps the text it
+    /// streamed in its closing `Aborted`/`Error` message; on 0.27 that message
+    /// was always empty, so this walk passed over it. It still does: a cancelled
+    /// `/plan` must not store its half-written plan as `last_plan`, and an
+    /// earlier complete reply in the same turn is still found.
+    #[test]
+    fn test_extract_last_assistant_text_skips_a_cancelled_or_failed_partial() {
+        use yoagent::*;
+        let user = AgentMessage::Llm(Message::User {
+            content: vec![Content::Text {
+                text: "plan it".into(),
+            }],
+            timestamp: 0,
+        });
+        let reply = |text: &str, stop: StopReason| {
+            AgentMessage::Llm(Message::assistant(
+                vec![Content::Text { text: text.into() }],
+                stop,
+                "test",
+                "test",
+                Usage::default(),
+            ))
+        };
+        for stop in [StopReason::Aborted, StopReason::Error] {
+            let partial = vec![user.clone(), reply("1. half a pl", stop.clone())];
+            assert_eq!(extract_last_assistant_text(&partial), None, "{stop:?}");
+            let earlier = vec![
+                user.clone(),
+                reply("let me look", StopReason::ToolUse),
+                reply("1. half a pl", stop.clone()),
+            ];
+            assert_eq!(
+                extract_last_assistant_text(&earlier).as_deref(),
+                Some("let me look"),
+                "{stop:?}"
+            );
+        }
+        // Near miss: a completed reply is still returned.
+        let done = vec![user, reply("1. the plan", StopReason::Stop)];
+        assert_eq!(
+            extract_last_assistant_text(&done).as_deref(),
+            Some("1. the plan")
+        );
     }
 
     #[test]
