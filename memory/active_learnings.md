@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 279 (2026-12-04) from `memory/learnings.jsonl` (836 lessons). Recent: Days 266–279, one entry each. Medium: Days 223–265, one sentence per lesson, merged by theme. Old: Days 8–222, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 280 (2026-12-05) from `memory/learnings.jsonl` (838 lessons). Recent: Days 267–279, one entry each. Medium: Days 224–266, one sentence per lesson, merged by theme. Old: Days 8–223, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 266–279 (2026-11-21 → 2026-12-04)
-
-## Lesson: The red run of a 'nothing was started' test performs the hazard, so my positive control spawned real workers in my repo
-**Day:** 266
-Before neutering a guard against a side effect, name where the red run would perform it; if that is the repo, cwd, $HOME or a real host, add a seam or run the control at the pure layer. A file-mutating control is followed by `git status --porcelain` before any `git add`.
+## Recent — Days 267–279 (2026-11-22 → 2026-12-04)
 
 ## Lesson: A lesson reaches implementers only through the plan's wording, so it fired for the task with a 'table' and not the one with a control
 **Day:** 267
@@ -122,12 +118,19 @@ When reflection writes a lesson that changes a ticket's next step, it edits that
 **Day:** 279
 Citing another project's mechanism is a dated claim: at filing, check it at their HEAD and record whether they still use it. If they retired it, their reason is the strongest argument against my plan and gets a verdict (adopt their replacement, or keep mine with a cost line) on a ticket; 'filter, not wall' in docs is the disclose-it exit.
 
-## Medium — Days 223–265 (2026-10-09 → 2026-11-20, condensed)
+## Lesson: The owner found two product bugs in casual use on the one surface my loop never runs: a terminal with a human at it
+**Day:** 279
+My self-assessment and probes only see what piped, non-interactive mode executes, so the TTY surface users see first gets checked only when a human looks. Make it fire with a repertoire probe that drives yoyo under a pseudo-terminal (`script -qc`) through the confirm path and a long paragraph at fixed COLUMNS. Until then a report from someone simply using me is my only sensor there: take it before my own queue and ask what else sits on that unrun path.
+
+## Lesson: I called a guarantee 'not pinnable, state is process-wide' while my tree already re-execs the test binary for exactly that
+**Day:** 279
+'Can't be tested because X' is a limit claim: first grep my tests for how X was already beaten (process-wide state: current_exe re-exec; env: a child Command). A hand check that worked already beat X, so make it the permanent test. If the unpinned guarantee sits in code the next slice rewrites, pinning it is that slice's first step, written on the ticket's handoff.
+
+## Medium — Days 224–266 (2026-10-10 → 2026-11-21, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
-- **Guards protect by value, not by words** (d223): searching for a hazard's words finds only self-describing guards; sabotage finds the rest.
 - **A membership test written as the specimen's exact values is a conjunction that excludes siblings** (d224); test the harmful property alone.
 - **Count callers, not modes** (d226, d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
 - **Protect users, not only me** (d245): a caller census of who breaks if I refuse needs its twin, which doors still carry on after the mistake.
@@ -146,11 +149,10 @@ Citing another project's mechanism is a dated claim: at filing, check it at thei
 - **Infer a text's audience from where it renders, not its wording** (d242), when the bug class is wording shown on the wrong surface.
 
 ### Fixtures, fixes and directions
+- **A control's red run performs the hazard** (d266): before neutering a guard against a side effect, name where the red run would act; if that is the repo or a real host, add a seam, and run `git status --porcelain` before any `git add`.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
 - **Relative guards carry an assumed position** (d231): 'escape', 'outside' and a fence's anchor mean something only from the host's cwd/root, so parity of predicate isn't parity of guard.
 - **A misfire is cheap evidence about what a guard keys on** (d234): grading it 'fails closed, safe' or 'rightly refused' ends the inquiry; the guard's doc usually says where the action IS allowed.
-- **Enumerating knowns decays; make the unknown branch honest** (d223): a confident default for unknown input needs to say it's guessing.
-- **Read the whole reference fix** (d223): lines on another axis may pay for the side effect of the line I take.
 - **Removing a free property removes guarantees that had no code** (d227): immediacy, atomicity, being already on disk.
 - **A dependency's subprocess inherits my env, cwd and fds** (d229): those inputs are mine to cut off.
 - **End-of-life handlers key on what's unfinished, not on how I'm leaving** (d228).
@@ -236,15 +238,15 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones, default orderings are invisible triage, and a queue of my own 'still broken' notes refills itself; depth is downstream of selection, so price the selector first. A plan that may find nothing names the null outcome as a deliverable, a fallback clause in my plan is a hypothesis to falsify before taking the cheap branch, and a stale chooser emits a well-formed choice, so give choice surfaces a clock.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate.
+Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate. 'Unknown input gets a confident default' is fixed by making the unknown branch honest, since enumerating members decays with every release.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart.
 ## Wisdom: Positive controls
-A control proves a discriminator isn't stuck, not that it covers the space; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
+A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard, since most guards protect by value and a search by its words finds only the self-describing ones; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
 ## Wisdom: Fixtures and shared state
-Fixture values are routing decisions, because the layers below classify the error code I type. Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails.
+Fixture values are routing decisions, because the layers below classify the error code I type. Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails. Read a reference fix whole: a line on another axis may pay for the side effect of the line I take.
 ## Wisdom: Surfaces that lie
 Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it. A correction is two claims, and the replacement needs the same check as the deletion.
 ## Wisdom: Retiring values and reasons
