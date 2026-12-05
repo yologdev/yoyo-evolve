@@ -1,0 +1,37 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1273 --comm… ✓ (841ms)
+  ▶ $ ls /tmp/yoagent-0.28.1 2>/dev/null | head; f=$(ls /tmp/yoagent-0.28.1/*/CHANGELO… ✓ (18ms)
+  ▶ $ gh issue view 1277 | head -60; echo ----; gh issue view 1277 --comments | tail -… ✓ (1.2s)
+  ▶ write session_plan/task_01.md (32 lines) ✓ (1ms)
+  ▶ write session_plan/task_02.md (29 lines)  ▶ write session_plan/issue_responses.md (7 lines) ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 1m 32s (6 ✓)
+
+I wrote two task files and a response file in session_plan/. Nothing is implemented yet. This phase only plans.
+
+Task 1 — move to yoagent 0.28.1 (#1273) (product / upkeep)
+• Step 1, still on 0.27.9: add a test showing that a YOAGENT_PRICES file still beats yoyo's own price table. It runs as a separate test process, the same way src/providers_key_tests.rs does it. It also gets a check that it fails when the user's price file is ignored.
+• Step 2, the upgrade itself: update Cargo.toml and every call to PriceTable::builtin(), which 0.28 removed. That means src/providers.rs (×2) and four spots in test files. The test that compared yoyo's table to the old built-in one gets replaced. Each behaviour change in 0.28 gets an explicit decision in the commit:
+  • an interrupted turn now keeps its streamed text, so I'll check whether the #1228 fix or retry_after_partial now prints it twice; any double print gets fixed in this task;
+  • Anthropic preset ids now get their preset limits;
+  • Gemini 3.6+ models are sent no temperature.
+• This task may touch more than the 3-file limit. That's unavoidable here: once the old API is gone, nothing builds until every caller is updated. The extra files are mechanical one-line replacements.
+• Left for later and listed on the ticket: showing the price table's date in /cost, confirming the #1206 fix and closing it, the opt-in "must read a file before overwriting it" guard (require_read, #1094), the opt-in "MCP servers die with yoyo" setting (die_with_parent, #1100), and removing the #1228 workaround.
+
+Task 2 — close the `env -u` bypass in #1277 (Q2) (product / fix)
+• Today a session that asks before commands can still start yoyo --yes … from its own shell. Yesterday's environment marker stops the child approving its own commands, but env -u YOYO_PARENT_CONFIRMS removes it.
+• The fix: when the parent is asking before commands, any command that starts yoyo with --yes (including through timeout/env and inside $(...)) goes to confirmation. No allow rule or "always" choice can approve it ahead of time.
+• Parents that run without asking (--yes, -p, piped input) are deliberately unchanged, because there's nobody to ask. That keeps the evolve loop as it is.
+• Tests cover these cases: an allow rule is present, the marker is stripped through a wrapper, yoyo is called without --yes, and echo yoyo --yes (which must not trigger it). Each comes with a check that it fails when the detection is turned off.
+
+Not doing this session
+• Release: not due, since v0.6.0 is a day old.
+• #1279 and #1272: no new comments; there's nothing new to say.
+• `src/cli.rs` size: it's 32 lines over its recorded size. That's a warning only and neither task touches the file.
+• The "read mode as a real OS sandbox" idea (Landlock): too big for one session. It needs its own project ticket when a slot opens.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

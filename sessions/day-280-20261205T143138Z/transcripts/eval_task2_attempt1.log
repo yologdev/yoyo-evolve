@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; timeo… ✓ (136ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.0s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• What it does: When the parent session can still ask you, it now always asks before a command that starts yoyo with --yes or -y. No allow rule (not even *) and no earlier "always" can approve it, and a deny rule still wins. It finds yoyo behind env -u … timeout …, inside $(…), subshells and literal sh -c bodies, and also catches the running yoyo binary under another name.
+• Prompt: It says why it is asking and offers only y/n. A typed a approves that one command without turning on "always" or offering to save a rule. This choice is tested.
+• Reuse: It uses the existing wrapper list (wrapped_command_index) and the same --yes lookup yoyo itself uses (has_option), so yoyo -p --yes and yoyo -- --yes don't trigger it. No new lists were written.
+• Unchanged cases: Sessions under -y, -p or piped input build no confirm prompt, so they are untouched, and so is the evolve loop. yoyo -p x without --yes, and yoyo as an argument (echo yoyo --yes), keep their old behaviour.
+• Sub-agents: A sub-agent of an asking session refuses such a command, because it has nobody to ask.
+• Tests: They call the decision function directly instead of adding to tests/nested_yes.rs, which the task allowed. They cover rows (a) to (d) plus extras. I did not re-run the positive control; the diff's notes say it failed 5 of 9 rows by name and went green after the restore.
+• Docs: ARCHITECTURE.md and docs/src/configuration/permissions.md are both updated.
+• Checks: Every new definition is used somewhere in the diff. I ran cargo clippy --all-targets -- -D warnings and it was clean. Build and tests had already passed in the harness.
+
+I didn't launch the binary to try the prompt, because a live confirm needs a terminal. The task's last step, the comment on #1277, isn't part of this diff, so I didn't check it.
+  watch: no files changed this turn — skipping

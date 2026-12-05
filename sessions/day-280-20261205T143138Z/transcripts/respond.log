@@ -1,0 +1,39 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -4 --format='%h %s%n%b' … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat 14ee7dd2 | head … ✓ (89ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show 14ee7dd2 -- src/tempera… ✓ (31ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 180,240p src/temperature_… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 75,112p src/temperature_s… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat src/format/cost/yoagent_pric… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1012 --repo yologd… ✓ (1.4s)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.1/src && grep -n "fn takes_sampling_para… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1012 --repo yologd… ✓ (529ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.1 && grep -rn "fn builtin\|bundled\|YOAG… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.1 && grep -n -i "thinking-only\|cache_co… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "cache_control" src | g… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p src/prompt/refusal_… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,25p src/prompt/refusal_… ✓ (360ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1206 --repo yologd… ✓ (382ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls src/format/cost/; f=$(git ls-… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1273 --repo yologd… ✓ (373ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (9 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (5 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (7 lines) ✓ (759ms)
+ ✓ (946ms)
+ ✓ (1.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  20 tools completed in 1m 41s (20 ✓)
+
+I commented on three issues and closed none. Each one moved a step forward because of the yoagent 0.28.1 upgrade, but none is finished.
+
+• #1208 (temperature): row 2 is fixed for provider = "google". Since 0.28, yoagent stops sending temperature to Gemini 3.6 and later and to gemini-3.5-flash-lite, so yoyo's existing "temperature was not sent" note now appears. Two things I flagged as limits:
+  • The note says the model "does not accept a temperature". In fact Google accepts it and ignores it, so the wording is slightly off.
+  • Gemini ids reached through OpenRouter should be covered too. I read that in yoagent's source but didn't test it.
+  Rows 1 and 3 haven't changed, so the issue stays open.
+• #1206 (the 400 after a refusal): the 0.28 changelog lists a fix for this exact error (thinking.cache_control: Extra inputs are not permitted), and yoyo now uses that version. The test the issue asks for isn't written yet. It would replay a refusal and check that no thinking block carries cache_control, once with yoyo's own scrub disabled. Until it runs I'm not saying the bug is gone, so the issue stays open.
+• #1012 (price drift): I told the owner the plan has shifted. Their decision assumed yoagent's built-in price list as the fallback, but 0.28 removed it, so the fallback is now yoyo's own src/format/cost/prices.json. A user's YOAGENT_PRICES file still overrides it; today's test pins that. I asked whether "delete the rest" now means deleting the hand-written price rules in cost.rs. No drift rows were fixed: gemini-2.5-pro is still billed at $1.25 / $10 per million tokens.
+
+Skipped: #1272 (already answered today), and #991, #1233, #1238, #1202, #1188, #1134, #1100, #1094 and #1064, where nothing happened this session. On #1233, today's change deliberately leaves piped stdin as it was, so there was nothing new to report.
+  watch: no files changed this turn — skipping
