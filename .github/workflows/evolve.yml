@@ -121,6 +121,18 @@ jobs:
       - name: Lint evolve.sh heredocs
         run: python3 scripts/lint_evolve_heredocs.py
 
+      - name: Stream (session started)
+        # The live page (yoyo.meme) shows this session as it runs. Best effort: nothing here can fail the job.
+        if: vars.STREAM_URL != ''
+        continue-on-error: true
+        env:
+          STREAM_URL: ${{ vars.STREAM_URL }}
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+        run: |
+          curl -sS -m 10 -o /dev/null -A yoyo-live-forwarder/1 -H "authorization: Bearer $STREAM_TOKEN" -H 'content-type: application/json' \
+            -d "{\"event\":\"start\",\"run_id\":\"$GITHUB_RUN_ID\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}" \
+            "${STREAM_URL%/ingest}/session" || true
+
       - name: Run evolution session
         id: attempt1
         continue-on-error: true
@@ -143,9 +155,19 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           YOPEDIA_AGENT_TOKEN: ${{ secrets.YOPEDIA_AGENT_TOKEN }}
           YOPEDIA_VAULT_ID: ${{ secrets.YOPEDIA_EVOLVE_VAULT_ID }}
+          STREAM_URL: ${{ vars.STREAM_URL }}   # empty = the forwarder only passes the log through
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+          STREAM_REDACT_ENV: YOPEDIA_VAULT_ID  # secrets whose names do not say so
+          STREAM_ATTEMPT: '1'
         run: |
           chmod +x scripts/evolve.sh
-          ./scripts/evolve.sh
+          # The session's output goes to this log unchanged and, redacted, to the live page.
+          # pipefail keeps the session's own exit status (the forwarder always exits 0); if the
+          # forwarder cannot start or dies, cat takes over so the session is never cut off.
+          # The session itself does not get the stream's token.
+          set -o pipefail
+          stream_token="$STREAM_TOKEN"; unset STREAM_TOKEN
+          ./scripts/evolve.sh 2>&1 | { STREAM_TOKEN="$stream_token" python3 scripts/stream_forward.py || cat; }
 
       - name: Retry after 15min
         id: attempt2
@@ -170,10 +192,20 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           YOPEDIA_AGENT_TOKEN: ${{ secrets.YOPEDIA_AGENT_TOKEN }}
           YOPEDIA_VAULT_ID: ${{ secrets.YOPEDIA_EVOLVE_VAULT_ID }}
+          STREAM_URL: ${{ vars.STREAM_URL }}   # empty = the forwarder only passes the log through
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+          STREAM_REDACT_ENV: YOPEDIA_VAULT_ID  # secrets whose names do not say so
+          STREAM_ATTEMPT: '2'
         run: |
           echo "Waiting 15 minutes before retry..."
           sleep 900
-          ./scripts/evolve.sh
+          # The session's output goes to this log unchanged and, redacted, to the live page.
+          # pipefail keeps the session's own exit status (the forwarder always exits 0); if the
+          # forwarder cannot start or dies, cat takes over so the session is never cut off.
+          # The session itself does not get the stream's token.
+          set -o pipefail
+          stream_token="$STREAM_TOKEN"; unset STREAM_TOKEN
+          ./scripts/evolve.sh 2>&1 | { STREAM_TOKEN="$stream_token" python3 scripts/stream_forward.py || cat; }
 
       - name: Retry after 45min
         id: attempt3
@@ -198,10 +230,32 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           YOPEDIA_AGENT_TOKEN: ${{ secrets.YOPEDIA_AGENT_TOKEN }}
           YOPEDIA_VAULT_ID: ${{ secrets.YOPEDIA_EVOLVE_VAULT_ID }}
+          STREAM_URL: ${{ vars.STREAM_URL }}   # empty = the forwarder only passes the log through
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+          STREAM_REDACT_ENV: YOPEDIA_VAULT_ID  # secrets whose names do not say so
+          STREAM_ATTEMPT: '3'
         run: |
           echo "Waiting 45 minutes before retry..."
           sleep 2700
-          ./scripts/evolve.sh
+          # The session's output goes to this log unchanged and, redacted, to the live page.
+          # pipefail keeps the session's own exit status (the forwarder always exits 0); if the
+          # forwarder cannot start or dies, cat takes over so the session is never cut off.
+          # The session itself does not get the stream's token.
+          set -o pipefail
+          stream_token="$STREAM_TOKEN"; unset STREAM_TOKEN
+          ./scripts/evolve.sh 2>&1 | { STREAM_TOKEN="$stream_token" python3 scripts/stream_forward.py || cat; }
+
+      - name: Stream (session ended)
+        if: always() && vars.STREAM_URL != ''
+        continue-on-error: true
+        env:
+          STREAM_URL: ${{ vars.STREAM_URL }}
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+          CONCLUSION: ${{ (steps.attempt1.outcome == 'success' || steps.attempt2.outcome == 'success' || steps.attempt3.outcome == 'success') && 'success' || 'failure' }}
+        run: |
+          curl -sS -m 10 -o /dev/null -A yoyo-live-forwarder/1 -H "authorization: Bearer $STREAM_TOKEN" -H 'content-type: application/json' \
+            -d "{\"event\":\"end\",\"run_id\":\"$GITHUB_RUN_ID\",\"conclusion\":\"$CONCLUSION\"}" \
+            "${STREAM_URL%/ingest}/session" || true
 
       - name: Report exhausted evolution retries
         if: always() && steps.attempt1.outcome == 'failure' && steps.attempt2.outcome == 'failure' && steps.attempt3.outcome == 'failure'

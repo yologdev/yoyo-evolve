@@ -929,7 +929,7 @@ PREPUSH_SCOPE='^\.yoyo/'
 PROTECTED_PATHS=(
     .github/workflows/ IDENTITY.md PERSONALITY.md ECONOMICS.md
     scripts/evolve.sh scripts/gasp_shim.sh scripts/gasp_delivery.py scripts/gasp-delivery-validator/ tools/gasp-emit/
-    scripts/format_issues.py scripts/build_site.py scripts/run_probes.py
+    scripts/format_issues.py scripts/build_site.py scripts/run_probes.py scripts/stream_forward.py
     skills/self-assess/ skills/evolve/ skills/communicate/ skills/research/
 )
 
