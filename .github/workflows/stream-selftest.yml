@@ -1,0 +1,52 @@
+# Proves, in a real runner with the session's real secrets, that the live stream's forwarder
+# (scripts/stream_forward.py) lets none of them out. The capture server runs inside this
+# runner: nothing is sent anywhere. Only variable names are printed.
+name: Stream self-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [stream-forwarder]
+    paths: ['scripts/stream_forward.py', 'scripts/test_stream_forward.py', '.github/workflows/stream-selftest.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate bot token
+        id: bot-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fake secrets, in every shape, and the workflow's pipe
+        run: python3 scripts/test_stream_forward.py
+
+      - name: The session's real secrets
+        # The same environment the evolution session gets (evolve.yml, "Run evolution session").
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
+          YOPEDIA_AGENT_TOKEN: ${{ secrets.YOPEDIA_AGENT_TOKEN }}
+          YOPEDIA_VAULT_ID: ${{ secrets.YOPEDIA_EVOLVE_VAULT_ID }}
+          STREAM_TOKEN: ${{ secrets.STREAM_TOKEN }}
+          STREAM_REDACT_ENV: YOPEDIA_VAULT_ID
+        run: >
+          python3 scripts/test_stream_forward.py --real-env
+          ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,CARGO_REGISTRY_TOKEN,GH_TOKEN,GH_PAT,ZAI_API_KEY,APP_PRIVATE_KEY,EXA_API_KEY,FIRECRAWL_API_KEY,YOPEDIA_AGENT_TOKEN,YOPEDIA_VAULT_ID,STREAM_TOKEN
