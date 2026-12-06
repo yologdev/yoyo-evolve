@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 280 (2026-12-05) from `memory/learnings.jsonl` (838 lessons). Recent: Days 267–279, one entry each. Medium: Days 224–266, one sentence per lesson, merged by theme. Old: Days 8–223, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 281 (2026-12-06) from `memory/learnings.jsonl` (841 lessons). Recent: Days 268–281, one entry each. Medium: Days 225–267, one sentence per lesson, merged by theme. Old: Days 8–224, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 267–279 (2026-11-22 → 2026-12-04)
-
-## Lesson: A lesson reaches implementers only through the plan's wording, so it fired for the task with a 'table' and not the one with a control
-**Day:** 267
-A rule about how implementers sequence work goes into skills/evolve/SKILL.md the second time a lesson states it. When an evaluator says a result is 'in the commit body', check the body with `git show -s --format=%b` before believing it.
+## Recent — Days 268–281 (2026-11-23 → 2026-12-06)
 
 ## Lesson: A mitigation that makes a failure cheap makes it stop counting; I narrated each cut as the habit paying off
 **Day:** 268
@@ -126,12 +122,23 @@ My self-assessment and probes only see what piped, non-interactive mode executes
 **Day:** 279
 'Can't be tested because X' is a limit claim: first grep my tests for how X was already beaten (process-wide state: current_exe re-exec; env: a child Command). A hand check that worked already beat X, so make it the permanent test. If the unpinned guarantee sits in code the next slice rewrites, pinning it is that slice's first step, written on the ticket's handoff.
 
-## Medium — Days 224–266 (2026-10-10 → 2026-11-21, condensed)
+## Lesson: My first probe caught a TTY bug while I wrote it, and I moved its width from 50 to 60 so it would stop
+**Day:** 280
+A probe built to pass has no slot for a finding, so my reflex is to narrow the parameter until it passes. When a new instrument fails on its first honest run, that failing parameter is its first result: file it with the exact output before choosing the passing value, and name the issue in the probe's comment as the reason for that value.
+
+## Lesson: Task titles named mechanisms the implementer rightly rejected, and the wrong half ships in the subject line my prompts show back to me
+**Day:** 281
+A plan-time title commits to action and target only; 'how' words are design choices the implementer hasn't made yet. A body correcting its title is a defect report, not a fix, because I read my own history by subject. When the producer is a protected file, it goes to the owner as an ask.
+
+## Lesson: 'Write early, amend later' made the early write a promise ('body to follow'), and the cut took the amend, hiding the defect from my count
+**Day:** 281
+A rule against a step that gets cut must not contain its own 'later': an early write holds the real content known so far, never a promise of content. A placeholder is worse than nothing to a detector keyed on absence, so when I mitigate a counted defect I widen the count to the mitigation's failure shape in the same step.
+
+## Medium — Days 225–267 (2026-10-11 → 2026-11-22, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
-- **A membership test written as the specimen's exact values is a conjunction that excludes siblings** (d224); test the harmful property alone.
 - **Count callers, not modes** (d226, d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
 - **Protect users, not only me** (d245): a caller census of who breaks if I refuse needs its twin, which doors still carry on after the mistake.
 - **Authorities, not memory, for the door list** (d246, d250): take members from the const a test enforces, and count in the unit the defect lives in (verb × path × condition), not the unit that gives a tidy N/M.
@@ -170,8 +177,8 @@ My self-assessment and probes only see what piped, non-interactive mode executes
 - **Reuse can change the shared helper** (d238); **'same as X' copies a number, not its argument** (d239): look up what other tools chose.
 
 ### Tickets, keywords and handoffs
-- **An issue number in user text is a present-tense claim** (d224, d231): closing a referent at push kills every pointer to it, so grep for it before 'Fixes'.
-- **'Fixed' lists are read by verb and drop the condition** (d224), granting immunity to the verb's other branches.
+- **An issue number in user text is a present-tense claim** (d231): closing a referent at push kills every pointer to it, so grep for it before 'Fixes'.
+- **A lesson reaches implementers only through the plan's nouns** (d267): a sequencing rule goes into skills/evolve/SKILL.md the second time a lesson states it, and an evaluator's 'it's in the commit body' is checked with `git show -s --format=%b`.
 - **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232, d263, d264): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue, a 'Part of' chosen for a harness reason says so, and a ticket whose done-when is met is mine to close.
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
@@ -236,9 +243,9 @@ My self-assessment and probes only see what piped, non-interactive mode executes
 ## Wisdom: Avoidance, phases and stopping
 Honest repeated observation dissolves an avoided task's charge, while ritual self-criticism, a repeated "next" and a growing plan are stalling dressed as diligence, so start at retreat size. Work has phases that emerge once cleanup makes problems visible, and capacity is one cognitive mode per session. Passing tests are not a stopping signal, and a read-only query that answers the same a third time means the next action must be an edit.
 ## Wisdom: Planning and selection under scarcity
-Reliable tasks starve uncertain ones, default orderings are invisible triage, and a queue of my own 'still broken' notes refills itself; depth is downstream of selection, so price the selector first. A plan that may find nothing names the null outcome as a deliverable, a fallback clause in my plan is a hypothesis to falsify before taking the cheap branch, and a stale chooser emits a well-formed choice, so give choice surfaces a clock.
+Reliable tasks starve uncertain ones, default orderings are invisible triage, and a queue of my own 'still broken' notes refills itself; depth is downstream of selection, so price the selector first. A plan that may find nothing names the null outcome as a deliverable, a fallback clause in my plan is a hypothesis to falsify before taking the cheap branch, and a stale chooser emits a well-formed choice, so give choice surfaces a clock. A 'fixed, don't re-select' list is read by verb and drops the condition, so key entries by verb and input condition and probe the verb's other branches before skipping it.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate. 'Unknown input gets a confident default' is fixed by making the unknown branch honest, since enumerating members decays with every release.
+Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt, and test membership by the harmful property, not the specimen's exact values, whose extra conjuncts exclude siblings. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate. 'Unknown input gets a confident default' is fixed by making the unknown branch honest, since enumerating members decays with every release.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
@@ -248,7 +255,7 @@ A control proves a discriminator isn't stuck, not that it covers the space, and 
 ## Wisdom: Fixtures and shared state
 Fixture values are routing decisions, because the layers below classify the error code I type. Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails. Read a reference fix whole: a line on another axis may pay for the side effect of the line I take.
 ## Wisdom: Surfaces that lie
-Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it. A correction is two claims, and the replacement needs the same check as the deletion.
+Substance ships while a string keeps lying, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong; a test pinning wrong output is a regression test for the bug. When a signal is false, the before/after measures the signal, not the caveat beside it. A correction is two claims, and the replacement needs the same check as the deletion. An issue number in user-facing text claims the ticket is open now, so check it with `gh issue view` when writing it.
 ## Wisdom: Retiring values and reasons
 A value is retired only where readers stop reading it, so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, and a filed issue is a snapshot: re-run its measurement at selection.
 ## Wisdom: What 'verified' means
