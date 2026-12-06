@@ -2,17 +2,26 @@
 //! simple command's argv instead of scanning the command's text.
 //!
 //! [`argv_check_command`] walks every simple command in the parse tree
-//! (`bash_parse::extract_simple_commands`: inside `if`/`for`, pipelines,
-//! subshells, `$( )` and backticks), splits each into the words bash runs
+//! (`bash_parse::simple_commands_as_run`: inside `if`/`for`, pipelines,
+//! subshells, `$( )` and backticks, mentions blanked, best effort over a
+//! tree with parse errors), splits each into the words bash runs
 //! (quotes removed, redirections dropped), steps over wrappers with
 //! [`unwrap_wrappers`], and judges the program's argv. Reference design:
 //! Codex's `parse_shell_lc_literal_commands` plus its wrapper-recursing
 //! danger classifier (re-checked at Codex HEAD 4a7cc49a, 2026-12-06).
 //!
-//! Family ported so far: recursive `rm` ([`rm_reason`]), with the same target
-//! semantics and reason text as `safety.rs`'s text check `scan_rm_destruction`,
-//! which still runs beside it (both nets). A parse issue makes this check say
-//! nothing, so it can only add refusals, never remove one.
+//! Family ported so far: recursive `rm` ([`rm_reason`]). Day 281: this is
+//! the only rm check; the text heuristic `check_rm_destruction` it replaced
+//! is deleted (census on #1202: 28 rows only the text caught, 19 ported here,
+//! 9 mentions or unrunnable lines that now pass). Superseded claim, recorded
+//! rather than erased: "the text check still runs beside it (both nets) and a
+//! parse issue makes this check say nothing". Besides argv, it reads quoted
+//! arguments as command lines ([`command_line_argument`]) and the words a
+//! piped or substituted `echo`/`printf` prints ([`printed_rm`]).
+//!
+//! The verdict is target-based by design: `rm -rf build/` passes, only a
+//! dangerous target asks. Codex's classifier, as #1202's plan reads it, asks
+//! for any forced rm.
 
 use super::read_only_programs::{dash_c_script, split_words, Word, DASH_C_SHELLS, MAX_DEPTH};
 use super::{wrapped_command_index, CRITICAL_SYSTEM_DIRS};
@@ -55,6 +64,10 @@ pub(crate) fn unwrap_wrappers(words: &[Word], depth: usize) -> Unwrapped {
     let args = &words[i + 1..];
     let script = if DASH_C_SHELLS.contains(&name) {
         dash_c_script(args)
+    } else if name == "eval" {
+        // `eval WORD…` runs its words joined by spaces as a command line.
+        let line: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
+        (!line.is_empty()).then(|| line.join(" "))
     } else if name == "trap" {
         // `trap [--] ACTION SIG…`; `trap -p`, `trap -l` and `trap - SIG` run nothing.
         let action = args.iter().find(|w| w.text != "--");
@@ -101,15 +114,62 @@ enum Found {
 }
 
 fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
-    let commands = crate::bash_parse::extract_simple_commands(cmd).ok()?;
-    commands.iter().find_map(|src| {
+    let commands = crate::bash_parse::simple_commands_as_run(cmd);
+    commands.iter().find_map(|(src, lone_print)| {
         let words = split_words(src)?;
         match unwrap_wrappers(&words, depth) {
-            Unwrapped::Argv(argv) => rm_reason(&argv, pwd_trusted).map(Found::Match),
+            Unwrapped::Argv(argv) => rm_reason(&argv, pwd_trusted)
+                .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
+                .map(Found::Match),
             Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
             Unwrapped::Nothing => None,
             Unwrapped::TooDeep => Some(Found::TooDeep),
         }
+        .or_else(|| command_line_argument(&words, depth, pwd_trusted))
+    })
+}
+
+/// An `echo`/`printf` whose output may be run (piped to `sh`, inside an
+/// `eval "$(…)"`) and whose words spell a recursive rm from an `rm` on:
+/// `eval "$(printf '%s %s %s' rm -rf ~)"`. A lone print command's output
+/// goes to the terminal, so `echo rm -rf /` alone is a mention.
+fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<String> {
+    if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+        return None;
+    }
+    (1..argv.len())
+        .filter(|&k| base(&argv[k]) == "rm")
+        .find_map(|k| rm_reason(&argv[k..], pwd_trusted))
+}
+
+/// A quoted argument that reads as a command line is judged as one: many
+/// programs run such an argument (a man pager given with `-P`, `ssh host
+/// '…'`, `su -c '…'`, `watch '…'`, a `sh -c` body with a `$(…)` in it), and
+/// the check cannot know them all, so it errs toward asking. The cost, kept
+/// from the text check this replaced: a `grep` for a quoted recursive rm
+/// asks too. A mention (a lone `echo`, a commit message) never gets here:
+/// its quoted text is blanked before the words are split.
+fn command_line_argument(words: &[Word], depth: usize, pwd_trusted: bool) -> Option<Found> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    words.iter().skip(1).find_map(|w| {
+        if !w.text.contains([' ', '\t', '\n']) {
+            return None;
+        }
+        // `--pager=…`, `-f body=…`: the value after `=` may be the command
+        // line (read whole, `body=rm` would be a variable assignment). An
+        // interpreter body hands its own quoted strings to a shell
+        // (`python3 -c "os.system('…')"`), so each of those is read too.
+        let value = w.text.split_once('=').map(|(_, v)| v);
+        [Some(w.text.as_str()), value]
+            .into_iter()
+            .flatten()
+            .chain(quoted_segments(&w.text))
+            .find_map(|line| match check_at(line, depth + 1, pwd_trusted)? {
+                Found::Match(reason) => Some(Found::Match(reason)),
+                Found::TooDeep => None,
+            })
     })
 }
 
@@ -121,7 +181,7 @@ fn long_flag(arg: &str, name: &str) -> bool {
 /// The recursive-rm predicate over one program's argv: `rm` (any path) with a
 /// recursive flag in any spelling (`-r`, `-R`, `-rf`, `-fr`, `-r -f`,
 /// `--recursive`) and a dangerous operand. Targets, their order and the reason
-/// text are `scan_rm_destruction`'s: a fixed root/home/cwd list and the
+/// text are those of the deleted `scan_rm_destruction`: a fixed root/home/cwd list and the
 /// critical system dirs, then `rm_wide_target`, then (with force) an
 /// unguarded variable.
 fn rm_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
@@ -163,15 +223,18 @@ fn rm_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
         ".",
     ];
     for t in &operands {
-        if ROOT_HOME_CWD.contains(t) {
+        // `//`, `/etc//`: the kernel reads a run of slashes as one.
+        let c = collapse_slashes(t);
+        if ROOT_HOME_CWD.contains(&c.as_str()) {
             return Some(format!(
                 "Destructive command: {severity}recursive delete targeting '{t}'"
             ));
         }
+        let c = c.as_str();
         let system = CRITICAL_SYSTEM_DIRS.iter().any(|dir| {
-            t == dir
-                || t.strip_suffix('/').is_some_and(|s| s == *dir)
-                || t.strip_suffix("/*").is_some_and(|s| s == *dir)
+            c == *dir
+                || c.strip_suffix('/').is_some_and(|s| s == *dir)
+                || c.strip_suffix("/*").is_some_and(|s| s == *dir)
         });
         if system {
             return Some(format!(
@@ -196,6 +259,34 @@ fn rm_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
         }
     }
     None
+}
+
+/// The text between each pair of matching `'` or `"` in `text`, read left
+/// to right with no escapes (a program's own string syntax is not bash's).
+fn quoted_segments(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(['\'', '"']) {
+        let quote = &rest[open..open + 1];
+        let body = &rest[open + 1..];
+        let Some(close) = body.find(quote) else {
+            break;
+        };
+        out.push(&body[..close]);
+        rest = &body[close + 1..];
+    }
+    out
+}
+
+/// `t` with each run of `/` read as one `/`, as the kernel reads a path.
+fn collapse_slashes(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    for c in t.chars() {
+        if !(c == '/' && out.ends_with('/')) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

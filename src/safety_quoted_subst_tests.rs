@@ -121,11 +121,18 @@ fn bash_runs_substitution_in_double_quotes_and_not_in_single() {
 pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     use super::SAFETY_CHECKS;
     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
-    let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len()];
+    // #1202 step 3: the rm family left SAFETY_CHECKS for the argv check,
+    // which stays a census member as the last index.
+    let argv_rm = SAFETY_CHECKS.len();
+    let mut trig: Vec<Option<String>> = vec![None; argv_rm + 1];
     for c in re.captures_iter(include_str!("safety.rs")) {
         let t = c[1].replace("\\\"", "\"").replace("\\\\", "\\");
         let lower = t.to_lowercase();
-        if let Some(i) = SAFETY_CHECKS.iter().position(|f| f(&t, &lower).is_some()) {
+        let i = SAFETY_CHECKS
+            .iter()
+            .position(|f| f(&t, &lower).is_some())
+            .or_else(|| super::argv_checks::argv_check_command(&t).map(|_| argv_rm));
+        if let Some(i) = i {
             trig[i].get_or_insert(t);
         }
     }

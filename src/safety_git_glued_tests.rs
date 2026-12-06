@@ -78,7 +78,14 @@ fn a_git_env_assignment_glued_to_an_opener_is_refused_like_the_bare_one() {
 const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
     use super::*;
     &[
-        ("rm_destruction", check_rm_destruction, "rm -rf /", ""),
+        // #1202 step 3: the rm family left SAFETY_CHECKS for the argv check;
+        // its row stays, judged through that check.
+        (
+            "rm_destruction",
+            |c, _| argv_checks::argv_check_command(c),
+            "rm -rf /",
+            "",
+        ),
         ("git_force", check_git_force, "git push -f origin main", ""),
         (
             "permission_changes",
@@ -237,9 +244,10 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
 #[test]
 fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
-    // of SAFETY_CHECKS (all but fork_bomb and oversized_command), so a new
+    // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
+    // argv rm row that left SAFETY_CHECKS (#1202 step 3), so a new
     // check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len() + 2, super::SAFETY_CHECKS.len());
+    assert_eq!(GLUED_CENSUS.len() + 1, super::SAFETY_CHECKS.len());
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row

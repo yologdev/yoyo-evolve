@@ -314,7 +314,7 @@ mod anchored_tests {
         (
             "rm -rf \"/tmp/../\"*",
             "rm -rf /*",
-            "everything in the filesystem root '\"/tmp/../\"*'",
+            "everything in the filesystem root '/tmp/../*'",
             Some("rm -rf /*"),
         ),
     ];
@@ -356,7 +356,7 @@ mod anchored_tests {
 /// #1229: a recursive rm whose operand is an absolute path naming the working
 /// folder `cwd`, a folder holding it, or everything in one of those
 /// (`/home/me/proj`, `/home/me/proj/`, `/home/me`, `/home/me/proj/*`). The rm
-/// itself is read by the same scan that judges `$PWD` (`check_rm_destruction`),
+/// itself is read by the same check that judges `$PWD` (`argv_check_command`),
 /// run on the raw-pass text with each hit put back as `$PWD`, so flags,
 /// separators, redirects and wrappers mean what they mean there. Not judged:
 /// a `cd` before the rm (the folder is the one yoyo knows, so `cd /x && rm -rf
@@ -374,7 +374,7 @@ pub(crate) fn rm_targets_cwd_or_ancestor(command: &str, cwd: &std::path::Path) -
         let swapped = format!("{marked}{blank}");
         probe[i] = &swapped;
         let probe = probe.concat();
-        let msg = super::check_rm_destruction(&probe, &probe.to_lowercase())?;
+        let msg = super::argv_checks::argv_check_command(&probe)?;
         let severity = if msg.contains("force-recursive") {
             "force-"
         } else {

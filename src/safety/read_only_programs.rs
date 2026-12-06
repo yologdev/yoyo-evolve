@@ -193,12 +193,14 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
                         }
                         '`' => {
                             cur.dynamic = true;
+                            cur.text.push('`');
                             loop {
                                 match chars.next()? {
                                     '`' => break,
                                     n => cur.text.push(n),
                                 }
                             }
+                            cur.text.push('`');
                         }
                         n => cur.text.push(n),
                     }
@@ -229,12 +231,15 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
             '`' => {
                 in_word = true;
                 cur.dynamic = true;
+                // Kept, as `$(` is: the word's text shows it is a substitution.
+                cur.text.push('`');
                 loop {
                     match chars.next()? {
                         '`' => break,
                         n => cur.text.push(n),
                     }
                 }
+                cur.text.push('`');
             }
             '<' | '>' if chars.peek() == Some(&'(') => {
                 // Process substitution: its commands are separate tree nodes.

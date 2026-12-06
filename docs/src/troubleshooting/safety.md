@@ -194,6 +194,18 @@ hard-blocked like `rm -rf /*`, and `~/..` uses your real `$HOME`, so for
 root (`HOME=/root`) `rm -rf ~/../*` counts as `/*`. The link is looked up
 when yoyo checks the command; one that changes between the check and the
 run is not caught.
+
+Since Day 281 the recursive `rm` check reads the words bash will actually
+run, not the raw text of the command. So the program `rm` is recognised
+behind wrappers (`sudo`, `env -u X`, `timeout`), inside `eval`, `sh -c`
+and `trap` scripts, after a redirect (`rm -rf 2>/dev/null ..`), and with
+extra slashes (`rm -rf //`). A quoted argument that reads as a command
+line also asks, because many programs run one (`man -P 'rm -rf /' ls`,
+`ssh host '…'`, `python3 -c "os.system('…')"`). That includes a `grep` for
+such a line. Mentions don't ask: a lone `echo rm -rf /` (it asked
+before Day 281), a commit message, or `bash -c "x rm -rf /"`, where the program is `x`. The check
+looks at the target, not just the flags, so `rm -rf build/` runs without a
+prompt.
 Like every warning on this page, it is a confirmation prompt, and what
 happens where nobody can answer one depends on how the run was started
 (see the table below). Only the hard block on `/`, `~` and `$HOME`

@@ -33,6 +33,27 @@ const MUST_FLAG: &[&str] = &[
     "trap 'rm -rf /' EXIT",
     "trap -- 'rm -rf /' EXIT",
     "sudo sh -c 'trap \"rm -rf /\" EXIT'",
+    // #1202 step 3 census (Day 281): rows only the deleted text check caught.
+    "env -u X rm -rf /", // Codex's is_dangerous_command misses this one
+    "eval \"rm -rf ~\"",
+    "eval 'rm -rf /'",
+    "eval rm -rf /",
+    "bash -c \"echo hi; rm -r $HOME\"", // a `-c` body the outer shell expands
+    "sh -c \"rm -rf / $(date)\"",
+    "man -P 'rm -rf /' ls", // a program that runs its argument
+    "man --pager='rm -rf /' ls",
+    "gh api repos/o/r/issues -f body=\"rm -rf /\"",
+    "git commit -m \"rm -rf /\" | sh", // a pipeline: the message may be run
+    "printf 'rm -rf /' | sh",
+    "rm -rf //",
+    "rm -rf /etc//",
+    "rm -rf `pwd`",
+    "rm -rf 2>/dev/null ..", // the grammar reads `..` as the redirect's target
+    "rm -rf > /tmp/log ../",
+    "rm -rf 2>/dev/null /home",
+    "eval \"$(printf '%s %s %s' rm -rf ~)\"", // printed words that are run
+    "echo rm -rf / | sh",
+    "python3 -c \"import os; os.system('rm -rf /')\"", // an interpreter's shell string
 ];
 
 /// Near-misses that must pass: `rm -rf /` mentioned, not run; rm without a
@@ -49,6 +70,10 @@ const MUST_PASS: &[&str] = &[
     "trap -p",
     "sh -c 'echo rm -rf /'",
     "printf '%s\\n' 'rm -rf /'",
+    // Mentions the deleted text check refused and the argv check passes.
+    "git commit -m \"guard against rm -rf /\"",
+    "bash -c \"x rm -rf /\"",
+    "cat > notes <<EOF\nrm -rf /\nEOF",
 ];
 
 #[test]
@@ -176,13 +201,16 @@ fn unwrap_wrappers_steps_to_the_program_or_the_script() {
     );
 }
 
-/// A parse error never turns a refusal into an allow: the argv check stays
-/// silent and the text check, which still runs, decides.
+/// A parse error never turns a refusal into an allow. Superseded (#1202
+/// step 3, Day 281): this was `a_parse_error_defers_to_the_text_check`, with
+/// the argv check silent; the text check is gone, so the argv check reads
+/// the commands the parser did recover.
 #[test]
-fn a_parse_error_defers_to_the_text_check() {
-    let cmd = "rm -rf / $(";
-    assert_eq!(argv_check_command(cmd), None);
-    assert!(crate::safety::analyze_bash_command(cmd).is_some());
+fn a_parse_error_still_asks_on_the_recovered_commands() {
+    for cmd in ["rm -rf / $(", "echo \"$(rm -rf /"] {
+        assert!(argv_check_command(cmd).is_some(), "{cmd}");
+        assert!(crate::safety::analyze_bash_command(cmd).is_some(), "{cmd}");
+    }
 }
 
 /// Through the wired entry point: every must-flag row is refused by

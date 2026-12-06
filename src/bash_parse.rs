@@ -105,6 +105,50 @@ fn is_print_command(node: tree_sitter::Node, src: &str) -> bool {
             .is_some_and(|name| PRINT_ONLY_COMMANDS.contains(&name))
 }
 
+/// Every simple command in `cmd` as `analyze_bash_command`'s tree pass reads
+/// it, for the argv checks (`safety::argv_checks`): a lone `echo`/`printf`
+/// (#1196) quote-stripped, and each git commit / gh message value (#1210)
+/// blanked, so a mention is not judged as a command. The flag is true for a
+/// lone print command: its output goes to the terminal, not to a runner.
+/// Best effort over a tree with parse errors (bash would refuse to run it,
+/// but yoyo still asks).
+pub(crate) fn simple_commands_as_run(cmd: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let _ = walk_tree(cmd, &["command"], true, &mut |text, node| {
+        out.push(if is_print_command(node, cmd) {
+            (crate::safety::strip_quoted_regions(text), true)
+        } else {
+            let said = message_value_ranges(node, cmd);
+            let end = redirected_end(node);
+            (blank_mentions(cmd, node.start_byte(), end, &said), false)
+        })
+    });
+    out
+}
+
+/// Where `node`'s argv ends in the source. The grammar reads every word after
+/// a redirect as its target (`rm -rf 2>/dev/null ..` is command `rm -rf`
+/// plus a redirect to `/dev/null ..`), while bash takes only the first and
+/// gives the rest to the command. So for the body of a redirected statement
+/// the statement's redirects are included (word splitting drops each target),
+/// up to any heredoc body, which is input rather than argv.
+fn redirected_end(node: tree_sitter::Node) -> usize {
+    let Some(parent) = node.parent().filter(|p| p.kind() == "redirected_statement") else {
+        return node.end_byte();
+    };
+    if parent.child_by_field_name("body") != Some(node) {
+        return node.end_byte();
+    }
+    let mut cursor = parent.walk();
+    let end = parent
+        .children(&mut cursor)
+        .filter(|c| c.kind() != "heredoc_body")
+        .map(|c| c.end_byte())
+        .max()
+        .unwrap_or(node.end_byte());
+    end.max(node.end_byte())
+}
+
 /// What `analyze_bash_command`'s raw-text pass reads. A lone `echo`/`printf`
 /// (#1196) is read quote-stripped (`stripped`); otherwise `cmd` with the
 /// quoted text of each git commit / gh message value blanked (#1210), whose
@@ -869,6 +913,18 @@ fn walk_nodes(
     kinds: &[&str],
     f: &mut dyn FnMut(&str, tree_sitter::Node),
 ) -> Result<(), ParseIssue> {
+    walk_tree(cmd, kinds, false, f)
+}
+
+/// [`walk_nodes`], and with `lenient` also over a tree that has ERROR or
+/// MISSING nodes: the nodes the parser did recover are walked. Only a
+/// caller that adds refusals may read a recovered tree (it can be wrong).
+fn walk_tree(
+    cmd: &str,
+    kinds: &[&str],
+    lenient: bool,
+    f: &mut dyn FnMut(&str, tree_sitter::Node),
+) -> Result<(), ParseIssue> {
     let mut parser = tree_sitter::Parser::new();
     let language: tree_sitter::Language = tree_sitter_bash::LANGUAGE.into();
     parser
@@ -876,7 +932,7 @@ fn walk_nodes(
         .map_err(|_| ParseIssue::NoTree)?;
     let tree = parser.parse(cmd, None).ok_or(ParseIssue::NoTree)?;
     let root = tree.root_node();
-    if root.has_error() {
+    if root.has_error() && !lenient {
         return Err(ParseIssue::HasError);
     }
     let mut cursor = root.walk();

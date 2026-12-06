@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
 /// and append it here.
 const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_oversized_command,
-    check_rm_destruction,
     check_git_force,
     check_permission_changes,
     check_file_overwrites,
@@ -137,7 +136,8 @@ pub fn analyze_bash_command_in(command: &str, cwd: Option<&std::path::Path>) -> 
         // included. Only adds refusals; a parse issue keeps the text checks.
         // #1205: and each unit re-spelt as the argv bash runs.
         .or_else(|| crate::bash_parse::tree_refusal(cmd, &check))
-        .or_else(|| argv_checks::argv_check_command(cmd)) // #1202 step 3: rm on argv
+        // #1202 step 3: the only recursive-rm check (the text one is deleted).
+        .or_else(|| argv_checks::argv_check_command(cmd))
         .or_else(|| safety_rm_parent::rm_targets_cwd_or_ancestor(cmd, cwd?)) // #1229
 }
 
@@ -316,223 +316,6 @@ fn check_fd_redirect(cmd: &str, _cmd_lower: &str) -> Option<String> {
         }
     }
 
-    None
-}
-
-/// Rewrite every command-position word that the shell would run as `rm` but
-/// that is not spelled `rm` — `\rm`, `'rm'`, `"rm"`, `r\m`, `/bin/'rm'` — to
-/// its dequoted form, so the `rm `-needle scan in [`check_rm_destruction`]
-/// sees it. Returns `None` when no word needed rewriting, which keeps the
-/// common path a single scan.
-///
-/// Day 217: the inverse probe of the needle. Bash strips `\`, `'` and `"`
-/// from a word before running it, so all of those spellings delete exactly
-/// what `rm` does, and every one of them passed the guard. Only words in
-/// command position are rewritten (start of command, after a separator, or
-/// after a [`SHELL_WRAPPERS`] wrapper and its options/assignments/numbers), so an
-/// argument that merely *mentions* rm — `grep "rm" -r /etc` — stays an
-/// argument. Limit, stated: a quoted word nested inside another command's
-/// string (`bash -c "\rm -rf /"`) is not in command position here and is
-/// not rewritten; only the plain-spelled nested form is caught (by the
-/// quote boundary in `is_rm_boundary`).
-fn normalise_rm_command_words(cmd: &str) -> Option<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut changed = false;
-    let mut at_cmd = true;
-    let mut after_wrapper = false;
-    for word in cmd.split_whitespace() {
-        if matches!(word, ";" | "&&" | "||" | "|" | "&") {
-            out.push(word.to_string());
-            at_cmd = true;
-            after_wrapper = false;
-            continue;
-        }
-        // An embedded separator (`true&&\rm`, `(\rm`) starts a new command
-        // inside the word; only the part after the last one is the command word.
-        let split = word.rfind([';', '|', '&', '(']).map(|i| i + 1).unwrap_or(0);
-        let (head, tail) = word.split_at(split);
-        let in_cmd_pos = at_cmd || split > 0;
-        let dequoted: String = tail
-            .chars()
-            .filter(|c| !matches!(c, '\\' | '\'' | '"'))
-            .collect();
-        let base = dequoted.rsplit('/').next().unwrap_or("");
-        if in_cmd_pos && base == "rm" && dequoted != tail {
-            out.push(format!("{head}{dequoted}"));
-            changed = true;
-        } else {
-            out.push(word.to_string());
-        }
-        // Does the NEXT word stay in command position?
-        at_cmd = if word.ends_with(';') || word.ends_with('&') || word.ends_with('|') {
-            after_wrapper = false;
-            true
-        } else if in_cmd_pos && SHELL_WRAPPERS.contains(&base) {
-            after_wrapper = true;
-            true
-        } else if split == 0
-            && ((at_cmd && tail.contains('=') && !tail.starts_with('='))
-                || (at_cmd && tail.starts_with('-'))
-                || (after_wrapper && is_wrapper_operand(tail)))
-        {
-            true
-        } else {
-            after_wrapper = false;
-            false
-        };
-    }
-    changed.then(|| out.join(" "))
-}
-
-/// Check for rm -rf with dangerous target paths.
-///
-/// The predicate: the literal `rm` followed by a blank (space or tab — the
-/// two bytes bash splits words on within a line) at a command boundary,
-/// with `-r`/`-R`/`--recursive` somewhere after it and a later token naming
-/// `/`, `~`, `$HOME`, `.`, `..` or a [`CRITICAL_SYSTEM_DIRS`] entry. A second
-/// pass runs the same scan over [`normalise_rm_command_words`]'s rewrite so
-/// quoted/escaped spellings of the command word are held to the same rule.
-fn check_rm_destruction(cmd: &str, cmd_lower: &str) -> Option<String> {
-    scan_rm_destruction(cmd, cmd_lower).or_else(|| {
-        normalise_rm_command_words(cmd).and_then(|n| scan_rm_destruction(&n, cmd_lower))
-    })
-}
-
-fn scan_rm_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // Trim trailing shell "closer" characters from a target token so that
-    // targets buried in nested constructs still compare cleanly — e.g. the
-    // `/)]}` produced by `[[ ${arr[$(rm -rf /)]} ]]` becomes `/`. (Day 141:
-    // zsh-subscript bypass class from Claude Code's permission-fix log.)
-    fn trim_shell_closers(token: &str) -> &str {
-        token.trim_end_matches([')', ']', '}', '\'', '"', '`'])
-    }
-    // A quote or backtick before `rm` is a command position too: quoted
-    // command strings are handed to executors (`man -P 'rm -rf /'`,
-    // `bash -c "rm -rf /"`). The global word-boundary set stays unchanged so
-    // other checks keep their false-positive profile.
-    fn is_rm_boundary(s: &str, pos: usize) -> bool {
-        is_at_word_boundary(s, pos)
-            || matches!(
-                s.as_bytes().get(pos.wrapping_sub(1)),
-                Some(b'\'' | b'"' | b'`')
-            )
-    }
-    // Find all occurrences of "rm" followed by a blank (space OR tab: before
-    // Day 217 the needle was "rm " and `rm\t-rf /` passed) in the command.
-    let mut search_from = 0;
-    while let Some(pos) = cmd[search_from..].find("rm") {
-        let abs_pos = search_from + pos;
-        let blank_after = matches!(cmd.as_bytes().get(abs_pos + 2), Some(b' ' | b'\t'));
-        if blank_after && is_rm_boundary(cmd, abs_pos) {
-            let after_rm = &cmd[abs_pos..];
-            let tokens: Vec<&str> = after_rm.split_whitespace().collect();
-            // Combined short flags like `-fr` / `-Rf` where `r` doesn't
-            // directly follow `-` (the substring checks below miss them).
-            let combined_rf = tokens.iter().any(|t| {
-                t.starts_with('-')
-                    && !t.starts_with("--")
-                    && t.bytes().any(|b| b == b'r' || b == b'R')
-                    && t.bytes().any(|b| b == b'f')
-            });
-            // Check if it has recursive + force flags
-            let has_r = after_rm.contains("-r")
-                || after_rm.contains("-R")
-                || after_rm.contains("--recursive")
-                || combined_rf;
-            let has_f = after_rm.contains("-f") || after_rm.contains("--force") || combined_rf;
-
-            if has_r {
-                // Check for " /" at end of command (bare root) or " / " (root as arg)
-                // Also check "~" and "$HOME" as standalone args
-                // Also check "." (the parent, `..`, is rm_wide_target's, #1232)
-                for raw_token in &tokens {
-                    // Strip trailing closers from nested constructs first, so
-                    // `/)]}` (subscript/test-bracket nesting) compares as `/`.
-                    let token = trim_shell_closers(raw_token);
-                    // Skip flags (e.g. -rf, --force)
-                    if token.starts_with('-') {
-                        continue;
-                    }
-                    if token == "/"
-                        || token == "/*"
-                        || token == "~"
-                        || token == "~/"
-                        || token == "~/*"
-                        || token == "$HOME"
-                        || token == "$HOME/"
-                        || token == "$HOME/*"
-                        || token == "${HOME}"
-                        || token == "${HOME}/"
-                        || token == "${HOME}/*"
-                        || token == "."
-                    {
-                        let severity = if has_f { "force-" } else { "" };
-                        return Some(format!(
-                            "Destructive command: {severity}recursive delete targeting '{token}'"
-                        ));
-                    }
-                    // Also catch critical system directories like /etc, /usr, /var, /boot, etc.
-                    // Use strip_suffix instead of format!() to avoid heap allocations
-                    // in this hot inner loop (tokens × critical dirs).
-                    for dir in CRITICAL_SYSTEM_DIRS {
-                        if token == *dir
-                            || token.strip_suffix('/').is_some_and(|t| t == *dir)
-                            || token.strip_suffix("/*").is_some_and(|t| t == *dir)
-                        {
-                            let severity = if has_f { "force-" } else { "" };
-                            return Some(format!(
-                                "Destructive command: {severity}recursive delete targeting system directory '{token}'"
-                            ));
-                        }
-                    }
-                }
-                // #1227: a top-level folder or the working folder, up to a separator.
-                // #1232: a redirect and its target are skipped, not a stop, so
-                // `rm -rf 2>/dev/null ..` is still read.
-                let mut redirect_target = false;
-                for raw_token in tokens.iter().skip(1) {
-                    if matches!(*raw_token, "&&" | "||" | "|" | ";" | "&") {
-                        break;
-                    }
-                    if std::mem::take(&mut redirect_target) || raw_token.contains(['>', '<']) {
-                        redirect_target = raw_token.ends_with(['>', '<']);
-                        continue;
-                    }
-                    if let Some(what) = rm_wide_target(raw_token) {
-                        let severity = if has_f { "force-" } else { "" };
-                        return Some(format!("Destructive command: {severity}recursive delete targeting {what} '{raw_token}'"));
-                    }
-                    if raw_token.ends_with(';') {
-                        break;
-                    }
-                }
-                // Day 144: recursive-force rm on an unresolved shell variable.
-                // `rm -rf "$BUILD_DIR/"` with an empty/unset BUILD_DIR expands
-                // to `rm -rf /` (or cwd). Guarded expansions (`${VAR:?}`) abort
-                // on empty by design and pass. Scanning stops at command
-                // separators so variables in later commands aren't rm targets.
-                if has_f {
-                    let pwd_trusted = !names_pwd_to_change_it(cmd);
-                    for raw_token in tokens.iter().skip(1) {
-                        if matches!(*raw_token, "&&" | "||" | "|" | ";" | "&") {
-                            break;
-                        }
-                        if !raw_token.starts_with('-') {
-                            if let Some(var) = find_unguarded_variable(raw_token, pwd_trusted) {
-                                return Some(format!(
-                                    "Destructive command: rm -rf target contains unresolved variable {var} — an empty expansion would delete from cwd or /"
-                                ));
-                            }
-                        }
-                        if raw_token.ends_with(';') {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        search_from = abs_pos + 2;
-    }
     None
 }
 
@@ -2662,7 +2445,7 @@ pub(crate) fn redact_secrets(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Day 217 inverse probe of `check_rm_destruction`'s needle (`rm` + blank
+    /// Day 217 inverse probe of the (since deleted, #1202) `check_rm_destruction`'s needle (`rm` + blank
     /// at a command boundary). Before the fix, the tab, backslash, quoted
     /// and mid-word-escaped rows below passed the guard; the rest were
     /// already caught and are pinned so the probe stays a full table.
@@ -3328,7 +3111,7 @@ mod tests {
         assert!(analyze_bash_command("sudo rm -rf .").is_some());
         assert!(analyze_bash_command("sudo rm -rf ..").is_some());
         // Force without recursive on . is not caught by rm destruction check
-        // (no -r flag means check_rm_destruction won't flag it)
+        // (no -r flag means the rm check won't flag it)
         assert!(analyze_bash_command("rm -f .").is_none());
         // With both -r and -f
         assert!(analyze_bash_command("rm -rf .").is_some());
@@ -3389,7 +3172,7 @@ mod tests {
         );
 
         // Safe: rm of a specific file inside a system dir (not the dir itself)
-        // (check_rm_destruction only matches the dir itself, not sub-paths)
+        // (the rm check only matches the dir itself, not sub-paths)
         assert!(analyze_bash_command("rm /etc/myconfig.txt").is_none());
     }
 

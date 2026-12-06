@@ -29,24 +29,24 @@ const ROWS: &[(&str, Option<(&str, &str)>)] = &[
     ),
     ("sudo rm -rf /home", Some((TOP, "/home"))),
     // The working folder.
-    ("rm -rf \"$PWD\"", Some((CWD, "\"$PWD\""))),
+    ("rm -rf \"$PWD\"", Some((CWD, "$PWD"))),
     ("rm -rf $PWD", Some((CWD, "$PWD"))),
     ("rm -rf $(pwd)", Some((CWD, "$(pwd)"))),
     ("rm -rf `pwd`", Some((CWD, "`pwd`"))),
-    ("rm -rf \"$(pwd)\"", Some((CWD, "\"$(pwd)\""))),
+    ("rm -rf \"$(pwd)\"", Some((CWD, "$(pwd)"))),
     ("rm -rf ./", Some((CWD, "./"))),
-    ("rm -rf \"$PWD\"/", Some((CWD, "\"$PWD\"/"))),
+    ("rm -rf \"$PWD\"/", Some((CWD, "$PWD/"))),
     // Beyond the issue's table: no -f, braces, a glob, a glued `;`.
     (
         "rm -r \"$PWD\"",
         Some((
             "Destructive command: recursive delete targeting the working folder",
-            "\"$PWD\"",
+            "$PWD",
         )),
     ),
     ("rm -rf ${PWD}/", Some((CWD, "${PWD}/"))),
     ("rm -rf /home/*", Some((TOP, "/home/*"))),
-    ("rm -rf /home; ls", Some((TOP, "/home;"))),
+    ("rm -rf /home; ls", Some((TOP, "/home"))),
     // Near-misses that must still pass.
     ("rm -rf ./target", None),
     ("rm -rf /tmp/x", None),
@@ -159,21 +159,21 @@ const PARENT_ROWS: &[(&str, Option<(&str, &str)>)] = &[
     ("rm -rf ../..", Some((ABOVE, "../.."))),
     ("rm -rf build/../..", Some((PARENT, "build/../.."))), // build/.. cancels
     ("rm -rf ${PWD:?}/..", Some((PARENT, "${PWD:?}/.."))),
-    ("rm -rf \"$(pwd)/..\"", Some((PARENT, "\"$(pwd)/..\""))),
+    ("rm -rf \"$(pwd)/..\"", Some((PARENT, "$(pwd)/.."))),
     // Unguarded $PWD asked before via the empty-variable rule (#1230); the
     // parent/working-folder reason now comes first.
-    ("rm -rf \"$PWD/..\"", Some((PARENT, "\"$PWD/..\""))),
-    ("rm -rf $PWD/..&&ls", Some((PARENT, "$PWD/..&&ls"))),
+    ("rm -rf \"$PWD/..\"", Some((PARENT, "$PWD/.."))),
+    ("rm -rf $PWD/..&&ls", Some((PARENT, "$PWD/.."))),
     ("rm -rf $PWD/x/..", Some((CWD, "$PWD/x/.."))),
-    ("rm -rf \"$PWD/.\"", Some((CWD, "\"$PWD/.\""))),
+    ("rm -rf \"$PWD/.\"", Some((CWD, "$PWD/."))),
     // The spelling rm does run: everything in the parent, cwd included.
     ("rm -rf ../*", Some((ALL_IN_PARENT, "../*"))),
     ("rm -rf ../../*", Some((ABOVE_ALL, "../../*"))),
     ("rm -rf build/..", Some((CWD, "build/.."))), // the working folder
     ("rm -rf ${PWD:?}", Some((CWD, "${PWD:?}"))),
-    ("(rm -rf ../)", Some((PARENT, "../)"))),
+    ("(rm -rf ../)", Some((PARENT, "../"))),
     ("cd sub && rm -rf ../..", Some((ABOVE, "../.."))),
-    ("rm -rf ..;", Some((PARENT, "..;"))),
+    ("rm -rf ..;", Some((PARENT, ".."))),
     (
         "rm -r ../",
         Some((

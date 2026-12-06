@@ -2113,6 +2113,48 @@ Now the allowlist walk (`refusal_at` → `command_refusal`) carries a `git_confi
 
 **Tests** (5, real `git init`/`git config` fixtures): the 17 key families refused naming the key; clean repo and `core.fsmonitor=false` keep diff/status/log/show/branch allowed (near-miss); outside a repo allowed; `cd`, `sh -c "cd …"`, `(cd a); cd b`, `cd /; git -C` followed and `cd "$X"` refused; `include.path` followed. Positive control (atomic): `walk.refusal(cwd)` forced to `None` → 3 fail by name, the 2 must-pass rows pass; restored → 5/5, marker count 0. **Found on the way, not fixed:** the denylist (`detect_write_command`) reads `git -C D blame f` as "`git f` writes" — `-C`'s value is taken as the subcommand.
 
+### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/bash_parse.rs`, `src/safety.rs`) — Day 281 (Part of #1202 step 3): the recursive-rm check is decided on argv, and the text heuristic is deleted
+
+**What it does.** `argv_check_command(cmd)` takes every simple command from `bash_parse::simple_commands_as_run`. That covers commands inside `if`/`for`, pipelines, subshells, `$( )` and backticks. A lone `echo`/`printf` is quote-stripped and a git commit / gh message value is blanked, as in the tree pass, so a mention is not read as a command. The walk is best effort over a tree with parse errors. For a redirected statement, the command's text runs to the end of its redirects (`redirected_end`), because tree-sitter-bash reads every word after a redirect as its target, while bash takes only the first.
+
+Each command is then split into words (`read_only_programs::split_words`), stepped over wrappers by `unwrap_wrappers` (the shared `wrapped_command_index`, plus `sh -c`, `trap` and `eval` scripts re-parsed one level deeper, capped at `MAX_DEPTH`), and judged by `rm_reason`. Two more readers:
+- `command_line_argument` reads a quoted argument that looks like a command line as one: the whole word, its value after `=`, and each quoted segment inside it.
+- `printed_rm` reads a piped or substituted `echo`/`printf` from an `rm` word on.
+
+It is wired in `analyze_bash_command_in` after the tree pass, and `safety_rm_parent::rm_targets_cwd_or_ancestor` (#1229) uses it for its `$PWD` probe.
+
+**Deliberate decision: the verdict is target-based, not target-blind.** yoyo asks for a recursive rm only when a target is the root, home or working folder, a critical system dir, a wide target (`rm_wide_target`: top-level folder, parent, anchored `..`), or, with force, an unguarded variable. Codex's `is_dangerous_command` asks for any forced rm (as read in the Day-281 plan from Codex's `is_dangerous_command.rs`; not re-checked at their HEAD in this session). In user terms, `rm -rf build/` and `rm -rf target` run without a prompt, and the price is trusting the target classifier: a dangerous target it doesn't know passes. `env -u X rm -rf /` is pinned as a must-flag row (the plan reports Codex misses it; yoyo flags it).
+
+**Deleted: `check_rm_destruction`, `scan_rm_destruction` and `normalise_rm_command_words` (safety.rs, −216 lines).** Census at 688bb7ed, posted on #1202 before and after:
+- Neutering the text check failed 17 tests.
+- A corpus of 491 rm-bearing string literals from `src/` and `tests/` had 257 refused, of which 28 were refused only by the text check.
+- 19 of those are real, and the argv check now sees them: `eval` (3 spellings plus `eval "$(printf … rm -rf ~)"`), `-c` bodies with `$HOME` or `$(…)`, `man -P`, quoted `rm -rf /` inside `python3 -c` bodies, `rm -rf //`, `` rm -rf `pwd` ``, three redirect-in-the-middle forms, and two parse-error lines.
+- 9 now pass on purpose:
+  - `bash -c "x rm -rf /"` and `sh -c 'x rm -rf /'` (the program is `x`)
+  - a lone `echo rm -rf /` and `sh -c 'echo rm -rf /'`
+  - `grep -r "rm -rf" .`
+  - two unterminated-quote lines (bash runs nothing)
+  - two prose fragments
+
+The reverse direction, rows argv refuses that the text check didn't, was 0 in the corpus beyond the `if`/`for` rows already on main since ce64d111.
+
+**Smaller changes:**
+- `split_words` now keeps the backticks of a backtick word in its text, as it always kept `$(`, so a dynamic word shows what it is.
+- Reason text now names the dequoted operand (`'$PWD'`, not `'"$PWD"'`; `'/home'`, not `'/home;'`). The 9 tests that pinned the old spelling were updated, and their verdicts are unchanged.
+- `a_parse_error_defers_to_the_text_check` became `a_parse_error_still_asks_on_the_recovered_commands`.
+- The glued census and `trigger_per_check` judge the rm row through `argv_check_command`, so SAFETY_CHECKS is one member shorter while the censuses keep the row.
+
+**Superseded claims, recorded rather than erased:**
+- ce64d111's module doc said "the text check still runs beside it (both nets); a parse issue makes this check say nothing, so it can only add refusals".
+- The Day-217 entry above ("inverse probe of `check_rm_destruction`'s spelling") describes a function that no longer exists. Its needle rows still pass through the argv check.
+
+**Cost kept from the text check:** a `grep 'rm -rf /' notes` still asks, because a quoted argument that reads as a recursive rm of a dangerous target is judged as a command line.
+
+**Remaining for #1202:**
+- `hard_deny.rs`'s own WRAPPERS copy (fold it into `shell_wrappers`).
+- The `git -C D blame f` false refusal.
+- The next text family to port to argv.
+
 ### `src/tools.rs` + `src/persist_offer_tests.rs` — Day 279 (18:44, #1276): the "always" save offer is built from the command
 
 The bash confirm closure offered to save `simplify_command_pattern(cmd)` where `cmd` is the confirm text, which for a warned command is `⚠️  {warning}\nCommand: {command}`; a visitor saved `⚠️ Unanalyzable*`. Now `persist_offer_pattern(confirm_text)` builds the pattern from `warned_command(confirm_text)` and returns `None` when `unanalyzable_reason` is `Some`, so an unreadable command gets no offer. `warned_confirm_text` is the confirm text's single producer (execute and the tests). **Measured answer to the issue's question 2:** the saved junk pattern approves nothing. It does not glob-match (one space after the emoji vs the warning's two); a hand-fixed two-space spelling glob-matches but `PermissionConfig::check`'s wildcard guards refuse it; and `pre_prompt_route` asks for any unanalyzable command whatever the allow verdict or session "always". All three layers are pinned in `saved_warning_text_pattern_approves_nothing`. Not changed: a saved pattern for a readable *warned* command (`chmod -R*`) still cannot approve a warned command (the whole-text check sees the wrapped string), only unwarned ones — the offer is honest about the command, not about that limit. Register 5408 -> 5421.
