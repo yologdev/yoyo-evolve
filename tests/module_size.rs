@@ -413,7 +413,8 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // Day 162 (#692): +108 lines — extract_last_assistant_text now stops at the
     // newest turn's boundary (no stale-turn fallback) plus the regression tests
     // pinning that a text-less newest turn yields None, not an older turn's text.
-    ("src/commands_web.rs", 2467), // Day 278 (21:42): +54 (from 2413), #1266: DuckDuckGo bot challenge is an Err (is_ddg_bot_challenge, ddg_challenge_message, ddg_results_from_html) and exa_api_key_set is the one backend predicate; the challenge tests live in src/commands_web_ddg_tests.rs.
+    // Day 281 (22:07): 2519 -> 2517 measured; the entry is re-pasted from 2467 because the file already sat 52 over it before this change (drift absorbed after Day 278, not by this task). This change shrank it by 2: the hand code-point encoder in ddg_search became encode_query_component + ddg_search_url (UTF-8 query bytes); its tests live in src/commands_web_ddg_tests.rs.
+    ("src/commands_web.rs", 2517), // Day 278 (21:42): +54 (from 2413), #1266: DuckDuckGo bot challenge is an Err (is_ddg_bot_challenge, ddg_challenge_message, ddg_results_from_html) and exa_api_key_set is the one backend predicate; the challenge tests live in src/commands_web_ddg_tests.rs.
     // Day 164 (#732): +105 lines — TOML basic-string escaping on the write
     // side, matching unescaping (and a lone-quote panic fix) on the read side,
     // plus the round-trip tests that pin writer and reader as one promise.

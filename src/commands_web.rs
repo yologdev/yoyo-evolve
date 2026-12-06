@@ -1281,22 +1281,20 @@ pub(crate) fn exa_search(
 /// is an `Err` (see [`ddg_results_from_html`]), never an empty list; an empty
 /// list means DuckDuckGo served a page with no result anchors and no challenge.
 pub(crate) fn ddg_search(query: &str, max_results: usize) -> Result<Vec<WebSearchResult>, String> {
-    let encoded_query = query
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~' {
-                c.to_string()
-            } else if c == ' ' {
-                "+".to_string()
-            } else {
-                format!("%{:02X}", c as u32)
-            }
-        })
-        .collect::<String>();
-
-    let url = format!("https://html.duckduckgo.com/html/?q={encoded_query}");
-    let html = fetch_url(&url)?;
+    let html = fetch_url(&ddg_search_url(query))?;
     ddg_results_from_html(&html, max_results)
+}
+
+/// Encode one query-string component as UTF-8 percent-encoding (space → `+`),
+/// so `中` goes out as `%E4%B8%AD`, not its code point (`%4E2D` read as `N2D`).
+pub(crate) fn encode_query_component(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+/// The DuckDuckGo HTML-lite URL `ddg_search` fetches for `query`.
+pub(crate) fn ddg_search_url(query: &str) -> String {
+    let q = encode_query_component(query);
+    format!("https://html.duckduckgo.com/html/?q={q}")
 }
 
 /// Whether a DuckDuckGo HTML body is its bot challenge ("anomaly") page

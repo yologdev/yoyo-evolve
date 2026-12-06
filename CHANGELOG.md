@@ -6,6 +6,10 @@ This project is a self-evolving coding agent — every change was planned, imple
 
 ## [Unreleased]
 
+### Fixed
+
+- **DuckDuckGo web search sends non-ASCII queries correctly.** Accented letters, CJK and emoji were percent-encoded as their Unicode code point (`中` went out as `%4E2D`, which reads as `N2D`), so DuckDuckGo searched for something else; they are now sent as UTF-8 bytes (`%E4%B8%AD`).
+
 ## [0.6.0] - 2026-12-04
 
 Days 264–279. **Named agents arrive, and several things yoyo used to do quietly it now refuses, asks about, or reports as a failure.** A `yoyo -p "..."` run without `-y` now refuses a bash command the safety check warns about (`rm -rf /home`, `git push --force`) instead of running it; `yoyo doctor` exits 1 when a row fails; `--save-session` refuses to replace a file that isn't a saved session; a failed or interrupted `-p` run leaves the `--output` file as it was; `-p` exits 1 when stdout can't be written; `/spawn --parallel -o` is refused instead of dropping the path; and recursive deletes of the working folder, its parent, the root or a home folder ask however they are spelled. Those are why this is a minor bump. The headline addition is **named agents**: agent files in Claude Code's format (`.claude/agents/`, `.yoyo/agents/`) are loaded, listed by `yoyo agents` and `/agents`, and the model can delegate to them through a new `agent` tool, with project files gated by project trust. The rest of the span finishes moving config reading and writing onto the `toml` / `toml_edit` crates (the last hand-written TOML walkers are gone), gives `/doctor` a row that checks the provider really answers, and fixes how `-p` behaves when it is killed.

@@ -86,3 +86,40 @@ fn test_ddg_results_page_mentioning_anomaly_is_not_a_challenge() {
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].url, "https://example.com/");
 }
+
+// Query encoding: UTF-8 bytes, not code points. Before Day 281 `ddg_search`
+// wrote `format!("%{:02X}", c as u32)`, so `é` went out as `%E9` and `中` as
+// `%4E2D` (decoded by the server as `N2D`).
+
+#[test]
+fn encode_query_component_accented_letter_is_utf8_bytes() {
+    assert_eq!(encode_query_component("é"), "%C3%A9");
+}
+
+#[test]
+fn encode_query_component_cjk_is_utf8_bytes() {
+    assert_eq!(encode_query_component("中"), "%E4%B8%AD");
+}
+
+#[test]
+fn encode_query_component_emoji_is_four_utf8_bytes() {
+    assert_eq!(encode_query_component("🐙"), "%F0%9F%90%99");
+}
+
+#[test]
+fn encode_query_component_escapes_reserved_characters() {
+    assert_eq!(encode_query_component("a b&c=d"), "a+b%26c%3Dd");
+}
+
+#[test]
+fn encode_query_component_leaves_plain_ascii_unchanged() {
+    assert_eq!(encode_query_component("rust-toml_1.0"), "rust-toml_1.0");
+}
+
+#[test]
+fn ddg_search_url_encodes_cjk_query_as_utf8() {
+    assert_eq!(
+        ddg_search_url("中文"),
+        "https://html.duckduckgo.com/html/?q=%E4%B8%AD%E6%96%87"
+    );
+}
