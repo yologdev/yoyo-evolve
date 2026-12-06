@@ -2147,19 +2147,43 @@ pub(crate) struct DispatchFlavor {
     pub(crate) description: &'static str,
 }
 
+/// #1277 Q3: when to use `sub_agent` and when a shell-started `yoyo -p` fits.
+/// It lives in the `sub_agent` tool's own description, not the system prompt,
+/// because the system prompt is chosen before the tool set is known: under
+/// `--no-tools`, `--lite` or `--disallowed-tools sub_agent` the tool (and so
+/// this text) is gone. A macro so `concat!` can splice it into the const.
+macro_rules! sub_agent_vs_shell_yoyo {
+    () => {
+        "Prefer this tool (or explore_agent for read-only work) to starting \
+         `yoyo -p` from bash: a sub-agent runs under this session's permissions \
+         and deny rules and shares its shared_state store, which most subtasks \
+         need. Start `yoyo -p` from the shell only when you need a different \
+         model, a different config or a fully separate process. If this session \
+         asks before commands, that child runs with YOYO_PARENT_CONFIRMS set, so \
+         its risky (warned) commands are refused rather than run unasked, and a \
+         `yoyo --yes` command line is always asked about first."
+    };
+}
+
 /// The ordinary dispatcher: whatever the parent was allowed to run, one hop
-/// away. Description unchanged from before the slice — the second flavor is the
-/// only new text, so the parent's existing view of `sub_agent` is byte-identical.
+/// away. Its description ends with [`SUB_AGENT_VS_SHELL_YOYO`] (#1277 Q3).
 const SUB_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
     name: "sub_agent",
-    description: "Delegate a subtask to a fresh sub-agent with its own context window. \
+    description: concat!(
+        "Delegate a subtask to a fresh sub-agent with its own context window. \
              Use for complex, self-contained subtasks like: researching a codebase, \
              running a series of tests, or implementing a well-scoped change. \
              The sub-agent has bash, file read/write/edit, list, and search tools. \
              The sub-agent also has its own sub_agent tool and may delegate further, \
              bounded to a hard nesting cap (recursion is available and finite). \
-             It starts with a clean context and returns a summary of what it did.",
+             It starts with a clean context and returns a summary of what it did. ",
+        sub_agent_vs_shell_yoyo!()
+    ),
 };
+
+/// The Q3 guidance as a value, for tests that check where it reaches.
+#[cfg(test)]
+pub(crate) const SUB_AGENT_VS_SHELL_YOYO: &str = sub_agent_vs_shell_yoyo!();
 
 /// The read-only dispatcher's parent-facing text.
 ///

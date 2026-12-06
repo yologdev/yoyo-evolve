@@ -103,6 +103,10 @@ Its answer comes back to the session marked as sub-agent output, like `sub_agent
 
 If the project is trusted only after the session's tools were built, a call to a project agent says so and asks you to restart yoyo.
 
+### `sub_agent` or a `yoyo -p` started from the shell
+
+The model has two ways to hand off work: the built-in `sub_agent` tool (or `explore_agent` for read-only work), or running `yoyo -p "…"` through its bash tool. The `sub_agent` tool's description tells the model which to pick. Use `sub_agent`, which fits most subtasks, because the child runs under this session's permissions and `permissions.deny` rules and shares its `shared_state` store. A shell-started `yoyo -p` fits only when the work needs a different model, a different config or a fully separate process. If your session asks before commands, that child starts with `YOYO_PARENT_CONFIRMS` set, so it refuses the risky (warned) commands your session would have asked you about, and a `yoyo --yes` command line is always put to you first. The guidance is part of the `sub_agent` tool, so a session without that tool (`--no-tools`, `--lite`, `--disallowed-tools sub_agent`) never sees it.
+
 ### Which model an agent runs on
 
 In Claude Code's order, minus its per-call parameter:

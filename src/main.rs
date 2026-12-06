@@ -163,6 +163,8 @@ mod provider_presets_tests;
 mod shell_form_tests;
 mod spawn_worktree;
 mod spawn_write_tap;
+#[cfg(test)]
+mod sub_agent_guidance_tests;
 mod subprocess_env;
 #[cfg(test)]
 mod tool_wrappers_cancel_tests;
