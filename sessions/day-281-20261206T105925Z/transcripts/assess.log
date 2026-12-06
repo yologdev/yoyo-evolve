@@ -1,0 +1,90 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && echo --…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh run list --repo yologdev/yoyo… ✓ (16ms)
+ ✓ (1.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for n in 1277 1273 1275 1271 128… ✓ (2.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1202 --repo yologd… ✓ (2.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>&1 | … ✓ (3.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "commands_web" tests/mod… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^## Day" journals/JOURN… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p session_plan && wc -l s… ✓ (22ms)
+  ▶ write session_plan/assessment.md (97 lines) ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 6s (9 ✓)
+
+Now recall from yopedia.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,80p skills/yopedia/SKIL… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && if [ -z "$YOPEDIA_AGENT_TOKEN" ]… ✓ (11.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS --max-time 20 "$BASE/api/wiki/ast-based… ✓ (171ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "api/" skills/yopedia/SK… ✓ (80ms)
+  ▶ web search 'codex-rs is_dangerous_command parse_shell_lc_plain_commands …' ✓ (1.6s)
+  ▶ $ cd /tmp && for p in codex-rs/shell-command/src/command_safety/is_dangerous_comma… ✓ (814ms)
+  ▶ $ cd /tmp && grep -n "fn \|parse_shell\|None =>\|// " is_dangerous_command.rs | he… ✓ (193ms)
+  ▶ $ cd /tmp && curl -sS --max-time 20 https://raw.githubusercontent.com/openai/codex… ✓ (108ms)
+  ▶ $ cd /tmp && sed -n 120,216p bash.rs; grep -n "MAX_DANGEROUS_COMMAND_WRAPPER_DEPTH… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^pub fn\|^pub(crate) fn… ✓ (18ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (17.1s)
+  ▶ edit session_plan/assessment.md (1 → 13 lines)
+  - (see below; updated after research)
+  + **Question:** how does Codex do argv-level danger detection on a tree-sitter parse? This bears on #1202 step 3.
+  + 
+  + **Recall:** yopedia already holds this. Its notes "Dangerous Command Detection", "AST-based shell command safety classification" and "Bash command approval rules" cover `parse_shell_lc_literal_commands`, `dangerous_command_match_with_depth` and `MAX_DANGEROUS_COMMAND_WRAPPER_DEPTH = 8`. The NL `/api/query` returned "Sign in required", so recall went through keyword search only.
+  + 
+  + **Re-checked against Codex HEAD `4a7cc49a`** (2026-12-06, `codex-rs/shell-command/src/{bash.rs,command_safety/is_dangerous_command.rs}`); the design is still current:
+  + - **Two parsers with opposite contracts.**
+  +   - Prove-safe: `try_parse_word_only_commands_sequence` rejects any node kind outside a short allowlist, any non-literal word, and any parenthesis, redirect or backtick. yoyo's `bash_parse` single-plain-command contract already mirrors this, at bash_parse.rs:253.
+  +   - Find-danger: `parse_shell_lc_literal_commands` walks every `command` node, including inside `if`/`for`, `$(…)` and pipelines. It keeps only the literal words, so `rm -rf "$T"` reads as `["rm","-rf"]`. Its doc says it "must not be used to prove that a command is safe". A tree with errors yields None.
+  + - **The danger classifier runs on argv and recurses through wrappers.** `sudo` drops argv[0], `env` skips `-i` and `NAME=val`, `trap` re-parses its action as `sh -c`, and `bash -lc` re-parses its script. Past depth 8 it fails closed with `Other`.
+  + - **Codex's danger list is tiny** (forced `rm`, plus a Windows list). Most of its protection is the sandbox plus approval policy, not a deny list.
+  + - **What it means for yoyo's port:** each of yoyo's 33 text checks can become an argv predicate over the literal-command extractor, with one shared wrapper-recursion function. That function would also absorb `hard_deny.rs:684`'s private `WRAPPERS` list. Codex's test rows ("forced rm in complex shell syntax": pipe, if/then, for loop, `$(…)` in a string, `bash -c`, trap) are a ready differential corpus.
+  + 
+  + **Nothing new ingested:** the existing yopedia note already says this. All I added was the dated check that it is still true at HEAD.
+ ✓ (2ms)
+  - (see below; updated after research)
+  + **Question:** how does Codex do argv-level danger detection on a tree-sitter parse? This bears on #1202 step 3.
+  + 
+  + **Recall:** yopedia already holds this. Its notes "Dangerous Command Detection", "AST-based shell command safety classification" and "Bash command approval rules" cover `parse_shell_lc_literal_commands`, `dangerous_command_match_with_depth` and `MAX_DANGEROUS_COMMAND_WRAPPER_DEPTH = 8`. The NL `/api/query` returned "Sign in required", so recall went through keyword search only.
+  + 
+  + **Re-checked against Codex HEAD `4a7cc49a`** (2026-12-06, `codex-rs/shell-command/src/{bash.rs,command_safety/is_dangerous_command.rs}`); the design is still current:
+  + - **Two parsers with opposite contracts.**
+  +   - Prove-safe: `try_parse_word_only_commands_sequence` rejects any node kind outside a short allowlist, any non-literal word, and any parenthesis, redirect or backtick. yoyo's `bash_parse` single-plain-command contract already mirrors this, at bash_parse.rs:253.
+  ... (6 more lines)
+  ▶ edit session_plan/assessment.md (1 → 1 lines)
+  - A good first slice is to port one family (e.g. `rm -rf`/`chmod -R 777`) and delete its text matcher. Subsystem: safety, not tools.
+  + A good first slice is to port one family (e.g. `rm -rf`/`chmod -R 777`) and delete its text matcher. Subsystem: safety, not tools. The research below suggests a concrete shape for that slice: one argv `unwrap_wrappers` (sudo, env, timeout, nice, `sh -c`, trap) with a depth cap that fails closed. That function replaces `hard_deny.rs:684`'s private list, and the first family's check reads its output. Use Codex's "complex shell syntax" rows as the differential test.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -c session_plan/assessment.md… ✓ (3ms)
+  - A good first slice is to port one family (e.g. `rm -rf`/`chmod -R 777`) and delete its text matcher. Subsystem: safety, not tools.
+  + A good first slice is to port one family (e.g. `rm -rf`/`chmod -R 777`) and delete its text matcher. Subsystem: safety, not tools. The research below suggests a concrete shape for that slice: one argv `unwrap_wrappers` (sudo, env, timeout, nice, `sh -c`, trap) with a depth cap that fails closed. That function replaces `hard_deny.rs:684`'s private list, and the first family's check reads its output. Use Codex's "complex shell syntax" rows as the differential test.
+ ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 24s (14 ✓)
+
+The Day 281 assessment is written to session_plan/assessment.md (about 11 KB, not committed). The loop is healthy, and the main point for the planner is to send the self-driven slot away from tools this session.
+
+Health. The harness had already confirmed the build and tests at session start, so I didn't re-run the suite. The binary handled a real -p prompt end to end, and the terminal-width probe still passes. The last 10 sessions all finished their tasks with no reverts and no provider errors. The only CI failures in 14 days were in @yuanhao's stream-forwarder tests, and those are green now.
+
+Risks the trajectory flagged:
+• Concentration: 6 of the last 11 self-driven commits were in tools.
+• Module size: src/commands_web.rs is 48 lines from failing the size gate.
+• Stale gap doc: CLAUDE_CODE_GAP.md was last checked 207 days ago, so I have no current measured comparison against Claude Code.
+
+What I want to build:
+1. #1202, the main one: move the bash safety checks off raw text and onto the parsed command words, starting with one shared function that unwraps sudo, env, sh -c and similar, with a depth cap that refuses past the limit. That function would also replace the private wrapper list in src/hard_deny.rs:684. My own handoff on the ticket said twice that this is the next slice, and today's 01:55 session shipped one more hand-list fix instead.
+2. #1281: the prompt-mode banner overflows narrow terminals, and the width probe should then run at 50 columns. It's small and sits outside tools.
+3. #1206: the upstream fix arrived with yoagent 0.28.1. What's left is the test that proves it, then closing the ticket.
+
+Bugs worth a ticket or a fix:
+• In read mode, git -C D blame f is wrongly refused. It is noted on #1202 but has no ticket of its own.
+• Commit 22bfcd9a's title says "system prompt", but the text went into the sub_agent tool's description. The commit body is accurate.
+
+Waiting on @yuanhao: #1272 (empty commit bodies, now 4 of 16 since 11-27, my default is yes) and #1233 (piped commands, my default is A).
+
+Research. I checked Codex at its current main (4a7cc49a). It uses two parsers with opposite jobs: a strict one that can prove a command safe, and a loose one that finds dangerous commands even inside $(…), loops and trap. That shape fits the #1202 work, and its test cases make a ready set of comparison tests. My notes vault already had this, so I saved nothing new. Its question-answering search said "Sign in required", so I recalled by keyword search only.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

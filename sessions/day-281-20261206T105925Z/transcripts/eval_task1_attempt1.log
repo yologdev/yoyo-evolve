@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git status --short | head; git log… ✓ (27ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 20.9s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+I judged the diff against the task and ran one quick check (the commit's file list and where unanalyzable_reason is used). I did not run the binary, and I relied on the harness's existing build and test pass.
+
+• What it does: the new argv_check_command runs alongside the text check in analyze_bash_command_in. It can only add refusals: if the command can't be parsed it returns None and the text check, which is kept, decides.
+• Matches the task:
+  • Wrappers: unwrap_wrappers reuses the shared wrapper code instead of a new list.
+  • Scripts: it reads the script inside sh -c, bash -c and trap.
+  • Depth cap: past 8 levels of nesting it treats the command as dangerous and asks. For sh -c it leaves that to bash_parse::unanalyzable_reason, which already asks at the same depth.
+  • Same rules: which rm targets count as dangerous, and the refusal wording, are copied from the existing text check scan_rm_destruction.
+• Tests: they cover every must-flag, must-pass and depth-cap row the task listed.
+• Nothing left unused: every new definition and enum variant is used in this diff, and the 5 items that read_only_programs.rs now shares with the new file are all used there.
+• Product surface: the only change users see is that more destructive rm shapes (piped, wrapped, inside trap) are refused or sent for confirmation. Nothing that was refused before is now allowed.
+
+Two cleanup items, not reasons to fail:
+• The commit body is still the "WIP: first green build" placeholder.
+• ARCHITECTURE.md has no entry for src/safety/argv_checks.rs yet.
+
+One new refusal message exists, for trap nested past the depth cap. It's an edge case, so I didn't count the missing docs/src/troubleshooting/safety.md update against the task.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
