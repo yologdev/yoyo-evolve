@@ -40,7 +40,11 @@ SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PAT|PASSWORD|PASSWD|PRIVATE|CREDENT
 PATTERNS = [
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"),            # Anthropic, OpenAI, OpenRouter, DeepSeek
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),         # GitHub tokens
+    # GitHub tokens. The class includes "_", "." and "-": since 2026 an installation token is
+    # "ghs_<number>_<JWT>", and the earlier letters-and-digits pattern stopped at the second "_"
+    # (Day 281: a token minted mid-session reached the stream that way).
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9_.\-]{16,}"),
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),   # any JWT
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\bxox[abposr]-[A-Za-z0-9\-]{10,}"),      # Slack
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),                 # AWS access key id
@@ -70,13 +74,7 @@ def secret_values(env):
         if len(value) >= MIN_SECRET:
             vals.add(value)
             if "\n" not in value.strip():
-                raw = value.strip().encode()
-                for plain in (raw, b"x-access-token:" + raw, b"git:" + raw):   # git and curl send these base64-encoded
-                    for enc in (base64.b64encode(plain).decode(), base64.b64encode(plain + b"\n").decode()):
-                        vals.add(enc.rstrip("="))
-                quoted = urllib.parse.quote(value.strip(), safe="")
-                if quoted != value.strip():
-                    vals.add(quoted)
+                vals |= variants(value)
         for line in value.splitlines():
             line = line.strip()
             if len(line) >= MIN_SECRET:
@@ -85,8 +83,39 @@ def secret_values(env):
     return sorted(vals, key=len, reverse=True)
 
 
+def variants(value):
+    """A single-line secret and the encoded forms a tool might print it in."""
+    out = {value}
+    raw = value.strip().encode()
+    for plain in (raw, b"x-access-token:" + raw, b"git:" + raw):   # git and curl send these base64-encoded
+        for enc in (base64.b64encode(plain).decode(), base64.b64encode(plain + b"\n").decode()):
+            out.add(enc.rstrip("="))
+    quoted = urllib.parse.quote(value.strip(), safe="")
+    if quoted != value.strip():
+        out.add(quoted)
+    return out
+
+
+MASK = "::add-mask::"
+
+
+def learn_mask(text, values):
+    """A runner's "::add-mask::<value>" line names a secret created during the session (evolve.sh
+    prints one for each GitHub App token it mints). Add the value to `values`, in place, so the
+    lines after it and the watcher's documents are redacted too. True if the line is such a line:
+    the caller then sends nothing for it."""
+    at = text.find(MASK)
+    if at < 0:
+        return False
+    value = text[at + len(MASK):].strip()
+    if len(value) >= MIN_SECRET:
+        values.extend(v for v in variants(value) if v not in values)
+        values.sort(key=len, reverse=True)
+    return True
+
+
 def redact(text, values):
-    for v in values:
+    for v in list(values):
         if v in text:
             text = text.replace(v, "[redacted]")
     for p in PATTERNS:
@@ -278,6 +307,8 @@ def main():
                 continue
             if in_pem:
                 in_pem = 0 if "-----END" in text else in_pem - 1
+                continue
+            if learn_mask(text, values):
                 continue
             line = redact(text, values)
             sender.offer(line[:MAX_LINE] + (" …" if len(line) > MAX_LINE else ""))

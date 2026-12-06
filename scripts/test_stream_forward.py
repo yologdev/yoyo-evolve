@@ -219,6 +219,24 @@ def real_env(names):
 
 
 class StreamForward(unittest.TestCase):
+    def test_new_github_token_shape_is_redacted(self):
+        # Day 281: "ghs_<number>_<JWT>" passed the letters-and-digits pattern.
+        tok = "ghs_3034853_eyJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJhdXRobSIsImN0eCI6IjEifQ.mCiIl3O8k7vBNPc11Me4dO455SZDwwtUV"
+        out = sf.redact("remote: https://github.com/?t=" + tok + " ok", [])
+        self.assertNotIn("eyJ", out)
+        self.assertNotIn("3034853", out)
+
+    def test_add_mask_line_is_dropped_and_its_value_learned(self):
+        values = []
+        secret = "minted-during-the-session-0123456789"
+        self.assertTrue(sf.learn_mask("::add-mask::" + secret, values))
+        self.assertIn(secret, values)
+        self.assertEqual(sf.redact("git says " + secret, values), "git says [redacted]")
+        import base64
+        b64 = base64.b64encode(("x-access-token:" + secret).encode()).decode().rstrip("=")
+        self.assertNotIn(b64, sf.redact("AUTHORIZATION: " + b64, values))
+        self.assertFalse(sf.learn_mask("an ordinary line", values))
+
     def test_promises_with_fake_secrets(self):
         r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-1000:])
