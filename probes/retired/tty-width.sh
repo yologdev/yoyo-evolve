@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # can: on a 60-column terminal, wrap a model's streamed prose between words and keep every line I print inside the window
 # since: Day 280
+# retired: Day 281 — ran at 60 columns to step around the 56-column prompt-mode banner (#1281); replaced by probes/tty-narrow.sh at 40 and 50 now the banner fits
 set -e
 # How: a stand-in model (a 20-line python3 server on 127.0.0.1, no real
 # provider, no key, nothing leaves the machine) streams one long paragraph

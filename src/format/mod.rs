@@ -552,7 +552,7 @@ pub fn decode_html_entities(s: &str) -> String {
 // --- Section headers and dividers for visual hierarchy ---
 
 /// Terminal width: `$COLUMNS`, else the tty's own width, else 80 (#1274).
-fn terminal_width() -> usize {
+pub(crate) fn terminal_width() -> usize {
     wrap::terminal_width()
 }
 /// Render a turn boundary marker between agent turns.

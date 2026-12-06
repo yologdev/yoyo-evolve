@@ -203,6 +203,9 @@ mod main_tests;
 mod memory;
 mod project_base_url;
 mod prompt;
+mod prompt_banner;
+#[cfg(test)]
+mod prompt_banner_tests;
 mod prompt_budget;
 mod prompt_retry;
 mod prompt_retry_limits;
@@ -605,16 +608,13 @@ async fn run_single_prompt(
     }
 
     if !print_mode {
-        if agent_config.provider != "anthropic" {
-            eprintln!(
-                "{DIM}  yoyo (prompt mode) — provider: {}, model: {}{RESET}",
-                agent_config.provider, agent_config.model
-            );
-        } else {
-            eprintln!(
-                "{DIM}  yoyo (prompt mode) — model: {}{RESET}",
-                agent_config.model
-            );
+        // #1281: fit a narrow terminal. Only a stderr tty is laid out; piped
+        // stderr keeps the old single line whatever $COLUMNS says.
+        let provider =
+            (agent_config.provider != "anthropic").then_some(agent_config.provider.as_str());
+        let width = io::stderr().is_terminal().then(format::terminal_width);
+        for line in prompt_banner::prompt_mode_banner_lines(provider, &agent_config.model, width) {
+            eprintln!("{DIM}{line}{RESET}");
         }
     }
 
