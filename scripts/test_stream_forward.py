@@ -218,6 +218,13 @@ def real_env(names):
     print("ok: no real secret reached the stream")
 
 
+import importlib.util
+
+_spec = importlib.util.spec_from_file_location("stream_forward", FWD)
+sf = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sf)
+
+
 class StreamForward(unittest.TestCase):
     def test_new_github_token_shape_is_redacted(self):
         # Day 281: "ghs_<number>_<JWT>" passed the letters-and-digits pattern.
