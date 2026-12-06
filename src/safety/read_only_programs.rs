@@ -35,10 +35,10 @@ const CHECKED_READ_PROGRAMS: &[&str] = &[
 
 /// Shells whose literal `-c` script is read as commands (same set as
 /// `bash_parse`'s `-c` recursion).
-const DASH_C_SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh"];
+pub(super) const DASH_C_SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh"];
 
 /// `-c` nesting this guard reads; `read_guard_units` refuses deeper first.
-const MAX_DEPTH: usize = 8;
+pub(super) const MAX_DEPTH: usize = 8;
 
 /// Wrappers that are not stepped over: `xargs` runs its command with
 /// arguments read from stdin (unseen), `nohup` writes `nohup.out`.
@@ -67,9 +67,9 @@ const TRUSTED_BIN_DIRS: &[&str] = &[
 /// One shell word: its unquoted text and whether any part of it is expanded
 /// at run time (`$X`, `$(…)`, backticks), so its value cannot be seen.
 #[derive(Debug, Clone)]
-struct Word {
-    text: String,
-    dynamic: bool,
+pub(super) struct Word {
+    pub(super) text: String,
+    pub(super) dynamic: bool,
 }
 
 /// Consume a `$(…)`, `${…}` or `<(…)` body starting just after the opener,
@@ -114,7 +114,7 @@ fn consume_balanced(
 /// Split a simple command's source text into words, removing quotes and
 /// dropping redirections (writes through them are the denylist's job).
 /// `None` when the text cannot be read (an unbalanced quote or `$(`).
-fn split_words(src: &str) -> Option<Vec<Word>> {
+pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
     let mut words = Vec::new();
     let mut cur = Word {
         text: String::new(),
@@ -415,7 +415,7 @@ fn prefix_refusal(prefix: &[Word]) -> Option<String> {
 
 /// The literal script of `sh -c SCRIPT` (options like `-e`, `-o pipefail`
 /// may come before), or `None` for any other shape (a script file, stdin).
-fn dash_c_script(args: &[Word]) -> Option<String> {
+pub(super) fn dash_c_script(args: &[Word]) -> Option<String> {
     let mut i = 0;
     while let Some(w) = args.get(i) {
         let t = w.text.as_str();

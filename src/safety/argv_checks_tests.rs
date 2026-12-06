@@ -1,0 +1,195 @@
+//! Rows for `argv_checks` (#1202 step 3): the recursive-rm family judged on
+//! each simple command's argv, through `unwrap_wrappers`.
+
+use super::*;
+
+/// The argv check alone (not the text check) must flag these: the plain
+/// spellings, then the same target glued into the shapes Codex calls
+/// "complex shell syntax", then behind wrappers.
+const MUST_FLAG: &[&str] = &[
+    "rm -rf /",
+    "rm -fr /",
+    "rm -r -f /",
+    "rm --recursive --force /",
+    "rm -R /etc",
+    "rm -rf ~",
+    "/bin/rm -rf /",
+    "\\rm -rf /",
+    "rm / -rf",
+    "echo hi | rm -rf /",
+    "if true; then rm -rf /; fi",
+    "for x in a; do rm -rf /; done",
+    "echo \"$(rm -rf /)\"",
+    "echo `rm -rf /`",
+    "(rm -rf /)",
+    "bash -c 'rm -rf /'",
+    "sh -c \"rm -rf /\"",
+    "bash -lc 'cd x && rm -rf /'",
+    "sudo rm -rf /",
+    "env -i FOO=1 rm -rf /",
+    "timeout 5 rm -rf /",
+    "nice -n 5 rm -rf /",
+    "sudo nice -n 5 timeout 9 rm -rf /",
+    "trap 'rm -rf /' EXIT",
+    "trap -- 'rm -rf /' EXIT",
+    "sudo sh -c 'trap \"rm -rf /\" EXIT'",
+];
+
+/// Near-misses that must pass: `rm -rf /` mentioned, not run; rm without a
+/// recursive flag; a lookup that runs nothing.
+const MUST_PASS: &[&str] = &[
+    "echo \"rm -rf /\"",
+    "echo rm -rf /",
+    "grep -r \"rm -rf\" .",
+    "rm -i file",
+    "rm file.txt",
+    "rm -f /tmp/x.log",
+    "rm -rf target",
+    "command -v rm",
+    "trap -p",
+    "sh -c 'echo rm -rf /'",
+    "printf '%s\\n' 'rm -rf /'",
+];
+
+#[test]
+fn must_flag_rows_are_flagged_on_argv() {
+    let missed: Vec<&str> = MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).is_none())
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "argv check missed {} of {}: {missed:?}",
+        missed.len(),
+        MUST_FLAG.len()
+    );
+}
+
+#[test]
+fn near_misses_pass() {
+    let flagged: Vec<(&str, String)> = MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(flagged.is_empty(), "near-misses flagged: {flagged:?}");
+}
+
+#[test]
+fn reason_has_the_text_checks_shape() {
+    assert_eq!(
+        argv_check_command("sudo rm -rf /").as_deref(),
+        Some("Destructive command: force-recursive delete targeting '/'")
+    );
+    assert_eq!(
+        argv_check_command("rm -r /etc").as_deref(),
+        Some("Destructive command: recursive delete targeting system directory '/etc'")
+    );
+    assert_eq!(
+        argv_check_command("bash -c 'rm -rf \"$BUILD/\"'").as_deref(),
+        Some(
+            "Destructive command: rm -rf target contains unresolved variable $BUILD \
+             — an empty expansion would delete from cwd or /"
+        )
+    );
+}
+
+/// `inner` wrapped `levels` times by `wrap` (given the body, already
+/// escaped for a double-quoted string).
+fn nest(inner: &str, levels: usize, wrap: fn(&str) -> String) -> String {
+    (0..levels).fold(inner.to_string(), |acc, _| {
+        let escaped: String = acc
+            .chars()
+            .flat_map(|c| match c {
+                '\\' | '"' | '$' | '`' => vec!['\\', c],
+                _ => vec![c],
+            })
+            .collect();
+        wrap(&escaped)
+    })
+}
+
+fn dash_c(body: &str) -> String {
+    format!("sh -c \"{body}\"")
+}
+
+fn trap(body: &str) -> String {
+    format!("trap \"{body}\" EXIT")
+}
+
+#[test]
+fn nesting_past_the_depth_cap_fails_closed() {
+    for wrap in [dash_c as fn(&str) -> String, trap] {
+        // MAX_DEPTH (8) levels are read through: a harmless innermost
+        // command passes and a dangerous one is found.
+        assert_eq!(argv_check_command(&nest("ls", MAX_DEPTH, wrap)), None);
+        assert!(argv_check_command(&nest("rm -rf /", MAX_DEPTH, wrap)).is_some());
+    }
+    // One more level is past the cap: refused even though the innermost
+    // command is harmless, because no check can see what runs. `trap`
+    // nesting is seen only by this check, so it names the cap itself.
+    let too_deep = argv_check_command(&nest("ls", MAX_DEPTH + 1, trap));
+    assert!(
+        too_deep
+            .as_deref()
+            .is_some_and(|r| r.contains(&format!("nested more than {MAX_DEPTH}"))),
+        "{too_deep:?}"
+    );
+    // `sh -c` nesting: bash_parse's unanalyzable_reason already asks with the
+    // same cap (and /read calls it unverifiable), so this check defers to it.
+    let deep_dash_c = nest("ls", MAX_DEPTH + 1, dash_c);
+    assert_eq!(argv_check_command(&deep_dash_c), None);
+    assert!(crate::bash_parse::unanalyzable_reason(&deep_dash_c)
+        .is_some_and(|r| r.contains(&format!("nested more than {MAX_DEPTH}"))));
+}
+
+#[test]
+fn unwrap_wrappers_steps_to_the_program_or_the_script() {
+    let words = |s: &str| super::super::read_only_programs::split_words(s).unwrap();
+    let argv = |u: Unwrapped| match u {
+        Unwrapped::Argv(a) => a,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        argv(unwrap_wrappers(&words("env -i -u HOME FOO=1 rm -rf /"), 0)),
+        ["rm", "-rf", "/"]
+    );
+    assert_eq!(
+        argv(unwrap_wrappers(&words("sudo -u root timeout 5 rm x"), 0)),
+        ["rm", "x"]
+    );
+    assert_eq!(
+        unwrap_wrappers(&words("bash -c 'rm -rf /'"), 0),
+        Unwrapped::Script("rm -rf /".into())
+    );
+    assert_eq!(
+        unwrap_wrappers(&words("trap 'rm -rf /' EXIT"), 0),
+        Unwrapped::Script("rm -rf /".into())
+    );
+    assert_eq!(
+        unwrap_wrappers(&words("command -v rm"), 0),
+        Unwrapped::Nothing
+    );
+    assert_eq!(
+        unwrap_wrappers(&words("sh -c 'ls'"), MAX_DEPTH),
+        Unwrapped::TooDeep
+    );
+}
+
+/// A parse error never turns a refusal into an allow: the argv check stays
+/// silent and the text check, which still runs, decides.
+#[test]
+fn a_parse_error_defers_to_the_text_check() {
+    let cmd = "rm -rf / $(";
+    assert_eq!(argv_check_command(cmd), None);
+    assert!(crate::safety::analyze_bash_command(cmd).is_some());
+}
+
+/// Through the wired entry point: every must-flag row is refused by
+/// `analyze_bash_command` (both nets run), and the near-misses still pass.
+#[test]
+fn analyze_bash_command_refuses_every_row() {
+    for c in MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+}

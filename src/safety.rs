@@ -31,6 +31,7 @@
 
 use std::sync::LazyLock;
 
+mod argv_checks;
 mod indirect_command;
 mod read_only_programs;
 mod shell_wrappers;
@@ -136,6 +137,7 @@ pub fn analyze_bash_command_in(command: &str, cwd: Option<&std::path::Path>) -> 
         // included. Only adds refusals; a parse issue keeps the text checks.
         // #1205: and each unit re-spelt as the argv bash runs.
         .or_else(|| crate::bash_parse::tree_refusal(cmd, &check))
+        .or_else(|| argv_checks::argv_check_command(cmd)) // #1202 step 3: rm on argv
         .or_else(|| safety_rm_parent::rm_targets_cwd_or_ancestor(cmd, cwd?)) // #1229
 }
 
