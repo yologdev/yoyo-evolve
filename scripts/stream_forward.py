@@ -49,6 +49,7 @@ PATTERNS = [
     re.compile(r"://[^/\s:@]+:[^/\s@]{8,}@"),                          # user:password@host in a URL
 ]
 MIN_SECRET = 8
+PEM_MAX_LINES = 120
 BATCH_SECONDS = 0.25
 BATCH_BYTES = 8192
 MAX_LINE = 8192
@@ -254,7 +255,11 @@ def main():
         sender = None  # cannot redact → send nothing
 
     out = sys.stdout.buffer
-    in_pem = False  # inside a printed private key: every line is withheld until its END line
+    # Inside a printed private key every line is withheld until its END line. A header with no END
+    # (a key cut short, or the header quoted in prose) must not silence the rest of the session,
+    # so the hold ends after PEM_MAX_LINES; a real key is far shorter, and what follows is still
+    # redacted by value and by shape.
+    in_pem = 0
     # readline returns whole lines, so redaction always sees a complete line and a
     # secret is never split across two sends.
     for raw in iter(sys.stdin.buffer.readline, b""):
@@ -268,12 +273,11 @@ def main():
         try:
             text = raw.decode("utf-8", "replace").rstrip("\n")
             if "PRIVATE KEY-----" in text and "-----BEGIN" in text:
-                in_pem = "-----END" not in text
+                in_pem = 0 if "-----END" in text else PEM_MAX_LINES
                 sender.offer("[redacted]")
                 continue
             if in_pem:
-                if "-----END" in text:
-                    in_pem = False
+                in_pem = 0 if "-----END" in text else in_pem - 1
                 continue
             line = redact(text, values)
             sender.offer(line[:MAX_LINE] + (" …" if len(line) > MAX_LINE else ""))

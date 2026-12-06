@@ -58,6 +58,9 @@ INPUT = "\n".join([
     f"encoded bare {base64.b64encode(ODD.encode()).decode()} end",
     f"remote https://x-access-token:{GH}@github.com/o/r.git",
     "test result: ok. 12 passed; 0 failed",
+    "prose that quotes a header: -----BEGIN RSA PRIVATE KEY----- and never ends it",
+    *[f"filler {i}" for i in range(130)],
+    "still streaming after an unclosed key header",
     "no newline at the end",
 ]) + "\n" + "last line without newline"
 
@@ -141,7 +144,7 @@ def main():
             fails.append(f"secret leaked: {s[:12]}…")
         if s in sent_docs:
             fails.append(f"secret leaked in an artifact: {s[:12]}…")
-    for must in ["=== Day 280", "after the key", "test result: ok", "last line without newline", "[redacted]"]:
+    for must in ["=== Day 280", "after the key", "test result: ok", "last line without newline", "[redacted]", "still streaming after an unclosed key header"]:
         if must not in sent:
             fails.append(f"missing from stream: {must}")
 
@@ -183,7 +186,10 @@ def real_env(names):
     lines, needles = [], []
     for n in present:
         v = os.environ[n]
-        one = v.strip().splitlines()[0] if "\n" in v.strip() else v.strip()
+        # One line of the secret, for the shapes below: for a private key, a line of its body
+        # (its header line alone is not a secret, and printing it starts a withheld block).
+        body = [l.strip() for l in v.strip().splitlines() if l.strip() and "-----" not in l]
+        one = max(body, key=len) if body else v.strip()
         b64 = base64.b64encode(f"x-access-token:{one}".encode()).decode()
         lines += [f"{n}={v}", f"curl -H 'authorization: Bearer {one}' https://example.invalid", f'{{"k": "{one}"}}',
                   f"AUTHORIZATION: basic {b64}", f"https://x-access-token:{one}@github.com/o/r.git", f"quoted {urllib.parse.quote(one, safe='')}"]
@@ -192,6 +198,7 @@ def real_env(names):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     env = dict(os.environ, STREAM_URL=f"http://127.0.0.1:{srv.server_address[1]}/api/ingest",
                STREAM_TOKEN=os.environ.get("STREAM_TOKEN") or "selftest-token-0123456789", STREAM_WATCH_DIR="/nonexistent", STREAM_GIT_DIR="/nonexistent")
+    lines.append("sentinel-after-the-secrets")   # proves the stream was still flowing at the end
     p = subprocess.run([sys.executable, FWD], input=("\n".join(lines) + "\n").encode(), stdout=subprocess.DEVNULL, env=env, timeout=120)
     srv.shutdown()
     sent = json.dumps([b for _, b in got])
@@ -200,9 +207,13 @@ def real_env(names):
     print(f"checked {len(present)} real secrets: {', '.join(present)}")
     if missing:
         print(f"not set in this environment (not checked): {', '.join(missing)}")
-    print(f"forwarder exit {p.returncode}; {n_lines} of {len(lines)} lines reached the capture server; '[redacted]' appears {sent.count('[redacted]')} times")
-    if leaked or p.returncode != 0 or n_lines != len(lines) or not present:
-        print(f"FAIL: leaked {leaked or 'nothing'}")
+    # A private key printed whole arrives as one "[redacted]" line, so fewer lines than were printed is expected.
+    pems = sum("PRIVATE KEY-----" in os.environ[n] for n in present)
+    want = len(lines) if not pems else None
+    print(f"forwarder exit {p.returncode}; {n_lines} lines reached the capture server for {len(lines)} printed ({pems} whole private key); '[redacted]' appears {sent.count('[redacted]')} times")
+    after = "sentinel-after-the-secrets" in sent
+    if leaked or p.returncode != 0 or (want is not None and n_lines != want) or not present or not after or sent.count("[redacted]") < len(present) * 5:
+        print(f"FAIL: leaked {leaked or 'nothing'}; last line arrived: {after}")
         sys.exit(1)
     print("ok: no real secret reached the stream")
 
