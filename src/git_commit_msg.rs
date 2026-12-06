@@ -322,7 +322,11 @@ fn join_names(names: &[&str]) -> String {
 /// The summary for a small diff (≤3 files) that adds or deletes at least one whole
 /// file: one clause per kind, `add …; delete …; update …`, naming every file. `None`
 /// when no file was added or deleted whole, so the old `add changes` / `remove code`
-/// / `update code` summary is untouched for ordinary edits and renames.
+/// / `update code` summary is untouched for ordinary edits and for a rename that
+/// also changes content. A *pure* rename never reaches this: `pure_move_summary`
+/// answers it first (superseded claim, recorded rather than erased: this comment
+/// used to say renames were deliberately left at `update code`, which is how commit
+/// 18f574bb came out `feat(tty-width): update code` for a `git mv`).
 fn whole_file_summary(files: &[String], kinds: &[WholeFile]) -> Option<String> {
     if !kinds.iter().any(|k| *k != WholeFile::Edited) {
         return None;
@@ -344,6 +348,95 @@ fn whole_file_summary(files: &[String], kinds: &[WholeFile]) -> Option<String> {
     })
     .collect();
     Some(clauses.join("; "))
+}
+
+/// What one file's extended header said about a rename, gathered between its
+/// `diff --git` line and its first `---`/`+++`. Only a rename that is content-identical
+/// (`similarity index 100%`) and mode-preserving counts as a pure move.
+#[derive(Default)]
+struct PendingRename {
+    from: Option<String>,
+    to: Option<String>,
+    identical: bool,
+    mode_changed: bool,
+}
+
+impl PendingRename {
+    /// The `(from, to)` pair if this file was a pure move, resetting for the next file.
+    fn take(&mut self) -> Option<(String, String)> {
+        let done = std::mem::take(self);
+        if done.identical && !done.mode_changed {
+            Some((done.from?, done.to?))
+        } else {
+            None
+        }
+    }
+}
+
+/// The path on a `rename from <p>` / `rename to <p>` line. Git prints these without
+/// the `a/`/`b/` prefix, quoting the path exactly as it does in the header when it
+/// carries a non-ASCII byte, `"` or control character; a quoted path that will not
+/// decode refuses (`None`) rather than invents a name.
+fn rename_line_path(line: &str, marker: &str) -> Option<String> {
+    let rest = line.strip_prefix(marker)?;
+    let path = if rest.starts_with('"') {
+        let (token, trailing) = split_first_quoted(rest)?;
+        if !trailing.is_empty() {
+            return None;
+        }
+        unquote_diff_path(token)?
+    } else {
+        rest.to_string()
+    };
+    (!path.is_empty()).then_some(path)
+}
+
+/// The directory part of a path (`probes/retired/x.sh` → `probes/retired`), or `""`
+/// at the top level. Splits on `/` only — no byte index is ever taken.
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// The summary for a diff in which every file is a pure move (18f574bb): `move x.sh
+/// to probes/retired/`, `rename a.rs to b.rs`, `move old.rs to lib/new.rs`, or `move N
+/// files to lib/` when they share a destination directory. `None` unless *every* file
+/// is a pure move — a rename beside an edit keeps the ordinary summary, because the
+/// edit is what that commit is about.
+fn pure_move_summary(moves: &[Option<(String, String)>]) -> Option<String> {
+    if moves.is_empty() || moves.iter().any(Option::is_none) {
+        return None;
+    }
+    let moves: Vec<(&str, &str)> = moves
+        .iter()
+        .flatten()
+        .map(|(f, t)| (f.as_str(), t.as_str()))
+        .collect();
+    let place = |dir: &str| {
+        if dir.is_empty() {
+            "the repository root".to_string()
+        } else {
+            format!("{dir}/")
+        }
+    };
+    if let [(from, to)] = moves[..] {
+        let (from_name, to_name) = (file_name_of(from), file_name_of(to));
+        return Some(if dir_of(from) == dir_of(to) {
+            format!("rename {from_name} to {to_name}")
+        } else if from_name == to_name {
+            format!("move {from_name} to {}", place(dir_of(to)))
+        } else {
+            format!("move {from_name} to {to}")
+        });
+    }
+    let n = moves.len();
+    let first_dest = dir_of(moves[0].1);
+    if moves.iter().all(|(_, to)| dir_of(to) == first_dest) {
+        if moves.iter().all(|(from, _)| dir_of(from) == first_dest) {
+            return Some(format!("rename {n} files"));
+        }
+        return Some(format!("move {n} files to {}", place(first_dest)));
+    }
+    Some(format!("move {n} files"))
 }
 
 /// Generate a conventional commit message from a diff using simple heuristics.
@@ -379,6 +472,14 @@ pub fn generate_commit_message(diff: &str) -> String {
     let mut pending_whole: Option<WholeFile> = None;
     let mut in_extended_header = false;
 
+    // Pure-move record of each entry in `files_changed`, parallel by index (18f574bb).
+    // `header_unread` is set when a `diff --git` line could not be parsed: its own
+    // `rename from/to` lines would then land on the *previous* file's record, so the
+    // move summary is withheld for the whole diff rather than guessed.
+    let mut moves: Vec<Option<(String, String)>> = Vec::new();
+    let mut pending_rename = PendingRename::default();
+    let mut header_unread = false;
+
     for line in diff.lines() {
         if let Some(path) = diff_header_path(line) {
             // The previous file was never named by a `---`/`+++` line, so this header
@@ -388,11 +489,29 @@ pub fn generate_commit_message(diff: &str) -> String {
                 files_changed.push(prev);
                 per_file_lines.push(0);
                 whole_kinds.push(pending_whole.unwrap_or(WholeFile::Edited));
+                moves.push(pending_rename.take());
                 current = None;
             }
             pending_header_path = Some(path);
             pending_whole = None;
+            pending_rename = PendingRename::default();
             in_extended_header = true;
+        } else if line.starts_with("diff --git ") {
+            header_unread = true;
+        } else if in_extended_header && line == "similarity index 100%" {
+            pending_rename.identical = true;
+        } else if in_extended_header && line.starts_with("old mode ") {
+            pending_rename.mode_changed = true;
+        } else if let Some(p) = in_extended_header
+            .then(|| rename_line_path(line, "rename from "))
+            .flatten()
+        {
+            pending_rename.from = Some(p);
+        } else if let Some(p) = in_extended_header
+            .then(|| rename_line_path(line, "rename to "))
+            .flatten()
+        {
+            pending_rename.to = Some(p);
         } else if in_extended_header && line.starts_with("deleted file mode ") {
             pending_whole = Some(WholeFile::Deleted);
         } else if in_extended_header && line.starts_with("new file mode ") {
@@ -413,6 +532,7 @@ pub fn generate_commit_message(diff: &str) -> String {
             files_changed.push(path);
             per_file_lines.push(0);
             whole_kinds.push(pending_whole.take().unwrap_or(WholeFile::Edited));
+            moves.push(pending_rename.take());
             current = Some(files_changed.len() - 1);
         } else if line.starts_with("+++") {
             // e.g. `+++ /dev/null` (whole-file delete): the `+++` side names no
@@ -426,6 +546,7 @@ pub fn generate_commit_message(diff: &str) -> String {
                     files_changed.push(path);
                     per_file_lines.push(0);
                     whole_kinds.push(kind);
+                    moves.push(pending_rename.take());
                     current = Some(files_changed.len() - 1);
                 }
                 // No `---` path to fall back on: nothing to attribute to.
@@ -458,7 +579,13 @@ pub fn generate_commit_message(diff: &str) -> String {
         files_changed.push(path);
         per_file_lines.push(0);
         whole_kinds.push(pending_whole.unwrap_or(WholeFile::Edited));
+        moves.push(pending_rename.take());
     }
+    let pure_move = if header_unread {
+        None
+    } else {
+        pure_move_summary(&moves)
+    };
 
     // Weight each changed file by the lines it actually changed; a file with no
     // counted lines (pure rename, mode change) still counts as one.
@@ -478,6 +605,8 @@ pub fn generate_commit_message(diff: &str) -> String {
         CommitFileCategory::Test => "test",
         CommitFileCategory::Docs => "docs",
         CommitFileCategory::Chore => "chore",
+        // A pure move adds no behaviour; it reshapes where code lives (18f574bb).
+        CommitFileCategory::Code if pure_move.is_some() => "refactor",
         CommitFileCategory::Code => {
             if deletions > insertions * 2 {
                 "refactor"
@@ -513,7 +642,11 @@ pub fn generate_commit_message(diff: &str) -> String {
     // When the scope can no longer name the files, spend the summary on a fact the
     // diff already knows — the file carrying the most changed lines — rather than
     // inventing an intent this function cannot know.
-    let summary = if files_changed.len() > 3 {
+    let summary = if let Some(moved) = pure_move {
+        // Checked before the >3-file focus line: a move has no changed lines for
+        // `update X (+N more)` to focus on, and `update code` said nothing (18f574bb).
+        moved
+    } else if files_changed.len() > 3 {
         let focus = per_file_lines
             .iter()
             .enumerate()
@@ -1239,7 +1372,8 @@ rename from src/keep.rs
 rename to src/kept.rs
 ";
         let msg = generate_commit_message(diff);
-        assert_eq!(msg, "feat(kept): update code");
+        // 18f574bb: a pure rename is now named as one (was pinned at `update code`).
+        assert_eq!(msg, "refactor(kept): rename keep.rs to kept.rs");
         assert!(!msg.contains("delete") && !msg.contains("add "), "{msg}");
     }
 
@@ -1282,7 +1416,8 @@ rename from old.txt
 rename to new.txt
 ";
         let msg = generate_commit_message(diff);
-        assert_eq!(msg, "feat(new): update code");
+        // 18f574bb: was pinned at `feat(new): update code`; the scope is unchanged.
+        assert_eq!(msg, "refactor(new): rename old.txt to new.txt");
     }
 
     /// A binary file change. git emits NO `---`/`+++` lines either — only the
@@ -1457,7 +1592,8 @@ rename from \"n\\303\\244me.txt\"
 rename to \"n\\303\\240me2.txt\"
 ";
         let msg = generate_commit_message(diff);
-        assert_eq!(msg, "feat(nàme2): update code");
+        // 18f574bb: the `rename from/to` lines decode through the same quoted reader.
+        assert_eq!(msg, "refactor(nàme2): rename näme.txt to nàme2.txt");
         assert!(!msg.contains("()"), "empty scope regressed: {msg}");
     }
 
@@ -1473,7 +1609,7 @@ rename to \"has\\\"quote2.txt\"
 ";
         assert_eq!(
             generate_commit_message(diff),
-            "feat(has\"quote2): update code"
+            "refactor(has\"quote2): rename has\"quote.txt to has\"quote2.txt"
         );
     }
 
@@ -1696,3 +1832,7 @@ index 94954ab..0000000
         }
     }
 }
+
+#[cfg(test)]
+#[path = "git_commit_msg_rename_tests.rs"]
+mod git_commit_msg_rename_tests;
