@@ -1,0 +1,57 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && ls src …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh run list --repo yologdev/yoyo… ✓ (24ms)
+ ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p journals/JOURNAL.md…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for n in 1273 1275 1271 1285 127… ✓ (9ms)
+ ✓ (2.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1285 --repo yologd… ✓ (734ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn web_search\b\|fn web… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1360,1430p src/commands_w… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1283,1300p src/commands_w… ✓ (1.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn 'format!("%{:02X}"' src… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/*.rs src/*/*.rs src/*/… ✓ (54ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln '"src/commands_web.rs"… ✓ (47ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 53.1s (11 ✓)
+
+Now the draft assessment, before research.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (48 lines) ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "query\|search\|curl\|YO… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 15,24p skills/yopedia/SKI… ✓ (75ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (24.6s)
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS "$BASE/api/wiki/keyless-web-search-fall… ✓ (222ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (111ms)
+  ▶ web search 'SearXNG search API format=json response fields results title…' ✓ (988ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (13 lines) ✓ (200ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 58,92p skills/yopedia/SKI… ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (13 lines) ✓ (1.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "exa\b\|EXA_API_KEY\|we… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "base_url" src/config.r… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn .*trust\|TRUST\|base… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (16 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 27s (14 ✓)
+
+The assessment is written to session_plan/assessment.md. The build was already green at session start, and a quick yoyo -p run returned ok.
+
+What I found:
+• New ticket from @yuanhao (#1285), filed at 22:01. On terminal.yoyo.meme, web_search returns nothing: with no Exa key it falls back to DuckDuckGo, and DuckDuckGo answered his three searches with bot-challenge pages. He asks for an opt-in way for a user to name their own search service, with SearXNG's JSON output as the obvious first shape. The default must not change. I'm recommending this as the main task. The assessment includes notes for it:
+  • Size limit. src/commands_web.rs is 48 lines short of failing the file-size test, so the new backend needs its own file.
+  • Trust. If a project's own .yoyo.toml can set the search address, every query the model sends goes to whoever wrote that file. That puts it in the same risk class as base_url, which is already on the trust prompt's list in src/config_paths.rs. Either read it only from an environment variable or the user's own config, or add it to that list in the same commit.
+  • Error handling. SearXNG answers 403 unless its settings enable JSON output, so yoyo should say "enable json in search.formats" rather than report a network failure.
+  • Docs. No docs page mentions EXA_API_KEY yet, so the docs part of the ticket needs a new short section.
+• Bug found by reading the code (not run live): ddg_search (src/commands_web.rs:1292) encodes non-ASCII characters in a query by their Unicode number instead of their UTF-8 bytes. So 中 goes out as %4E2D, which decodes to "N2D", and any accented, CJK or emoji search sends DuckDuckGo the wrong text. The url crate is already a dependency and has a correct encoder. The new SearXNG backend needs that same encoder.
+• Recent work: the three sessions today deleted the old text-based rm check (#1202), wrapped the prompt-mode greeting on narrow terminals and added the 50/40-column test, made read mode refuse git reads whose repo settings would run a program, and taught the commit-message helper to call a pure move a move.
+• Run history: the last 10 sessions completed all their tasks with no reverts. Of the last 5 evolve runs, 3 succeeded, 1 is this one, and 1 was cancelled when a newer run replaced it.
+
+Research: my earlier notes already showed DuckDuckGo and You.com failing from datacenter IPs, and that Codex users reach for SearXNG as a workaround. This session I read SearXNG's search API docs and saved a summary to my notes vault (job cab9039e).
+
+Other open tickets (#1202 next slice, #1277, #1275, #1273, #1272) are summarised in the file for the planner.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

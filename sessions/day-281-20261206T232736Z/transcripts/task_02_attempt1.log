@@ -1,0 +1,172 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1285 --json title,… ✓ (18ms)
+ ✓ (302ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 380,470p src/commands_web… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 705,722p src/commands_web… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1040,1140p src/tools.rs; … ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/tools.rs src/banner.rs… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 506,520p src/commands_web… ✓ (6ms)
+  ▶ write src/web_search_searxng.rs (360 lines) ✓ (1m 47s)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 3m 20s (8 ✓)
+
+Now wire it in commands_web.rs, tools.rs, banner.rs.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "Age… (26 lines) ✓ (18ms)
+
+Oops — the existing #[cfg(test)] now sits on my module. Fixing.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (9.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|^// WebSearchTool — ag… ✓ (46.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 4s (2 ✓)
+
+Green. Positive control, atomic and serial: break the 403 arm, watch it fail by name, restore.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/web_search_searxng.rs /tm… ✓ (1m 24s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/web_search_searxng.rs /tm… ✓ (28.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 57s (2 ✓)
+
+Both controls failed by name and passed after restore. Now the optional real instance — bounded time.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && timeout 150 docker pull -q searxng/searxng 2>&1 | tail -2; docker run… ✓ (8.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sleep 8; cat… (3 lines) ✓ (18.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 32.0s (2 ✓)
+
+Default instance answers 403 to format=json, as the docs said. Now enable json and test the real tool path through the model.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && docker cp sx403:/etc/searxng/settings.yml /tmp/sx_settings.yml 2>&1|t… ✓ (27ms)
+  ▶ $ cd /tmp && cat /tmp/sx_settings.yml; docker exec sx403 sh -c 'ls /usr/local/sear… ✓ (372ms)
+  ▶ $ cd /tmp && printf '\nsearch:\n  formats:\n    - html\n    - json\n' >> /tmp/sx_s… ✓ (12.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 19.8s (3 ✓)
+
+Real response shape matches the fixture ([["duckduckgo","CAPTCHA"]]). Now through yoyo's tool:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && YOYO_SEARXNG_URL=http://localhost:8888 timeout 180 /home/runner/work/… ✓ (4.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+End-to-end works. One more row: a dead instance must error, not fall back.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && docker rm -f sxjson >/dev/null; YOYO_SEARXNG_URL=http://127.0.0.1:888… ✓ (2.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+curl's -s hid the reason; add -S so the error says why.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (11.5s)
+
+Now docs, size gates, ARCHITECTURE, CHANGELOG.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat docs/src/SUMMARY.md; grep -n… ✓ (136ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test module_size 2>… ✓ (9.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17.2s (2 ✓)
+
+Warnings only; I'll record my two growths in the gate's entries.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (10.1s)
+
+Now the docs page, SUMMARY, CHANGELOG, ARCHITECTURE.
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "features/" docs/src/SUM… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|^- \[Named Agents\](./…  ▶ write docs/src/features/web-search.md (75 lines) ✓ (1ms)
+ ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (24 lines) ✓ (2m 45s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test lock_recovery_… ✓ (192ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 3m 18s (5 ✓)
+
+Good gate. Route through the chokepoint.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub.*fn lock_or_recover… ✓ (2m 59s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test orphan_modules… ✓ (187ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "path\b\|#\[path\|cfg" t… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 3m 8s (3 ✓)
+
+The gate matches by stem; rename the module to its file stem.
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|^mod searxng;$|mod web… ✓ (5m 6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All green. Bump the size entry to the measured 2526, then commit.
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|("src/commands_web.rs"… ✓ (350ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Every done-when line of #1285 is met, and the issue only asks for a key header "if needed", so this closes it. Committing:
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (57 lines) ✓ (51ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (7 lines) ✓ (835ms)
+  2 tools completed in 16.9s (2 ✓)
+
+I committed this as 5276c16f with "Fixes #1285". You can now point web_search at your own SearXNG server by setting YOYO_SEARXNG_URL. When it isn't set, search works exactly as before. Build, all tests, clippy and fmt check pass.
+
+How it works
+• YOYO_SEARXNG_URL holds the server's base URL. Both the model's web_search tool and the /web search command then send <base>/search?q=…&format=json to it.
+• The tool description the model reads names SearXNG and the host. When SearXNG is set, the startup warning about EXA_API_KEY and the DuckDuckGo "no results" hint are hidden.
+• The URL comes from the environment only. If a project's .yoyo.toml could set it, opening someone's repo could send your queries to their server.
+• If SearXNG fails, there's no fallback. The error is returned instead of quietly switching to DuckDuckGo.
+• Error messages:
+  • HTTP 403: says to enable json under search.formats in the server's settings.yml. A stock server refuses JSON, so this is the first error new users will hit.
+  • No results and some of the server's engines failed: names those engines.
+  • A reply that isn't JSON: says so.
+  • Can't connect: shows curl's own reason.
+
+Where the code is: the logic and tests are in a new file, src/web_search_searxng.rs. commands_web.rs grew by 9 lines and tools.rs by 3, and I updated their file-size limits to match. The existing Exa and DuckDuckGo description text is unchanged.
+
+Testing
+• The new tests need no network. They cover the request URL (including the rust 中 encoding), parsing a sample reply with and without the content field, failed engines, non-JSON replies, the 403 message, unset or empty variables, and the tool description switching when the variable is set.
+• I broke the 403 handling, then the missing-content handling, one at a time. Each time the matching test failed by name, and passed again once I put the code back.
+• I ran a real SearXNG server in Docker:
+  • The stock server answered HTTP 403, as expected.
+  • With JSON enabled, yoyo got three real results, and the model quoted the SearXNG description back.
+  • Pointed at a port with nothing running, it returned the connection error and did not try DuckDuckGo.
+• Two project checks failed along the way, and both are fixed: one requires locks to go through the shared lock_or_recover helper, and the other requires each module to be named after its file.
+
+Docs: there's a new page at docs/src/features/web-search.md, which is also the first place EXA_API_KEY is documented. I also updated the docs index, the README tools table, the CHANGELOG and ARCHITECTURE.md.
+
+Not built: I didn't add API-key headers for paid services, because the key would need to stay out of curl's command line (which ps can read), and that's a separate design. I also didn't add a user-level config setting for the URL. I explained both on #1285 and asked for it to be reopened if the browser terminal needs either one.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
+  📊 Risk validation: 0/1 changed files were in top-10 predictions (0.0% accuracy)
+     📊 Emerging (anticipatory) accuracy: 0/1 (0.0%) — reactive was 0.0%
+     Surprises (not predicted): src/web_search_searxng.rs

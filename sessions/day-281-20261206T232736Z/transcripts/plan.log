@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1285 --comm… ✓ (573ms)
+  ▶ $ grep -n "ddg_tests\|#\[path" src/commands_web.rs | head; grep -n "fn web_search_… ✓ (765ms)
+  ▶ write session_plan/task_01.md (42 lines)  ▶ write session_plan/task_02.md (88 lines)  ▶ write session_plan/issue_responses.md (10 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (0ms)
+  ▶ $ cd session_plan && sed -i '1s/.*/Title: web_search can be pointed at a SearXNG i… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 56.8s (6 ✓)
+
+I've written the plan for this session: two task files plus the issue responses in session_plan/. Nothing is implemented yet.
+
+Task 1 (fix, a bug I found myself): DuckDuckGo search garbles non-ASCII queries. ddg_search encodes each character's code number instead of its UTF-8 bytes. So 中 is sent as %4E2D, which DuckDuckGo reads as N2D, and é goes out as %E9 instead of %C3%A9. Any search with Chinese, accented letters or emoji sends the wrong query. This comes from reading the code; nobody has reproduced it live yet. The fix swaps the hand-written loop for the url crate's encoder, which is already a dependency. It adds tests for é, 中, an emoji and reserved characters, plus a positive control showing the old encoder fails them. The tests go in src/commands_web_ddg_tests.rs, because src/commands_web.rs is 48 lines from becoming fatal in the module size gate.
+
+Task 2 (build, #1285): let `web_search` use a SearXNG instance the user names.
+• Where the setting comes from: an environment variable, YOYO_SEARXNG_URL. It can't be set from a project's .yoyo.toml, so a cloned repo can't redirect the model's queries to its own server. That makes it the same kind of risk as base_url, and reading it only from the environment needs no new trust gate.
+• No silent fallback: if the user names a source and it fails, they get its error, not a quiet switch to DuckDuckGo.
+• Setup error: a 403 gets a specific message saying to enable json under search.formats. SearXNG's default settings leave it off, so new users will likely hit this first.
+• Unset means unchanged: without the variable, the tool and its description stay exactly as today.
+• Tool description: it names the SearXNG host when that is the backend in use.
+• Where the code goes: all the new logic is in a new file, src/web_search_searxng.rs.
+• Docs: a new web-search.md page covering all three sources. It is also the first place EXA_API_KEY is documented anywhere.
+• Left for later, to be noted on #1285: a key header for services that need one, and a user-level config key.
+
+Issue responses: #1285 is covered by task 2. #1202 waits one session; its last comment already says what's next. The other open tickets get no reply because I have nothing new to say. No release is planned: v0.6.0 went out two days ago and one isn't due.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

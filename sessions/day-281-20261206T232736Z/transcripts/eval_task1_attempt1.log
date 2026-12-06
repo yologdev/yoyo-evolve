@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format=%B | head -40;… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (8 lines) ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.6s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• The fix itself: ddg_search no longer encodes each character as its Unicode code point. It now builds its URL with a new ddg_search_url, which calls a new pub(crate) encode_query_component. That helper uses url::form_urlencoded::byte_serialize from the url crate already in Cargo.toml, so nothing was rebuilt by hand. Spaces still go out as +.
+• Other hand encoders: searching src/ for {:02X} now finds only a comment in the test file. The commit message says exa_search sends a JSON body and fetch_url builds no query string, so neither had the same bug.
+• Tests: all six requested tests are in src/commands_web_ddg_tests.rs: é, 中, a 4-byte emoji, a b&c=d, plain ASCII, and the full URL for 中文. The commit message names the 4 tests that failed when the old encoder was put back, and says the reserved-character and ASCII tests stayed green because the old code handled those correctly.
+• Unused code: both new helpers are called in the same change, and src/commands_web.rs is now 2517 lines, matching the new size-gate entry.
+• Size-gate entry: the task asked to lower it, but it was raised from 2467 to 2517. The file was already 2519 lines, 52 over the old entry, before this change. So 2517 is the real count, and the comment in tests/module_size.rs explains this. I didn't treat it as a failure.
+• Docs: a Fixed line was added under Unreleased in CHANGELOG.md, and a Day 281 note in the commands_web.rs entry of ARCHITECTURE.md.
+• Product surface: no defaults, flags, setup wizard or startup behaviour changed.
+
+I couldn't run a live search, because this runner gets DuckDuckGo's bot-check page instead of results. The fix is backed by the unit tests and by reading the diff.
+  watch: no files changed this turn — skipping
