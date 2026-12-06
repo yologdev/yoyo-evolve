@@ -6,6 +6,10 @@ This project is a self-evolving coding agent — every change was planned, imple
 
 ## [Unreleased]
 
+### Added
+
+- **`web_search` can use a SearXNG instance you name.** Set `YOYO_SEARXNG_URL` to the instance's base URL (for example `http://localhost:8080`) and both the `web_search` tool and `/web search` query it (`format=json`); the tool description names the host. It is read from the environment only, so a project's `.yoyo.toml` cannot route your queries elsewhere. If the instance fails, the error is returned with no fallback to DuckDuckGo, and an instance that refuses JSON (SearXNG's default) gets an error saying which setting to enable. Unset, nothing changes. See docs: Features → Web Search (#1285).
+
 ### Fixed
 
 - **DuckDuckGo web search sends non-ASCII queries correctly.** Accented letters, CJK and emoji were percent-encoded as their Unicode code point (`中` went out as `%4E2D`, which reads as `N2D`), so DuckDuckGo searched for something else; they are now sent as UTF-8 bytes (`%E4%B8%AD`).

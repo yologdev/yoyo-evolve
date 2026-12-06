@@ -485,8 +485,7 @@ fn handle_web_search(query: &str) {
 
     match web_search(query, 8, "auto") {
         Ok(results) if results.is_empty() => {
-            let has_exa = exa_api_key_set();
-            if has_exa {
+            if exa_api_key_set() || searxng_base_url().is_some() {
                 println!("  {DIM}(no results found){RESET}\n");
             } else {
                 println!("  {YELLOW}No results found. EXA_API_KEY is not set — DuckDuckGo scraping is unreliable.{RESET}");
@@ -1369,6 +1368,9 @@ pub(crate) fn web_search(
     max_results: usize,
     search_type: &str,
 ) -> Result<Vec<WebSearchResult>, String> {
+    if let Some(base) = searxng_base_url() {
+        return web_search_searxng::searxng_search(&base, query, max_results); // #1285: no fallback
+    }
     if exa_api_key_set() {
         exa_search(query, max_results, search_type)
     } else {
@@ -1383,6 +1385,10 @@ pub(crate) fn web_search(
 /// The `search_type` parameter controls Exa's search depth (`"auto"` or `"deep"`).
 /// Returns a human-/agent-readable string on both success and failure.
 pub(crate) fn web_search_and_read(query: &str, max_results: usize, search_type: &str) -> String {
+    if let Some(base) = searxng_base_url() {
+        return web_search_searxng::searxng_search_and_read(&base, query, max_results);
+        // #1285: no fallback
+    }
     let has_exa_key = exa_api_key_set();
 
     if has_exa_key {
@@ -2512,6 +2518,9 @@ mod tests {
     }
 }
 
+#[path = "web_search_searxng.rs"]
+mod web_search_searxng;
+pub(crate) use web_search_searxng::{searxng_base_url, searxng_tool_description};
 #[cfg(test)]
 #[path = "commands_web_ddg_tests.rs"]
 mod commands_web_ddg_tests;

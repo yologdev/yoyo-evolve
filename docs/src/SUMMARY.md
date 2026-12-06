@@ -30,6 +30,7 @@
 - [Git Integration](./features/git.md)
 - [Cost Tracking](./features/cost-tracking.md)
 - [Named Agents](./features/agents.md)
+- [Web Search](./features/web-search.md)
 
 # Architecture
 

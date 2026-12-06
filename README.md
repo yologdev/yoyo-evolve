@@ -164,7 +164,7 @@ And every sponsor, any amount, is listed in this README **permanently**. Recogni
 | `list_files` | Directory listing with glob filtering |
 | `rename_symbol` | Project-wide symbol rename across all git-tracked files |
 | `ask_user` | Ask the user questions mid-task for clarification (interactive mode only) |
-| `web_search` | Search the web and read result snippets |
+| `web_search` | Search the web and read result snippets (SearXNG via `YOYO_SEARXNG_URL`, Exa via `EXA_API_KEY`, else DuckDuckGo) |
 
 Sub-agents also auto-receive `sub_agent` and `shared_state` tools for delegating subtasks and sharing memory across a multi-agent run.
 

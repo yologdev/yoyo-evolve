@@ -44,7 +44,7 @@ pub fn print_banner() {
     }
 
     // Warn if EXA_API_KEY is missing — web search won't work without it
-    if !exa_api_key_set() {
+    if !exa_api_key_set() && crate::commands_web::searxng_base_url().is_none() {
         println!(
             "{DIM}  {YELLOW}⚠{RESET}{DIM} Web search requires EXA_API_KEY — get one at https://exa.ai{RESET}"
         );

@@ -1038,7 +1038,7 @@ impl AgentTool for TodoTool {
 }
 
 // ---------------------------------------------------------------------------
-// WebSearchTool — agent-callable web search (Exa if EXA_API_KEY, else DuckDuckGo)
+// WebSearchTool — agent-callable web search (SearXNG if YOYO_SEARXNG_URL, else Exa if EXA_API_KEY, else DuckDuckGo)
 // ---------------------------------------------------------------------------
 
 /// Search the web and return results the agent can use during problem-solving.
@@ -1077,7 +1077,10 @@ impl AgentTool for WebSearchTool {
     }
 
     fn description(&self) -> &str {
-        web_search_description(commands_web::exa_api_key_set())
+        match commands_web::searxng_base_url() {
+            Some(base) => commands_web::searxng_tool_description(&base), // #1285
+            None => web_search_description(commands_web::exa_api_key_set()),
+        }
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
