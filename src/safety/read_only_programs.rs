@@ -280,21 +280,41 @@ fn split_words(src: &str) -> Option<Vec<Word>> {
 /// Why `/read` or `/plan` refuses `cmd` as not shown read-only, naming the
 /// program; `None` when every simple command in it (and in any literal
 /// `sh -c` script) is on the list with an argv that passes.
+///
+/// A git read is also refused when the repo-local config of a directory it
+/// may run in names a program git would run (see [`git_config`]); the
+/// directories are read from the process cwd, the command's `cd`s and `-C`s.
 pub(crate) fn read_only_refusal(cmd: &str) -> Option<String> {
-    refusal_at(cmd, 0)
+    match std::env::current_dir() {
+        Ok(cwd) => read_only_refusal_in(cmd, &cwd),
+        // No base directory: argv still decides, and any git read is refused.
+        Err(_) => read_only_refusal_from(cmd, None),
+    }
 }
 
-fn refusal_at(cmd: &str, depth: usize) -> Option<String> {
+/// [`read_only_refusal`] for a command run in `cwd`.
+pub(crate) fn read_only_refusal_in(cmd: &str, cwd: &std::path::Path) -> Option<String> {
+    read_only_refusal_from(cmd, Some(cwd))
+}
+
+fn read_only_refusal_from(cmd: &str, cwd: Option<&std::path::Path>) -> Option<String> {
+    let mut walk = git_config::Walk::default();
+    refusal_at(cmd, 0, &mut walk).or_else(|| walk.refusal(cwd))
+}
+
+fn refusal_at(cmd: &str, depth: usize, walk: &mut git_config::Walk) -> Option<String> {
     if depth > MAX_DEPTH {
         return Some(format!("`sh -c` nested more than {MAX_DEPTH} deep"));
     }
     let Ok(commands) = crate::bash_parse::extract_simple_commands(cmd) else {
         return Some("the command could not be parsed".to_string());
     };
-    commands.iter().find_map(|c| command_refusal(c, depth))
+    commands
+        .iter()
+        .find_map(|c| command_refusal(c, depth, walk))
 }
 
-fn command_refusal(src: &str, depth: usize) -> Option<String> {
+fn command_refusal(src: &str, depth: usize, walk: &mut git_config::Walk) -> Option<String> {
     let Some(words) = split_words(src) else {
         return Some(format!("`{src}` could not be split into words"));
     };
@@ -315,11 +335,14 @@ fn command_refusal(src: &str, depth: usize) -> Option<String> {
     let name = program_name(&prog.text)?;
     let args = &words[i + 1..];
     if PLAIN_READ_PROGRAMS.contains(&name) {
+        if name == "cd" {
+            walk.record_cd(args);
+        }
         return None;
     }
     if DASH_C_SHELLS.contains(&name) {
         return match dash_c_script(args) {
-            Some(script) => refusal_at(&script, depth + 1),
+            Some(script) => refusal_at(&script, depth + 1, walk),
             None => Some(format!("`{name}` without a literal `-c` script")),
         };
     }
@@ -331,7 +354,11 @@ fn command_refusal(src: &str, depth: usize) -> Option<String> {
             ));
         }
         let args: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
-        return checked_refusal(name, &args);
+        let refused = checked_refusal(name, &args);
+        if refused.is_none() && name == "git" {
+            walk.record_git(&args);
+        }
+        return refused;
     }
     Some(format!("`{name}`"))
 }
@@ -619,6 +646,276 @@ fn list_only_refusal(sub: &str, rest: &[&str]) -> Option<String> {
     }
     None
 }
+
+/// #1202: a git read runs a program when the repository's own config names
+/// one (`diff.external` on `git diff`, `core.fsmonitor` on `git status`, a
+/// textconv or pager on `git log` …); argv cannot show that. So for every
+/// directory the command's git may run in, the repo-local config is read
+/// with `git config --local --list --includes` through the `src/git.rs`
+/// chokepoint (`git config` executes nothing: it touches no index and runs
+/// no driver; `--includes` so an `include.path` cannot hide a key), and an
+/// exec-bearing key
+/// refuses. A failure to read it inside a repo refuses (fail closed); no
+/// repo at all means nothing to read. Global and system config (the user's
+/// own) are deliberately not checked, as in qwen-code.
+mod git_config {
+    use crate::git::run_git_in_dir;
+    use std::path::{Path, PathBuf};
+
+    /// More `cd`s than this and the directory set is not enumerated.
+    const MAX_CDS: usize = 6;
+    /// More candidate directories than this and git is refused.
+    const MAX_DIRS: usize = 64;
+
+    /// What the walk over one command saw: its `cd` targets and the `-C`
+    /// chain of every git read it allowed by argv.
+    #[derive(Default)]
+    pub(super) struct Walk {
+        cds: Vec<CdTarget>,
+        /// Why a `cd` could not be followed (dynamic, `cd -`, `~user`, CDPATH).
+        unknown_cd: Option<String>,
+        gits: Vec<Vec<String>>,
+    }
+
+    enum CdTarget {
+        Absolute(PathBuf),
+        Relative(PathBuf),
+    }
+
+    impl Walk {
+        pub(super) fn record_cd(&mut self, args: &[super::Word]) {
+            let mut operands = args
+                .iter()
+                .skip_while(|w| !w.dynamic && matches!(w.text.as_str(), "-L" | "-P" | "-e" | "-@"));
+            let target = match operands.next() {
+                Some(w) if w.text == "--" => operands.next(),
+                other => other,
+            };
+            let home = || std::env::var_os("HOME").map(PathBuf::from);
+            let parsed = match target {
+                None => home().map(CdTarget::Absolute).ok_or("`cd` with no HOME"),
+                Some(w) if w.dynamic => Err("a `cd` to a directory decided at run time"),
+                Some(w) if w.text == "-" => Err("`cd -`"),
+                Some(w) if w.text == "~" => home().map(CdTarget::Absolute).ok_or("`cd ~`"),
+                Some(w) if w.text.starts_with("~/") => home()
+                    .map(|h| CdTarget::Absolute(h.join(&w.text[2..])))
+                    .ok_or("`cd ~/…` with no HOME"),
+                Some(w) if w.text.starts_with('~') => Err("a `cd ~user`"),
+                Some(w) if w.text.starts_with('/') => Ok(CdTarget::Absolute(w.text.clone().into())),
+                Some(w) => {
+                    let cdpath = std::env::var_os("CDPATH").is_some_and(|v| !v.is_empty());
+                    if cdpath && !w.text.starts_with('.') {
+                        Err("a relative `cd` while CDPATH is set")
+                    } else {
+                        Ok(CdTarget::Relative(w.text.clone().into()))
+                    }
+                }
+            };
+            match parsed {
+                Ok(t) => self.cds.push(t),
+                Err(why) => {
+                    self.unknown_cd.get_or_insert_with(|| why.to_string());
+                }
+            }
+        }
+
+        /// `args` already passed `git_refusal`: only the allowed global
+        /// options come before the subcommand.
+        pub(super) fn record_git(&mut self, args: &[&str]) {
+            let mut chain = Vec::new();
+            let mut i = 0;
+            while let Some(a) = args.get(i) {
+                match *a {
+                    "-C" => {
+                        if let Some(d) = args.get(i + 1) {
+                            chain.push(d.to_string());
+                        }
+                        i += 2;
+                    }
+                    _ if a.starts_with('-') => i += 1,
+                    _ => break,
+                }
+            }
+            if args.get(i).is_some() {
+                self.gits.push(chain);
+            }
+        }
+
+        /// Every directory the command may be in when a git runs: the base
+        /// cwd after any ordered selection of its `cd`s, since a subshell can
+        /// discard one and the walk's order need not be the run order.
+        fn candidate_dirs(&self, base: &Path) -> Result<Vec<PathBuf>, String> {
+            if self.cds.len() > MAX_CDS {
+                return Err(format!("more than {MAX_CDS} `cd`s"));
+            }
+            let mut out = vec![base.to_path_buf()];
+            let mut frontier = vec![(base.to_path_buf(), 0u32)];
+            while let Some((dir, used)) = frontier.pop() {
+                for (k, cd) in self.cds.iter().enumerate() {
+                    if used & (1 << k) != 0 {
+                        continue;
+                    }
+                    let next = match cd {
+                        CdTarget::Absolute(p) => p.clone(),
+                        CdTarget::Relative(p) => dir.join(p),
+                    };
+                    if !out.contains(&next) {
+                        out.push(next.clone());
+                        if out.len() > MAX_DIRS {
+                            return Err(format!("more than {MAX_DIRS} directories to check"));
+                        }
+                    }
+                    frontier.push((next, used | (1 << k)));
+                }
+            }
+            Ok(out)
+        }
+
+        /// The refusal for the recorded git reads, read from the filesystem.
+        pub(super) fn refusal(&self, base: Option<&Path>) -> Option<String> {
+            if self.gits.is_empty() {
+                return None;
+            }
+            let Some(base) = base else {
+                return Some("`git` with the working directory unknown".to_string());
+            };
+            if let Some(why) = &self.unknown_cd {
+                return Some(format!(
+                    "`git` after {why} (the repository whose config it reads cannot be seen)"
+                ));
+            }
+            let dirs = match self.candidate_dirs(base) {
+                Ok(d) => d,
+                Err(why) => return Some(format!("`git` after {why}")),
+            };
+            let mut checked = Vec::new();
+            for chain in &self.gits {
+                for start in &dirs {
+                    let dir = chain.iter().fold(start.clone(), |d, c| d.join(c));
+                    if checked.contains(&dir) {
+                        continue;
+                    }
+                    if let Some(why) = repo_config_refusal(&dir) {
+                        return Some(why);
+                    }
+                    checked.push(dir);
+                }
+            }
+            None
+        }
+    }
+
+    /// True when `dir` or an ancestor holds a `.git` (a directory, or a
+    /// `gitdir:` file) — "inside a repo" for the fail-closed decision.
+    fn inside_a_repo(dir: &Path) -> bool {
+        dir.ancestors().any(|d| d.join(".git").exists())
+    }
+
+    /// `(key, value)` pairs of `git config --list -z` output; a key with no
+    /// `=` in the file is a boolean true.
+    fn parse_list(out: &str) -> Vec<(String, String)> {
+        out.split('\0')
+            .filter(|e| !e.is_empty())
+            .map(|e| match e.split_once('\n') {
+                Some((k, v)) => (k.to_string(), v.to_string()),
+                None => (e.to_string(), "true".to_string()),
+            })
+            .collect()
+    }
+
+    /// Refusal for a git read in `dir`, or `None` when its repo-local config
+    /// names no program (or `dir` is in no repository).
+    pub(super) fn repo_config_refusal(dir: &Path) -> Option<String> {
+        if !dir.is_dir() {
+            return None; // `git -C missing …` fails before reading anything
+        }
+        let shown = dir.display();
+        let unread = || {
+            Some(format!(
+                "`git` in {shown}, whose repository config could not be read"
+            ))
+        };
+        // Through the src/git.rs chokepoint (`-c core.fsmonitor=` is applied
+        // there, and neither subcommand runs a driver or pager anyway).
+        let in_repo = run_git_in_dir(dir, &["rev-parse", "--git-dir"]).is_ok();
+        if !in_repo {
+            return if inside_a_repo(dir) { unread() } else { None };
+        }
+        let list = |scope: &str| {
+            run_git_in_dir(dir, &["config", scope, "--list", "--includes", "-z"])
+                .ok()
+                .map(|out| parse_list(&out))
+        };
+        let Some(mut entries) = list("--local") else {
+            return unread();
+        };
+        let worktree_config = entries
+            .iter()
+            .any(|(k, v)| k == "extensions.worktreeconfig" && is_true(v));
+        if worktree_config {
+            let Some(more) = list("--worktree") else {
+                return unread();
+            };
+            entries.extend(more);
+        }
+        entries
+            .iter()
+            .find(|(k, v)| runs_a_program(k, v))
+            .map(|(k, _)| {
+                format!("`git` in {shown}, whose own config sets `{k}` (a program git would run)")
+            })
+    }
+
+    fn is_false(v: &str) -> bool {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "" | "false" | "no" | "off" | "0"
+        )
+    }
+
+    fn is_true(v: &str) -> bool {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "true" | "yes" | "on" | "1"
+        )
+    }
+
+    /// Whether config key `key` (as `git config --list` prints it: section
+    /// and name lower-cased, subsection as written) with `value` names a
+    /// program git would run. An empty value names none.
+    pub(super) fn runs_a_program(key: &str, value: &str) -> bool {
+        if value.trim().to_ascii_lowercase().starts_with("ext::") {
+            return true; // `ext::` transport: a remote URL that is a command
+        }
+        let lower = key.to_ascii_lowercase();
+        let section = lower.split('.').next().unwrap_or("");
+        let name = lower.rsplit('.').next().unwrap_or("");
+        let has_sub = lower.matches('.').count() >= 2;
+        let subsection = if has_sub {
+            &key[section.len() + 1..key.len() - name.len() - 1]
+        } else {
+            ""
+        };
+        let named = !value.trim().is_empty();
+        match (section, has_sub, name) {
+            ("core", false, "fsmonitor") => !is_false(value),
+            ("core", false, "pager" | "sshcommand" | "hookspath") => named,
+            ("diff", false, "external") => named,
+            ("diff", true, "textconv" | "command") => named,
+            ("filter", true, "clean" | "smudge" | "process") => named,
+            ("credential", _, "helper") => named,
+            ("gpg", _, "program") => named,
+            ("pager", _, _) => !is_false(value),
+            ("alias", _, _) => value.trim_start().starts_with('!'),
+            ("url", true, _) => subsection.to_ascii_lowercase().starts_with("ext::"),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "read_only_git_config_tests.rs"]
+mod read_only_git_config_tests;
 
 #[cfg(test)]
 mod tests {
