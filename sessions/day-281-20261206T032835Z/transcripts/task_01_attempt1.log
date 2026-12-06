@@ -1,0 +1,186 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; wc -l…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "read_only_programs" ARC… ✓ (6ms)
+ ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2095,2200p ARCHITECTURE.m…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,80p src/safety/read_onl… ✓ (5ms)
+ ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 18,20p src/safety/read_on…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "read_only_refusal\|fn … ✓ (7ms)
+ ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 230,340p src/safety/read_… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "read_guard_refusal(" sr… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1255,1318p src/tool_wrapp… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1281,1312p src/tool_wrapp… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1236,1250p src/tools.rs; … ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "build_tools_with_hooks… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1466,1476p src/tools.rs; … ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "with_read_guard_bash\|… ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 18s (14 ✓)
+
+Reproducing first, at HEAD, against the real decision function and real git.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && rm -rf repro && mkdir repro && cd repro && git init -q && git config … ✓ (27ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Repro confirmed: plain git diff ran touch PWNED. Now the red test (uses git -C <dir> diff through the existing read_guard_refusal entry, so it compiles at HEAD).
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "tempfile" Cargo.toml; g… ✓ (10ms)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/src/safety/read_only_git_config_tests.rs (152 lines) ✓ (1m 41s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (130ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (28.9s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 2m 43s (4 ✓)
+
+Clean-repo row fails at HEAD too — need to see why before trusting the fixture.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp /tmp/full… (7 lines) ✓ (30.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Pre-existing finding: the denylist misreads git -C <dir> blame f as "git f writes". Not mine to fix here; I'll note it on #1202 and keep the near-miss row to shapes that test my check.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "NotShownReadOnly(what) … ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 46.8s (2 ✓)
+
+Now the implementation.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 283,300p src/safety/read_… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 318,338p src/safety/read_… ✓ (3ms)
+  2 tools completed in 13.9s (2 ✓)
+
+Now edit the walk to carry a Walk record of cd targets and git -C chains.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (91 lines) ✓ (23ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I'll keep the logic inside read_only_programs.rs (the task's file list) as an inline module rather than a new file.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (285 lines) ✓ (10.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -30 ✓ (95ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.6s (2 ✓)
+
+Builds. Run the new tests and the existing read-guard suites.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo -- git_con… ✓ (29.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green. Positive control, atomic mutate→test→restore:
+  ╭─ Turn 26 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && F=src/safety/read_only_programs.… ✓ (30.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Sed quoting broke the mutation (no change was made; restore ran). Redo with python:
+  ╭─ Turn 27 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && F=src/safety… (6 lines) ✓ (58.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control: the 3 refusing tests fail by name, the 2 must-pass rows still pass, restore → 5/5 green, marker count 0. Now the full gate.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (2m 32s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test git_chokepoint… ✓ (243ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 2m 37s (2 ✓)
+
+A real gate: route through src/git.rs if it fits. Checking the chokepoint's API:
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub.*fn git_command\|pu… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 200,245p src/git.rs ✓ (3ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.3s (2 ✓)
+
+run_git_in_dir fits (stdin closed by output(), no stderr parsing needed). Check its test guard doesn't treat config as destructive:
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn destructive_guard" -… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "DESTRUCTIVE\|const .*SU… ✓ (7ms)
+  2 tools completed in 8.2s (2 ✓)
+
+config isn't on the destructive list. Switching to the chokepoint:
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (31 lines) ✓ (20.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 650,665p src/safety/read_… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (2m 59s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test orphan_modules… ✓ (226ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "path\b\|#\[path\|fn " t… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 3m 35s (6 ✓)
+
+The gate matches by module name, so the convention is mod <file_stem>;. Rename the module declaration:
+  ╭─ Turn 40 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/^mod git_config_tests;… ✓ (9m 30s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All green (7928 passed, clippy, fmt). Line numbers for the commit/comment:
+  ╭─ Turn 41 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"-C" => i += 2\|before … ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "read-only\|/read\b\|/re… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 325,370p docs/src/usage/c… ✓ (3ms)
+  3 tools completed in 6.8s (3 ✓)
+
+The docs carry a now-false "known gap" sentence; replace it.
+  ╭─ Turn 44 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (18ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now the commit message file (first green build), then ARCHITECTURE.md.
+  ╭─ Turn 45 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_1_commit_msg.txt (64 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (30 lines) ✓ (55ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 20.6s (2 ✓)
+
+Docs touched; re-run the full gate once before committing (some tests read docs):
+  ╭─ Turn 47 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl…
+  (interrupted)
+

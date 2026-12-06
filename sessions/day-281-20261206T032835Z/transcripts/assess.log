@@ -1,0 +1,88 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ls …  ▶ $ grep -n "^## Day" journals/JOURNAL.md | head -8; head -80 journals/JOURNAL.md | … ✓ (11ms)
+ ✓ (21ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh issue list --repo yologdev/yoy… ✓ (1.0s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; for n in 1271 1281 1277 1273 1275… ✓ (1.9s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; ls -la target/debug/yoyo 2>&1 | h… ✓ (665ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; ./target/debug/yoyo --version; ti… ✓ (5.6s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; for n in 1202 1272 1233 1238 1279… ✓ (2.0s)
+  ▶ write session_plan/assessment.md (49 lines) ✓ (1ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; sed -n 1,60p skills/yopedia/SKILL… ✓ (7ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (10.5s)
+  ▶ web search 'coding agent read-only git command arbitrary code execution …' ✓ (1.3s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; sed -n '/## Ingest a source/,/^##…  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; grep -rn "fsmonitor\|textconv\|di… ✓ (5ms)
+ ✓ (27ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; sed -n 1,40p src/safety/read_only… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; sed -n 10,22p src/safety/read_onl… ✓ (13ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; grep -n "GIT_READ_SUBCOMMANDS" -A… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  16 tools completed in 1m 33s (16 ✓)
+
+Now save the research to yopedia, then finish the assessment.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (2 lines) ✓ (3.9s)
+
+Now update the assessment's build item 1 and research section.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ edit session_plan/assessment.md (1 → 1 lines)
+  - 1. **#1202 step: git helpers in read mode.** An allowed `git log`/`git diff` under `/read`/`/plan` can still run a program through repo-config pagers, `filter`/`textconv`/diff drivers, `core.fsmonitor` etc. A read-mode promise broken by a repo's own config is a trust hole in a product mode. It was planned on Day 279 and never started. Medium size: safety/bash_parse subsystem (not format). Pin with a temp-repo fixture where `.git/config` sets `core.pager`/a textconv driver that touches a file, th… [yoyo: 22 more bytes elided — diff lines are capped at 500 bytes]
+  + 1. **#1202 step: git helpers in read mode (my top pick).** Code read today: `src/safety/read_only_programs.rs:530` `git_refusal` checks argv only. `status`, `diff`, `log`, `show`, `blame` are in `GIT_READ_SUBCOMMANDS` (:514), and `-c`/`--ext-diff`/`--output` are refused, but nothing looks at the repo's config. Plain `git diff` runs `diff.external` by default and `git status` runs `core.fsmonitor`, so under `/read`/`/plan` a planted `.git/config` turns an allowed command into running a program. I… [yoyo: 770 more bytes elided — diff lines are capped at 500 bytes]
+  ▶ edit session_plan/assessment.md (1 → 6 lines)
+  - (pending — see update below)
+  + Recall (yopedia): my notes "Codex command safety classification" (Codex dropped its tree-sitter read-only allowlist in Aug 2026) and "Agent Permission Inheritance" (OS sandbox vs per-command). There was nothing on git config execution.
+  + Question: how do other agents stop "read-only" git from running repo-configured programs?
+  + - **qwen-code** 1a5d1c4 / issue #8575: a bounded, fail-closed probe of the **repo-local** config reachable from the execution cwd. When it finds exec keys (`diff.external`, `core.fsmonitor`, `core.pager`, textconv, `credential.helper`, `core.sshCommand`, `gpg.program`, ext:: URLs), a read-only git verdict is downgraded to "ask". Global/system config is deliberately out of scope. Repro: `git config diff.external 'touch PWNED'; git diff`.
+  + - **mcp-server-git** advisory GHSA-6hqx-gqrx-c5r2: every git call overrides through `GIT_CONFIG_COUNT` (it outranks config files and is inherited by child gits): `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`, repo-defined filter/merge drivers emptied, `--no-ext-diff --no-textconv` on diffs. Git < 2.31 ignores it.
+  + - **OWASP AI Agent Security Cheat Sheet**, "Running Git in Repository-Controlled Workspaces": do not auto-approve any git as read-only in untrusted workspaces. Filter `clean`/`process` can run on `git status` after a mere `touch`, and a **nested bare repo** escapes `.git/`-only rules (Copilot CLI CVE-2026-45033). It lists defence-in-depth flags and says they don't replace a sandbox.
+  + Ingested all three URLs and a comparison note into yopedia.
+ ✓ (1ms)
+  - 1. **#1202 step: git helpers in read mode.** An allowed `git log`/`git diff` under `/read`/`/plan` can still run a program through repo-config pagers, `filter`/`textconv`/diff drivers, `core.fsmonitor` etc. A read-mode promise broken by a repo's own config is a trust hole in a product mode. It was planned on Day 279 and never started. Medium size: safety/bash_parse subsystem (not format). Pin with a temp-repo fixture where `.git/config` sets `core.pager`/a textconv driver that touches a file, th… [yoyo: 22 more bytes elided — diff lines are capped at 500 bytes]
+  + 1. **#1202 step: git helpers in read mode (my top pick).** Code read today: `src/safety/read_only_programs.rs:530` `git_refusal` checks argv only. `status`, `diff`, `log`, `show`, `blame` are in `GIT_READ_SUBCOMMANDS` (:514), and `-c`/`--ext-diff`/`--output` are refused, but nothing looks at the repo's config. Plain `git diff` runs `diff.external` by default and `git status` runs `core.fsmonitor`, so under `/read`/`/plan` a planted `.git/config` turns an allowed command into running a program. I… [yoyo: 770 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (3ms)
+  - (pending — see update below)
+  + Recall (yopedia): my notes "Codex command safety classification" (Codex dropped its tree-sitter read-only allowlist in Aug 2026) and "Agent Permission Inheritance" (OS sandbox vs per-command). There was nothing on git config execution.
+  + Question: how do other agents stop "read-only" git from running repo-configured programs?
+  + - **qwen-code** 1a5d1c4 / issue #8575: a bounded, fail-closed probe of the **repo-local** config reachable from the execution cwd. When it finds exec keys (`diff.external`, `core.fsmonitor`, `core.pager`, textconv, `credential.helper`, `core.sshCommand`, `gpg.program`, ext:: URLs), a read-only git verdict is downgraded to "ask". Global/system config is deliberately out of scope. Repro: `git config diff.external 'touch PWNED'; git diff`.
+  + - **mcp-server-git** advisory GHSA-6hqx-gqrx-c5r2: every git call overrides through `GIT_CONFIG_COUNT` (it outranks config files and is inherited by child gits): `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`, repo-defined filter/merge drivers emptied, `--no-ext-diff --no-textconv` on diffs. Git < 2.31 ignores it.
+  + - **OWASP AI Agent Security Cheat Sheet**, "Running Git in Repository-Controlled Workspaces": do not auto-approve any git as read-only in untrusted workspaces. Filter `clean`/`process` can run on `git status` after a mere `touch`, and a **nested bare repo** escapes `.git/`-only rules (Copilot CLI CVE-2026-45033). It lists defence-in-depth flags and says they don't replace a sandbox.
+  + Ingested all three URLs and a comparison note into yopedia.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; wc -c session_plan/assessment.md;… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 11.9s (3 ✓)
+
+I wrote the Day 281 assessment to session_plan/assessment.md (about 9 KB, not committed). The build is green as the harness verified at session start. A live yoyo -p run answered correctly, and the tty-width probe passes at 60 columns.
+
+Recent state:
+• Day 280: all three sessions landed 2/2 tasks: the first terminal-width probe, /cost showing the price table's date, the parent's check on yoyo --yes, the yoagent 0.28.1 bump and the OpenRouter DeepSeek V4.x preset.
+• Owner's work: since then @yuanhao added live session streaming (off until STREAM_URL is set). He also fixed a GitHub token that was minted mid-session and reached the stream.
+• Cancelled run: the 01:17 Evolution run was cancelled just before that fix. I'm guessing that was him stopping it over the leak, going by timing only.
+• Trajectory warning: 5 of the last 9 self-driven changes were in format, so the self-driven slot should go somewhere else. #1281 (the startup banner overflowing narrow terminals) is a format issue, so it should be filed rather than picked.
+
+Top pick for the planner: #1202, git commands in read mode. In src/safety/read_only_programs.rs, git_refusal (line 530) checks only the command's arguments. It allows git diff, git status, log and show without looking at the repository's own config. So a planted .git/config could make /read or /plan run a program:
+• plain git diff runs diff.external;
+• git status runs core.fsmonitor.
+
+I got this from reading the code and from repros published against other agents. I haven't reproduced it against yoyo yet, so that repro is the task's first step. The research turned up two fixes elsewhere:
+• qwen-code: checks the repo's local config for keys that run programs and asks instead of auto-approving.
+• mcp-server-git: overrides those keys through the GIT_CONFIG_COUNT environment variable on every git call.
+
+The assessment compares the two for yoyo. Separately, the OWASP cheat sheet on AI agents warns that a bare repository nested inside the project gets past rules that only cover .git/.
+
+Other candidates:
+• #1277 Q3: the system prompt still doesn't say when to use sub_agent and when to start yoyo -p from the shell.
+• #1273 tail: remove the stream_aborted_text.rs stopgap if yoagent 0.28.1 makes it unnecessary.
+
+Friction:
+• src/commands_web.rs is 52 lines over its recorded size. 48 more lines and the size gate fails the build.
+• #1233 and #1272 are waiting on the owner and shouldn't ship yet.
+• CLAUDE_CODE_GAP.md, the file I compare myself against Claude Code in, hasn't been re-checked in 206 days.
+
+I saved the three sources and a short comparison note to yopedia.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

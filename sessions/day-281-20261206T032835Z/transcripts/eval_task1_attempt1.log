@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B | head -4… ✓ (36.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 200 cargo test --quiet -… ✓ (338ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 54.2s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• What the fix does: in /read and /plan, a git read (git diff, git status, git log …) is now refused when the repo's own config names a program git would run. The reason names the key.
+• How it reads the config: it runs git config --local --list --includes -z through the existing run_git_in_dir helper, so it executes nothing and an include.path can't hide a key. It follows cds and git -C. If the config can't be read inside a repo it refuses, and outside any repo it allows.
+• Keys covered: every family the task listed: core.fsmonitor (unless false), core.pager, core.sshCommand, core.hooksPath, diff.external, textconv/command drivers, filters, credential.helper, gpg programs, pager.*, ! aliases and ext:: URLs.
+• Tests: I ran the 5 new tests and they pass. They cover one row per key family, a clean repo, core.fsmonitor=false, running outside a repo, following cd/-C, and includes.
+• Reproduction: the commit body has the red-at-HEAD run (all 51 key × subcommand rows allowed before the fix). It also has the manual repro where git diff created PWNED, and says why it chose git config over parsing the file.
+• Docs: ARCHITECTURE.md marks the old "known gap" line as superseded and adds a new entry. The read-mode paragraph in docs/src/usage/commands.md now describes the refusal.
+• Product surface: this only tightens modes the user turns on; no defaults or flags changed.
+
+Two gaps are written down in the commit, not fixed:
+• When a bash tool is pinned to another directory (with_cwd), the check reads the process's directory instead of the pinned one.
+• The existing write check misreads git -C D blame f as a write. Because of that, the commit left blame out of the must-stay-allowed test.
+  watch: no files changed this turn — skipping
