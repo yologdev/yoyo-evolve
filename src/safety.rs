@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
 /// and append it here.
 const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_oversized_command,
-    check_git_force,
     check_permission_changes,
     check_file_overwrites,
     check_fd_redirect,
@@ -411,41 +410,6 @@ fn names_pwd_to_change_it(cmd: &str) -> bool {
         let read = pre.ends_with('$') || pre.ends_with("${");
         !read && !pre.ends_with(word) && !post.starts_with(word)
     })
-}
-
-/// Check for force git operations.
-fn check_git_force(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // git push --force or git push -f (but NOT --force-with-lease which is safer)
-    if cmd.contains("git") && cmd.contains("push") {
-        // Check for -f as standalone flag, combined short flags (e.g. -uf), or --force
-        let has_force_flag = cmd.contains("--force") || {
-            cmd.split_whitespace().any(|token| {
-                // Match -f standalone or combined flags like -uf, -fu, etc.
-                token.starts_with('-') && !token.starts_with("--") && token.contains('f')
-            })
-        };
-        let has_force_with_lease =
-            cmd.contains("--force-with-lease") || cmd.contains("--force-if-includes");
-        if has_force_flag && !has_force_with_lease {
-            return Some(
-                "Force push detected: 'git push --force' can overwrite remote history".into(),
-            );
-        }
-    }
-
-    // git reset --hard (especially on main/master)
-    if cmd.contains("git") && cmd.contains("reset") && cmd.contains("--hard") {
-        return Some("Hard reset detected: 'git reset --hard' discards uncommitted changes".into());
-    }
-
-    // git clean -fd (removes untracked files)
-    if cmd.contains("git") && cmd.contains("clean") && cmd.contains("-f") {
-        return Some(
-            "git clean with force: removes untracked files that cannot be recovered".into(),
-        );
-    }
-
-    None
 }
 
 /// Check for dangerous permission changes.

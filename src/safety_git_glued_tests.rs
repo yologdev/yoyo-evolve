@@ -86,7 +86,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
             "rm -rf /",
             "",
         ),
-        ("git_force", check_git_force, "git push -f origin main", ""),
+        // #1202 step 3, second slice (Day 282): git force left too.
+        (
+            "git_force",
+            |c, _| argv_checks::argv_check_command(c),
+            "git push -f origin main",
+            "",
+        ),
         (
             "permission_changes",
             check_permission_changes,
@@ -245,9 +251,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
 fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
-    // argv rm row that left SAFETY_CHECKS (#1202 step 3), so a new
-    // check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len() + 1, super::SAFETY_CHECKS.len());
+    // argv rm and git rows that left SAFETY_CHECKS (#1202 step 3), so a
+    // new check without a census row fails here.
+    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len());
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row

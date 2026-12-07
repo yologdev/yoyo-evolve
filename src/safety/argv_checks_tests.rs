@@ -76,6 +76,89 @@ const MUST_PASS: &[&str] = &[
     "cat > notes <<EOF\nrm -rf /\nEOF",
 ];
 
+/// #1202 step 3, second slice (Day 282): git force-push, hard reset and
+/// forced clean, decided on argv after git's global options. The first four
+/// rows are the text check's own; `+main` and `--force-with-lease --force`
+/// are the two it missed.
+const GIT_MUST_FLAG: &[&str] = &[
+    "git push --force",
+    "git push -f origin main",
+    "git push -uf origin main",
+    "git reset --hard HEAD~3",
+    "git clean -fd",
+    "git clean -xdf",
+    "git clean --force",
+    "git -C repo push --force",
+    "git -c a=b push -f origin main",
+    "git --git-dir=x/.git reset --hard",
+    "git push origin +main",
+    "git push --force-with-lease --force",
+    "git push --force-with-lease origin +main",
+    "echo $(git reset --hard)",
+    "(git clean -fdx)",
+    "env GIT_DIR=x git push -f",
+    "sudo git reset --hard",
+    "bash -c 'git push --force'",
+    "/usr/bin/git push -f",
+    "echo git push -f | sh",
+];
+
+/// Mentions and the lease-only push: what the text check refused (or would
+/// have) because the words appeared anywhere on the line.
+const GIT_MUST_PASS: &[&str] = &[
+    "echo \"git push --force\"",
+    "grep -- --hard notes.txt",
+    "git push --force-with-lease origin main",
+    "git push --force-if-includes origin main",
+    "git log --grep reset --hard-wrap",
+    "git clean -n",
+    "git clean --dry-run",
+    "git push origin main",
+    "git push -u origin feature",
+    "git reset --soft HEAD~1",
+    "git commit -m \"never git push --force\"",
+    "git push origin main -o ci.skip",
+    "cat notes | grep reset --hard",
+];
+
+#[test]
+fn git_rows_are_judged_on_argv() {
+    let missed: Vec<&str> = GIT_MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).is_none())
+        .collect();
+    assert!(missed.is_empty(), "argv git check missed: {missed:?}");
+    let flagged: Vec<(&str, String)> = GIT_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(flagged.is_empty(), "git near-misses flagged: {flagged:?}");
+    // Through the wired entry point too.
+    for c in GIT_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in GIT_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+}
+
+#[test]
+fn git_reasons_keep_the_text_checks_words() {
+    assert_eq!(
+        argv_check_command("git push origin +main").as_deref(),
+        Some("Force push detected: 'git push --force' can overwrite remote history")
+    );
+    assert_eq!(
+        argv_check_command("git -C x reset --hard").as_deref(),
+        Some("Hard reset detected: 'git reset --hard' discards uncommitted changes")
+    );
+    assert_eq!(
+        argv_check_command("git clean -fdx").as_deref(),
+        Some("git clean with force: removes untracked files that cannot be recovered")
+    );
+}
+
 #[test]
 fn must_flag_rows_are_flagged_on_argv() {
     let missed: Vec<&str> = MUST_FLAG

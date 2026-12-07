@@ -118,7 +118,7 @@ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
     commands.iter().find_map(|(src, lone_print)| {
         let words = split_words(src)?;
         match unwrap_wrappers(&words, depth) {
-            Unwrapped::Argv(argv) => rm_reason(&argv, pwd_trusted)
+            Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
                 .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
                 .map(Found::Match),
             Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
@@ -138,8 +138,104 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
         return None;
     }
     (1..argv.len())
-        .filter(|&k| base(&argv[k]) == "rm")
-        .find_map(|k| rm_reason(&argv[k..], pwd_trusted))
+        .filter(|&k| matches!(base(&argv[k]), "rm" | "git"))
+        .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+}
+
+/// Every argv family: recursive rm, then git's history-discarding forms.
+fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
+    rm_reason(argv, pwd_trusted).or_else(|| git_reason(argv))
+}
+
+/// #1202 step 3, second slice: a forced `git push` (`--force`, `-f` in any
+/// short cluster, or a `+refspec`; a lease flag alone is not forced, and a
+/// plain `--force` beside it wins), `git reset --hard`, and `git clean` with
+/// `-f`/`--force`. Judged on the words after git's global options, so a
+/// mention (`echo "git push --force"`, `git log --grep reset --hard-wrap`)
+/// passes and `git -C repo push -f` does not.
+fn git_reason(argv: &[String]) -> Option<String> {
+    let (prog, args) = argv.split_first()?;
+    if base(prog) != "git" {
+        return None;
+    }
+    let mut i = 0;
+    while i < args.len() && args[i].starts_with('-') {
+        // `-C dir`, `-c k=v`, `--git-dir dir`: the value is the next word.
+        // Attached forms (`--git-dir=x`, `-Cdir`) are one word.
+        if super::GIT_GLOBAL_VALUE_OPTS.contains(&args[i].as_str()) {
+            i += 1;
+        }
+        i += 1;
+    }
+    let (sub, rest) = args.get(i..)?.split_first()?;
+    // Options end at `--`; everything after it is an operand.
+    let end = rest.iter().position(|a| a == "--").unwrap_or(rest.len());
+    let (opts, after) = rest.split_at(end);
+    match sub.as_str() {
+        "push" => git_push_forced(opts, after).then(|| {
+            "Force push detected: 'git push --force' can overwrite remote history".to_string()
+        }),
+        "reset" => opts
+            .iter()
+            .any(|a| a.starts_with("--") && long_flag(a, "--hard"))
+            .then(|| {
+                "Hard reset detected: 'git reset --hard' discards uncommitted changes".to_string()
+            }),
+        "clean" => opts
+            .iter()
+            .any(|a| {
+                if a.starts_with("--") {
+                    long_flag(a, "--force")
+                } else {
+                    // `-e PATTERN` takes a value: letters after `e` are it.
+                    a.starts_with('-') && short_cluster_has(a, 'f', &['e'])
+                }
+            })
+            .then(|| {
+                "git clean with force: removes untracked files that cannot be recovered".to_string()
+            }),
+        _ => None,
+    }
+}
+
+/// `-ufq` contains `f` as a flag; letters after a value-taking letter in
+/// `takes_value` are that option's value, not flags.
+fn short_cluster_has(arg: &str, flag: char, takes_value: &[char]) -> bool {
+    for c in arg.chars().skip(1) {
+        if c == flag {
+            return true;
+        }
+        if takes_value.contains(&c) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether `git push`'s options (`opts`, before any `--`) and operands
+/// force an update. `--no-force` cancels an earlier `--force`, as in git.
+fn git_push_forced(opts: &[String], after: &[String]) -> bool {
+    // Options of `git push` whose value is the next word.
+    const VALUE_OPTS: &[&str] = &["--repo", "--receive-pack", "--exec", "--push-option"];
+    let (mut force, mut plus_refspec, mut skip_value) = (false, false, false);
+    for a in opts {
+        if skip_value {
+            skip_value = false;
+        } else if a == "--force" {
+            force = true;
+        } else if a == "--no-force" {
+            force = false;
+        } else if a.starts_with("--") {
+            skip_value = VALUE_OPTS.contains(&a.as_str());
+        } else if a.starts_with('-') && a.len() > 1 {
+            // `-o OPTION` takes a value (attached or the next word).
+            force |= short_cluster_has(a, 'f', &['o']);
+            skip_value = a.find('o') == Some(a.len() - 1);
+        } else {
+            plus_refspec |= a.starts_with('+');
+        }
+    }
+    force || plus_refspec || after.iter().any(|a| a.starts_with('+'))
 }
 
 /// A quoted argument that reads as a command line is judged as one: many

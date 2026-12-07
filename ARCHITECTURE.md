@@ -2155,6 +2155,26 @@ The reverse direction, rows argv refuses that the text check didn't, was 0 in th
 - The `git -C D blame f` false refusal.
 - The next text family to port to argv.
 
+### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`, `src/safety_git_glued_tests.rs`, `src/safety_quoted_subst_tests.rs`) — Day 282 (Part of #1202 step 3, second slice): git force-push, hard reset and forced clean are decided on argv, and `check_git_force` is deleted
+
+**What it does.** `git_reason` is the second argv family, called through `argv_reason` (rm, then git) from `check_at` and from the printed-command reader (`printed_rm` now also starts at a `git` word, so `echo git push -f | sh` asks). It steps over git's global options (`GIT_GLOBAL_VALUE_OPTS` from safety.rs for `-C dir`, `-c k=v`, `--git-dir dir`, …; attached forms are one word), takes the subcommand, and stops reading options at `--`:
+- `push`: forced by `--force`, by `f` in any short cluster (`-f`, `-uf`; letters after `o` are `-o`'s value), or by a `+refspec` operand (`git push origin +main`, documented in `git help push` as forcing one branch). A lease flag (`--force-with-lease`, `--force-if-includes`) alone is not forced; a plain `--force` beside it wins. `--no-force` cancels an earlier `--force`. Values of `--repo`, `--receive-pack`, `--exec`, `--push-option` are skipped.
+- `reset`: `--hard` (or a GNU-style prefix of it).
+- `clean`: `-f` in a short cluster (`-fd`, `-xdf`; letters after `e` are `-e`'s pattern) or `--force`/a prefix. `-n`/`--dry-run` alone is not forced; `-fn` still asks (kept from the text check).
+The three reason texts are the deleted check's, word for word.
+
+**Deleted: `check_git_force` (safety.rs) and its `SAFETY_CHECKS` entry.** 33 text checks remain in `SAFETY_CHECKS`. Census before the deletion: every string literal in src/ and tests/ holding `git` and push/reset/clean (103 rows), judged by both checks. 10 disagreed:
+- argv only (misses fixed): `git push origin +main`, `git push --force-with-lease --force`, `git push --force-with-lease origin +main`, and `git clean -xdf`, a third miss not in the plan: the text check looked for the substring `-f`.
+- text only (mentions that now pass): `echo "git push --force"`, `git commit -m "never git push --force"`, `git log --grep reset --hard-wrap`, the deny pattern `git push --force*` used as data in a test, and two fragments of safety.rs's own source.
+
+**Control** (on the tree with the text check already gone, atomic mutate→run→restore, `NEUTERED` marker): neutering `git_reason` failed 10 tests in `cargo test safety`: `git_reasons_keep_the_text_checks_words`, `git_rows_are_judged_on_argv`, `a_census_trigger_inside_control_flow_is_refused`, `glued_census_over_safety_checks`, `a_git_commit_or_gh_message_value_is_a_mention`, `a_lone_echo_mention_is_judged_the_same_with_or_without_a_substitution`, `test_analyze_git_clean`, `test_analyze_git_force_push`, `test_analyze_git_reset_hard`, `test_analyze_returns_descriptive_reason`. Restored: 175/175 green, 0 markers.
+
+**Tests:** none deleted, no verdict changed. The glued census's `git_force` row is judged through `argv_check_command`, so the census length now equals `SAFETY_CHECKS.len()` (it counted rm's departure as `+ 1`). `trigger_per_check` gives argv two census slots, rm then git (split by the reason's `Destructive command` prefix), so git keeps its own trigger.
+
+**Superseded claims, recorded rather than erased:** the Day-281 entry's "SAFETY_CHECKS is one member shorter while the censuses keep the row" is now two members, and its "Remaining for #1202: the next text family to port to argv" is done for git force.
+
+**Remaining for #1202:** 33 text checks in `SAFETY_CHECKS`. Next git candidates, each needing its own verdict (not in this slice): `git checkout -- .`, `git restore .`, `git stash drop|clear`. Also still open from Day 281: `hard_deny.rs`'s own WRAPPERS copy and the `git -C D blame f` false refusal.
+
 ### `src/tools.rs` + `src/persist_offer_tests.rs` — Day 279 (18:44, #1276): the "always" save offer is built from the command
 
 The bash confirm closure offered to save `simplify_command_pattern(cmd)` where `cmd` is the confirm text, which for a warned command is `⚠️  {warning}\nCommand: {command}`; a visitor saved `⚠️ Unanalyzable*`. Now `persist_offer_pattern(confirm_text)` builds the pattern from `warned_command(confirm_text)` and returns `None` when `unanalyzable_reason` is `Some`, so an unreadable command gets no offer. `warned_confirm_text` is the confirm text's single producer (execute and the tests). **Measured answer to the issue's question 2:** the saved junk pattern approves nothing. It does not glob-match (one space after the emoji vs the warning's two); a hand-fixed two-space spelling glob-matches but `PermissionConfig::check`'s wildcard guards refuse it; and `pre_prompt_route` asks for any unanalyzable command whatever the allow verdict or session "always". All three layers are pinned in `saved_warning_text_pattern_approves_nothing`. Not changed: a saved pattern for a readable *warned* command (`chmod -R*`) still cannot approve a warned command (the whole-text check sees the wrapped string), only unwarned ones — the offer is honest about the command, not about that limit. Register 5408 -> 5421.

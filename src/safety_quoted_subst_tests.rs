@@ -121,17 +121,26 @@ fn bash_runs_substitution_in_double_quotes_and_not_in_single() {
 pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     use super::SAFETY_CHECKS;
     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
-    // #1202 step 3: the rm family left SAFETY_CHECKS for the argv check,
-    // which stays a census member as the last index.
+    // #1202 step 3: the rm and git-force families left SAFETY_CHECKS for
+    // the argv check; each stays a census member, rm then git, after it.
     let argv_rm = SAFETY_CHECKS.len();
-    let mut trig: Vec<Option<String>> = vec![None; argv_rm + 1];
+    let argv_git = argv_rm + 1;
+    let mut trig: Vec<Option<String>> = vec![None; argv_git + 1];
     for c in re.captures_iter(include_str!("safety.rs")) {
         let t = c[1].replace("\\\"", "\"").replace("\\\\", "\\");
         let lower = t.to_lowercase();
         let i = SAFETY_CHECKS
             .iter()
             .position(|f| f(&t, &lower).is_some())
-            .or_else(|| super::argv_checks::argv_check_command(&t).map(|_| argv_rm));
+            .or_else(|| {
+                super::argv_checks::argv_check_command(&t).map(|r| {
+                    if r.starts_with("Destructive command") {
+                        argv_rm
+                    } else {
+                        argv_git
+                    }
+                })
+            });
         if let Some(i) = i {
             trig[i].get_or_insert(t);
         }
