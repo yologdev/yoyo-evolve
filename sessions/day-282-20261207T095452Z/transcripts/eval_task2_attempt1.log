@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -3; git show HEA… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 200 cargo test --bin yoyo … ✓ (384ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.2s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• Premise check: the task asked to move an existing text check onto argv and delete it, but there was no such check. The parent commit's src/safety.rs has no SAFETY_CHECKS entry for git checkout -- . or git restore ., so nothing could be deleted. The diff records this in ARCHITECTURE.md and correctly leaves src/safety.rs and tests/module_size.rs alone.
+• What it does instead: git_reason in src/safety/argv_checks.rs now asks before these commands run:
+  • git checkout or git restore on the whole tree (., ./, .., :/, '*').
+  • git checkout -f / --force.
+• What still passes: git restore --staged . (it only unstages), reverting one named file or folder, branch switches, and commands that only mention the text (such as an echo or a commit message).
+• Tests: the two new tests pass. I didn't re-run the full suite, since the harness already did.
+• Stale comment: the false doc comment at argv_checks.rs:88 is fixed.
+• Leftovers: every new definition is used somewhere and no NEUTERED marker is left.
+• Docs: ARCHITECTURE.md and the docs/src/configuration/permissions.md table are both updated.
+
+Known cost: because a quoted argument is read as a command line, grep -r 'git checkout -- .' docs now asks for confirmation too. The diff pins this in a test as a deliberate trade-off.
+  watch: no files changed this turn — skipping

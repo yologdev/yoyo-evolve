@@ -1,0 +1,229 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,400p src/model_limits_n… ✓ (6ms)
+ ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,30p src/model_limits_no… ✓ (874ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1287 --json title,… ✓ (236ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 940,1180p src/agent_build…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1325,1360p src/agent_buil… ✓ (5ms)
+ ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,230p src/prompt/output_… ✓ (31ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.1 && grep… ✓ (13ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.1 && sed … ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 196,210p src/prompt/outpu… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=1146 && NR<=1153' src/p… ✓ (9ms)
+  ▶ read src/prompt.rs:2070..2110 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "unknown_model_limits_n… ✓ (40ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "quarter" src --include… ✓ (25ms)
+  ▶ read src/model_limits_note.rs:1..81 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "MODULE_GATE_REL_PATH =… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l tests/google_max_tokens_re… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 150,257p tests/google_max… ✓ (7ms)
+  ▶ edit src/model_limits_note.rs (9 → 19 lines)
+    pub(crate) fn runs_on_guessed_limits(provider: &str, model: &str) -> bool {
+  +     !USER_RUN_SERVER_PROVIDERS.contains(&provider) && limits_are_guessed(provider, model)
+  + }
+  + 
+  + /// The provenance half of [`runs_on_guessed_limits`] without its
+  + /// "never warn about a server the user runs" exemption: `ollama` and `custom`
+  + /// give every id the same guessed numbers, so their limits ARE a guess even
+  + /// though the note stays silent for them. [`output_cap_source`] reads this,
+  + /// because a local reasoning model is exactly who the 4,096 guess cuts off
+  + /// (#1287).
+  + pub(crate) fn limits_are_guessed(provider: &str, model: &str) -> bool {
+        use crate::agent_builder::{create_model_config, declared_output_ceiling, vendor_preset};
+        // A retired name (#1166) is unlisted but still runs with a base URL, on
+        // its own arm's guessed limits, so it keeps the note.
+        let resolvable = crate::providers::KNOWN_PROVIDERS.contains(&provider)
+            || crate::providers::retired_provider_refusal(provider).is_some();
+  -     if !resolvable || USER_RUN_SERVER_PROVIDERS.contains(&provider) {
+  +     if !resolvable {
+            return false;
+        }
+ ✓ (5m 55s)
+    pub(crate) fn runs_on_guessed_limits(provider: &str, model: &str) -> bool {
+  +     !USER_RUN_SERVER_PROVIDERS.contains(&provider) && limits_are_guessed(provider, model)
+  + }
+  + 
+  + /// The provenance half of [`runs_on_guessed_limits`] without its
+  + /// "never warn about a server the user runs" exemption: `ollama` and `custom`
+  + /// give every id the same guessed numbers, so their limits ARE a guess even
+  + /// though the note stays silent for them. [`output_cap_source`] reads this,
+  ... (12 more lines)
+  ▶ edit src/model_limits_note.rs (2 → 85 lines)
+        is_guess(PROBE_IDS) || is_guess(GPT_6_PROBE_IDS)
+  + }
+  + 
+  + /// The most yoyo will derive from a user's context window (#1287). Not a
+  + /// model fact: it is the largest blind value another agent shipped
+  + /// (opencode's 32000), and even that drew 400s from a strict gateway
+  + /// (opencode #1735), so the derivation stops there and a user who knows more
+  + /// sets `max_tokens` themselves.
+  + pub(crate) const WINDOW_SIZED_MAX_TOKENS_CAP: u32 = 32_000;
+  + 
+  + /// Providers whose `build_agent` arm is NOT the OpenAI-compatible one: their
+  + /// output cap is decided elsewhere (anthropic's generic config; google and
+  + /// bedrock send no guessed cap, #1158/#1160), so a window never sizes it.
+  + const NOT_OPENAI_COMPAT_ARMS: &[&str] = &["anthropic", "google", "bedrock"];
+  + 
+  + /// `true` when a user-given context window sizes the output cap on this
+  + /// provider's arm. One predicate for the builder and for the note's words.
+  + pub(crate) fn window_sizes_output(provider: &str) -> bool {
+  +     !NOT_OPENAI_COMPAT_ARMS.contains(&provider)
+  + }
+  ... (65 more lines)
+ ✓ (22.9s)
+        is_guess(PROBE_IDS) || is_guess(GPT_6_PROBE_IDS)
+  + }
+  + 
+  + /// The most yoyo will derive from a user's context window (#1287). Not a
+  + /// model fact: it is the largest blind value another agent shipped
+  + /// (opencode's 32000), and even that drew 400s from a strict gateway
+  + /// (opencode #1735), so the derivation stops there and a user who knows more
+  + /// sets `max_tokens` themselves.
+  ... (13 more lines)
+
+────────────────────────────────────────────────────────────────────────────────
+  20 tools completed in 8m 7s (20 ✓)
+
+Expected — now the consumer in build_agent's OpenAI-compatible arm.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder.rs (3 → 18 lines)
+                // All other providers use OpenAI-compatible API
+  -             let model_config = create_model_config(&self.provider, &self.model, base_url);
+  +             let mut model_config = create_model_config(&self.provider, &self.model, base_url);
+  +             // #1287: a guessed-limits id whose user gave a window but no
+  +             // max_tokens sends a cap sized from that window. Set on the
+  +             // config (yoagent's fallback), NOT `agent.max_tokens`, which stays
+  +             // `Some` only for a user-set cap (#1026's exit-code rule reads it).
+  +             let cap_source = crate::model_limits_note::output_cap_source(
+  +                 &self.provider,
+  +                 &self.model,
+  +                 model_config.max_tokens,
+  +                 self.max_tokens,
+  +                 self.context_window,
+  +             );
+  +             if let Some(crate::model_limits_note::OutputCapSource::FromWindow(n)) = cap_source {
+  +                 model_config.max_tokens = n;
+  +             }
+  +             crate::model_limits_note::record_output_cap_source(&self.model, cap_source);
+                let context_window = model_config.context_window;
+  ▶ read src/agent_builder.rs:1862..1882 ✓ (22.9s)
+                // All other providers use OpenAI-compatible API
+  -             let model_config = create_model_config(&self.provider, &self.model, base_url);
+  +             let mut model_config = create_model_config(&self.provider, &self.model, base_url);
+  +             // #1287: a guessed-limits id whose user gave a window but no
+  +             // max_tokens sends a cap sized from that window. Set on the
+  +             // config (yoagent's fallback), NOT `agent.max_tokens`, which stays
+  +             // `Some` only for a user-set cap (#1026's exit-code rule reads it).
+  +             let cap_source = crate::model_limits_note::output_cap_source(
+  ... (11 more lines)
+ ✓ (22.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (69 lines) ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (38 lines) ✓ (12.2s)
+  ▶ edit src/model_limits_note.rs (2 → 8 lines)
+        let assumed = match user_context_window {
+  +         // #1287: on the OpenAI-compatible arms the cap was sized from the
+  +         // window the user gave; say so rather than call it a bare guess.
+  +         Some(_) if window_sizes_output(provider) => format!(
+  +             "max_tokens = {max_tokens}, sized from your context window (a quarter of it, at most \
+  + {WINDOW_SIZED_MAX_TOKENS_CAP})"
+  +         ),
+            Some(_) => format!("max_tokens = {max_tokens}"),
+ ✓ (5m 57s)
+        let assumed = match user_context_window {
+  +         // #1287: on the OpenAI-compatible arms the cap was sized from the
+  +         // window the user gave; say so rather than call it a bare guess.
+  +         Some(_) if window_sizes_output(provider) => format!(
+  +             "max_tokens = {max_tokens}, sized from your context window (a quarter of it, at most \
+  + {WINDOW_SIZED_MAX_TOKENS_CAP})"
+  +         ),
+            Some(_) => format!("max_tokens = {max_tokens}"),
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo 2>&1 | gre… ✓ (2m 17s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && tail -30 src/model_limits_note.r… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (76 lines) ✓ (37.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "\"length\"" ~/.cargo/re… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "custom" -B3 -A25 tests/… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 10m 15s (10 ✓)
+
+Now the wire test, reusing the google test's stub shape.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,22p tests/google_max_to… ✓ (5ms)
+  ▶ write tests/window_sized_max_tokens_request.rs (255 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo test --test w… ✓ (5m 29s)
+ ✓ (5m 29s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (12.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (24.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c NEUTERED src/agent_build… ✓ (337ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (12.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "4096\|4,096\|max_tokens… ✓ (6ms)
+  ▶ read docs/src/configuration/models.md:186..246 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn thinking_off_max_tok… ✓ (4ms)
+  ▶ read src/agent_builder.rs:1905..1960 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1955,1990p src/agent_buil… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 7m 29s (12 ✓)
+
+Add a shared method and use it in all three builders.
+  ╭─ Turn 39 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (69 lines) ✓ (12.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (24.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 47.5s (2 ✓)
+
+Now docs.
+  ╭─ Turn 41 ────────────────────────────────────────────────────────────╮
+  ▶ edit docs/src/configuration/models.md (4 → 18 lines)
+    or pass `--max-tokens` / `--context-window`. Setting `max_tokens` is what silences it; setting only
+    `context_window` keeps the warning about the output cap. `ollama` and `custom` endpoints use the same
+  - defaults but are not warned about, since you configure those servers yourself. `deepseek` has one
+  + defaults but are not warned about, since you configure those servers yourself.
+  + 
+  + **A context window you give also sizes the output cap** (#1287). On the OpenAI-compatible
+  + providers (including `ollama` and `custom`, so LM Studio, llama.cpp and any other `base_url`), a
+  + model with no preset whose `context_window` you set (flag or `.yoyo.toml`) but whose `max_tokens`
+  + you did not gets `max_tokens` = a quarter of that window, at most 32,000 and never below the
+  + 4,096 guess: `--context-window 131072` sends 32,000, `--context-window 32768` sends 8,192, and
+  + `--context-window 8192` keeps 4,096. Your own `max_tokens` always wins, and models with a preset
+  + keep theirs. The /side and /architect agents send the same cap. With no window and no `max_tokens`
+  + the blind 4,096 guess stays, because no larger blind value is safe on every server (a 32,000
+  + default drew 400s from a strict gateway in another agent, opencode #1735). When a reply is cut
+  + at the output limit, the warning says which cap it hit: one you set, one sized from your window,
+  + or the 4,096 guess, and for the guess it names both fixes, `--max-tokens` or `--context-window`.
+  + 
+  + `deepseek` has one
+    preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for
+ ✓ (11ms)
+    or pass `--max-tokens` / `--context-window`. Setting `max_tokens` is what silences it; setting only
+    `context_window` keeps the warning about the output cap. `ollama` and `custom` endpoints use the same
+  - defaults but are not warned about, since you configure those servers yourself. `deepseek` has one
+  + defaults but are not warned about, since you configure those servers yourself.
+  + 
+  + **A context window you give also sizes the output cap** (#1287). On the OpenAI-compatible
+  + providers (including `ollama` and `custom`, so LM Studio, llama.cpp and any other `base_url`), a
+  + model with no preset whose `context_window` you set (flag or `.yoyo.toml`) but whose `max_tokens`
+  ... (11 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "model's default max_to… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (54ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (102ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 26.7s (4 ✓)
+
+Now the full gate.
+  ╭─ Turn 45 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo fmt -- --chec…
+  (interrupted)
+

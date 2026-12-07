@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 120 cargo test --test wi… ✓ (12.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 29.1s (2 ✓)
+
+Verdict: PASS. The diff does what this part of #1287 asked for. I wrote the verdict to session_plan/eval_task_1.md.
+
+What I checked
+• The rule: this covers Ollama, LM Studio, llama.cpp and any other base_url setup. For a model with no preset, if you give a context window but no max_tokens, yoyo now sends a quarter of the window. The value is capped at 32,000 and never goes below the old 4,096.
+• Unchanged cases: a max_tokens you set always wins, and models with a preset keep their own limits. Anthropic, Google and Bedrock are left alone.
+• Wire tests: I ran the 5 new tests that run the real yoyo binary against a fake server, and all passed.
+  • A 131,072 window sent 32,000.
+  • A 32,768 window sent 8,192.
+  • No window still sent 4,096.
+  • --max-tokens 1000 beat the window.
+  • When a reply is cut off, the warning says which limit it hit. For the 4,096 guess, it names both --max-tokens and --context-window as fixes.
+• Reuse: the task asked to reuse the existing "are these limits a guess?" check. The diff splits it into two parts instead of copying it, so Ollama and custom endpoints get the new sizing but still don't get the warning. The new limit is set on the model config, not agent.max_tokens, so a reply cut off at a limit you never chose still exits 1.
+• Loose ends: every new definition has a caller in the diff, and every call site of the two changed functions was updated. The build and clippy were already green.
+• Docs: models.md, piped-mode.md, single-prompt.md and ARCHITECTURE.md are all updated. ARCHITECTURE.md keeps the old claim marked as superseded rather than deleting it.
+
+I couldn't check the required comment on #1287 because it isn't part of the diff, so it still needs a look on GitHub.
+  watch: no files changed this turn — skipping
