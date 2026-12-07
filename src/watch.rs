@@ -1705,7 +1705,7 @@ pub fn auto_detect_watch_command() -> Option<String> {
 }
 
 /// Set when a project-local `auto_watch = true` was refused at startup
-/// (`cli::gate_project_auto_watch`), whether or not the refusal was printed, so the "enable auto-watch" hint does not
+/// (`project_auto_watch::gate_project_auto_watch`), whether or not the refusal was printed, so the "enable auto-watch" hint does not
 /// tell the user to write the very line that was just refused.
 static AUTO_WATCH_REFUSED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);

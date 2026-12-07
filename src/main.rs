@@ -201,6 +201,7 @@ mod hooks;
 #[cfg(test)]
 mod main_tests;
 mod memory;
+mod project_auto_watch;
 mod project_base_url;
 mod prompt;
 mod prompt_banner;

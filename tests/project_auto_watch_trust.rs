@@ -2,7 +2,7 @@
 //!
 //! Auto-watch arms a command detected from the project's own files and runs it
 //! through `sh -c` after edits with no confirmation, so a project-local config
-//! may switch it on only in a trusted directory (`cli::gate_project_auto_watch`).
+//! may switch it on only in a trusted directory (`project_auto_watch::gate_project_auto_watch`).
 //! The unit tests pin the gate as a pure function; these rows pin the wiring:
 //! what `parse_args` hands to the arming site in a real run.
 //!
