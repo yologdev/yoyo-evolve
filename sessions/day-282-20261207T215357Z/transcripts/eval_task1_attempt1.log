@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1440,1500p src/dispatch.r… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1456,1495p src/dispatch.r… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=1464 && NR<=1494 {print… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | tail -5; … ✓ (33ms)
+  ▶ $ mkdir -p /home/runner/work/yoyo-evolve/yoyo-evolve/session_p… (8 lines) ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 19.6s (5 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I didn't rerun the test suite or the binary. The harness had already passed build and tests, and the diff says the REPL can't be run without a terminal.
+
+• Wiring: in src/dispatch.rs, /cd now calls crate::cd_watch::apply_watch_on_cd right after reevaluate_trust_on_cd. It passes the trust answers /cd already computed rather than working them out again. The note prints outside the is_quiet() check, so --quiet can't hide it.
+• Behaviour: all five decisions are there:
+  1. /cd into an untrusted directory turns off any armed watch and keeps it, however it was armed.
+  2. /cd back to exactly that directory turns it back on, unless the directory has since lost its trust.
+  3. Moving between two trusted directories leaves the watch alone.
+  4. Any /watch that arms a command, or /watch off, throws away the kept watch.
+  5. The pause note is printed even under --quiet.
+• Nothing left unused: every new function is called within the diff — from dispatch.rs, from handle_watch_in, and from /watch status, which now shows the paused command. The module is registered in main.rs.
+• Tests: they match the task's plan. There are table tests on the decision logic, tests against the live watch state (pause, resume, and a typed /watch replacing the kept one), and a check that the /cd code calls the module outside the quiet check. The positive-control runs are described in ARCHITECTURE.md; I didn't repeat them.
+• Docs: the /cd entry in docs/src/usage/commands.md and a new ARCHITECTURE.md entry both cover the change.
+• Extra file: a second "leftovers" commit only adds one bookkeeping line to .yoyo/risk_validations.jsonl.
+  watch: no files changed this turn — skipping

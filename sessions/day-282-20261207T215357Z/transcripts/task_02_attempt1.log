@@ -1,0 +1,116 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --short | head;… ✓ (14ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 566,680p src/config_paths.rs; grep -n … ✓ (19ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh issue view 1292 --comments 2>&1 | head -60… ✓ (721ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh issue view 1292 --json title,body,comments… ✓ (391ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 300,325p src/help.rs | cat -n; awk 'NR…  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 285,300p src/help.rs; sed -n 690,730p … ✓ (9ms)
+ ✓ (12ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "auto-approved bash commands" src te… ✓ (24ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1320,1420p src/config_paths_tests.rs ✓ (4ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 714,760p src/config_paths.rs; sed -n 7… ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 250,280p src/cli.rs ✓ (3ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "^pub\|^fn\|^pub(crate) fn" src/help.… ✓ (11ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cat >> src/config_paths_t… (60 lines) ✓ (134ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo every_trust_grant_list_… ✓ (38.7s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i 's/"auto-approved bash commands (permi… ✓ (141ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n '"permissions", Gated' src/config_pat… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  15 tools completed in 1m 59s (15 ✓)
+
+Now the helper in config_paths.rs, right after `project_trust_grants`.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/config_paths.rs (4 → 27 lines)
+        grants
+  + }
+  + 
+  + /// A project `.yoyo.toml` that sets every key [`project_trust_grants`] gates, so it
+  + /// returns every config row. Kept complete by
+  + /// `every_trust_grant_list_names_every_trust_prompt_row`, whose own fixture comes from
+  + /// the per-key trust census: a newly gated key missing here fails that test by name.
+  + const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
+  + notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nhooks.pre.bash = \"x\"\n\
+  + [permissions]\nallow = [\"x\"]\n";
+  + 
+  + /// What trusting a project turns on, as one comma list (#1292): each
+  + /// [`project_trust_grants`] row's name (its text before the " (" gloss), in the trust
+  + /// prompt's order, plus project agent definitions ([`project_agents_grant`]'s row,
+  + /// whose text carries a count). The single authority for `--trust-project` help and the
+  + /// two trust-store messages in `cli.rs`, so the next gated key cannot miss them.
+  + pub(crate) fn trust_grant_list() -> String {
+  +     let mut names: Vec<&str> = project_trust_grants(EVERY_GATED_KEY, true, true, true)
+  +         .into_iter()
+  +         .map(|row| row.split(" (").next().unwrap_or(row))
+  ... (7 more lines)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (30 lines) ✓ (3m 31s)
+        grants
+  + }
+  + 
+  + /// A project `.yoyo.toml` that sets every key [`project_trust_grants`] gates, so it
+  + /// returns every config row. Kept complete by
+  + /// `every_trust_grant_list_names_every_trust_prompt_row`, whose own fixture comes from
+  + /// the per-key trust census: a newly gated key missing here fails that test by name.
+  + const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
+  ... (13 more lines)
+ ✗ (3m 31s)
+    │ Command timed out after 120s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn trust_remembered_message" -A12 sr… ✓ (6ms)
+  ▶ edit src/help.rs (8 → 17 lines)
+  -     let _ = writeln!(
+  -         s,
+  -         "  --trust-project   Start MCP servers declared by a project-local .yoyo.toml"
+  -     );
+  -     let _ = writeln!(
+  -         s,
+  -         "                    (off by default — that file ships with the repo, not you)"
+  -     );
+  +     // #1292: the list is config_paths' one authority, wrapped to the 20-column gutter.
+  +     let mut line = String::from("  --trust-project   Allow the project's own");
+  +     for word in format!(
+  +         "{} (off by default — they ship with the repo, not you)",
+  +         crate::config_paths::trust_grant_list()
+  +     )
+  +     .split(' ')
+  +     {
+  +         if line.chars().count() + 1 + word.chars().count() > 80 {
+  +             let _ = writeln!(s, "{line}");
+  +             line = format!("{:20}", "");
+  +         } else {
+  ... (5 more lines)
+ ✓ (3m 23s)
+  -     let _ = writeln!(
+  -         s,
+  -         "  --trust-project   Start MCP servers declared by a project-local .yoyo.toml"
+  -     );
+  -     let _ = writeln!(
+  -         s,
+  -         "                    (off by default — that file ships with the repo, not you)"
+  -     );
+  ... (13 more lines)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 500 cargo test --bin yoyo trust 2>&1 … ✓ (142ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "auto-approved\|bash commands" src/co… ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i '1035s/starts_with("auto-approved")/st… ✓ (35.0s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "Start MCP servers declared\|will ru… ✓ (36ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (13 lines) ✓ (31ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i 's/^- \*\*Project-… (2 lines) ✓ (1m 11s)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 9m 9s (9 ✓, 1 ✗)
+
+Control red by name, restored, green. Now module size, ARCHITECTURE.md, and the full gate.
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; wc -l src/cli.rs src/help.rs src/config_paths… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i 's|("src/cli.rs", 7861), // |("src/cli… ✓ (11ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (19 lines) ✓ (23.0s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 590 cargo test 2>&1 | grep -E "test r… ✓ (8m 0s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 590 cargo test 2>&1 | grep -E "test r… ✓ (5m 36s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 590 cargo test 2>&1 | grep -E "test r…
+  (interrupted)
+
