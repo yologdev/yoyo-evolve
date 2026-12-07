@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && grep -n … ✓ (13.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la --time-style=full-iso tar… ✓ (13.9s)
+  ▶ $ d=$(mktemp -d) && mkdir $d/p $d/h && cd $d/p && printf 'test:\n\t@echo hi\n' > M… ✓ (21.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 12s (4 ✓)
+
+Verdict: PASS. The diff does what #1289 asked: a project-local auto_watch = true now goes through the same trust gate as hooks and notify_command. I wrote the verdict to session_plan/eval_task_1.md.
+
+I ran the built binary in a temp project with a Makefile, its own .yoyo.toml and a separate HOME:
+
+| Run | Result |
+|---|---|
+| Untrusted, piped | Auto-watch did not arm and nothing was printed. Piped runs are quiet, as the docs say. |
+| Untrusted, in a terminal (script -qc) | The trust prompt listed the new auto_watch (…) row and showed the refusal "would run: make test". |
+| With --trust-project | Armed make test as before. |
+
+My first attempt looked like a failure because auto-watch armed in an untrusted directory. That was my mistake: I had set HOME to the project directory, so its .yoyo.toml counted as the user's own config. With a separate home it behaves as described.
+
+• Wiring: Config.auto_watch now takes gated_watch.enabled.
+• Existing test: test_project_trust_grants_is_empty_for_keys_that_grant_nothing was changed to auto_watch = false, not deleted.
+• New definitions: every one has a caller in the same diff:
+  • the module is declared in main.rs
+  • the gate and refusal functions are called from cli.rs
+  • set_auto_watch_refused is read by the hint
+  • hook_command_for_display was made pub(crate) for the new module
+• Docs: permissions.md gets the refusal example, the quiet-mode caveat and rows in both trust tables. ARCHITECTURE.md has a new entry, including that evolve sessions lose auto-watch until scripts/evolve.sh passes --trust-project (#1290).
+• Product surface: this is a product security fix that tightens behaviour. Your own ~/.yoyo.toml or XDG auto_watch and the /watch command work as before.
+
+The diff also includes routine bookkeeping lines in .yoyo/risk_*.jsonl; they're harmless and I noted them in the reason.

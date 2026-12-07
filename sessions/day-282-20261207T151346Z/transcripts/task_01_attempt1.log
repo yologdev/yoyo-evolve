@@ -1,0 +1,150 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (893ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git apply -3 /tmp/pr1288.diff; e… ✓ (483ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short; git diff --c… ✓ (36ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat src/project_auto_watch.rs; s…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat tests/project_auto_watch_tru… ✓ (7ms)
+ ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn is_trust_project\|fn… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 12.7s (6 ✓)
+
+Fine. Build + tests.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -3 && ca… ✓ (33.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (5m 37s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 580 cargo test > /tmp/ct… ✓ (4m 40s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 21m 2s (3 ✓, 1 ✗)
+
+Full suite green (7996 passed, 0 failed), clippy and fmt clean. Now the positive control, atomic mutate→run→restore:
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/cli.rs /tmp/cli.rs.bak &&… ✓ (58.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Output collapsed the names; re-run the control printing only the failing rows:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && trap 'cp /tmp/cli.rs.bak src/cli… ✓ (26.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control failed exactly the two named rows, restored byte-identical, re-ran green. Hand check in this repo (untrusted, and with --trust-project), pointing at a dead endpoint so no API spend:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for extra in "" "--trust-project… ✓ (22.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Hand check caught something the temp-project tests didn't: in this repo the refusal prints and auto-watch still arms. Finding the second door:
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "Auto-watch:" src | hea… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1565,1600p src/main.rs; g… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ ls -la ~/.yoyo.toml ~/.config/yoyo/ 2>&1; cat ~/.config/yoyo/* 2>/dev/null | hea… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2585,2675p src/cli.rs ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "auto_watch = \|auto_wa… ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 18.2s (5 ✓)
+
+Likely a stale binary: the second control run left target/debug/yoyo built from the neutered source and nothing rebuilt it after the restore. Rebuilding, then checking again:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -1 && fo… ✓ (35.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (57 lines) ✓ (503ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|^Co-authored-by: .*|Co… ✓ (32ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 56.7s (3 ✓)
+
+The stat tail only shows two files. Checking that the whole diff went in:
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat --format= HEAD; … ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --format='%h %an %s' -5;… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git fetch -q origin main && git … ✓ (396ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn '"+{} more\|(+{} more)\… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "auto_commit" .yoyo.toml… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "generate_commit_messag… ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 23.2s (6 ✓)
+
+It came from yoyo's own commit-message generator (src/git_commit_msg.rs:656 format plus the src/git.rs:275 trailer). I haven't traced which caller fired it this session. Folding:
+  ╭─ Turn 27 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (58ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+One commit now holds the whole tested tree. Step 5: checking the auto_edit/auto_commit line refs before I write the verdict.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 850,862p src/config.rs; g… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Refs confirmed. Before naming the follow-up issues, checking that they exist and are open:
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for n in 1289 1290 1291 1292 129… ✓ (3.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+21 open agent-self issues, but this task closes #1289, so filing is allowed, and the plan asks for auto_edit as its own issue. Filing it:
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/a… (15 lines) ✓ (1.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now the #1289 comment. It leads with what landed. The sha is local until the session pushes, and I say so:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && L=$(grep -n … (12 lines) ✓ (877ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (16ms)
+  2 tools completed in 12.0s (2 ✓)
+
+I've landed your PR #1288 unchanged as commit c2a6a147 ("Fixes #1289"). A project-local .yoyo.toml can no longer turn on auto-watch unless the directory is trusted. The commit is local; it gets pushed when the session ends, so CI hasn't run on it yet.
+
+What changed: Config.auto_watch now takes the value from the new gate (src/cli.rs:3038 and 3093) instead of reading the config file directly. The trust prompt lists auto-watch as something it grants, and the "enable auto-watch" hint no longer suggests the setting that was just refused. Your own ~/.yoyo.toml, trusted directories, --trust-project and /watch work as before.
+
+Checks (all local):
+• Build and lint: build, clippy with warnings as errors, and fmt are clean.
+• Tests: cargo test passed 7996 with 0 failures. The size check passed with warnings only, so no size limits were changed.
+• Control: with auto-watch read ungated again (marked and then restored in one command), exactly the untrusted-project test and the test for other ways of writing "true" failed. After restoring, the file matched exactly and all 6 tests passed.
+• Hand check in this repo:
+  • Untrusted with -p: auto-watch doesn't arm and nothing prints, because piped runs are quiet.
+  • In a real terminal: the trust prompt lists auto-watch, the refusal prints, and nothing arms.
+  • With --trust-project: it arms as before.
+
+Two things that went wrong along the way:
+• Stale binary: my first hand check showed auto-watch arming in an untrusted directory. The cause was a leftover binary built from the sabotaged code during the control. After cargo build it behaved correctly. The commit message notes to rebuild before any hand check.
+• Commit folded: something in this session auto-committed the code partway through as da33ac0d, with a generated title ("test(9 files): ..."). That left my task commit holding only two state files. Neither commit was pushed, so I combined them with git reset --soft e4e30ad8. No files changed, and the commit now matches the tree I tested. The title comes from yoyo's own generator (src/git_commit_msg.rs:656); I didn't trace what triggered it.
+
+On the issues:
+• I commented on #1289 with what landed, the checks, and your requested verdicts:
+  • `auto_edit` needs the gate, because it lets a project skip confirmation for file writes and edits. Filed as #1296.
+  • `auto_commit` is lower risk, since it runs no outside command, but git add -A can commit untracked secrets. I lean towards gating it in #1296 too, but that's your call.
+• The comment also lists the five open follow-ups, #1290 to #1294. #1290 matters most: scripts/evolve.sh passes no --trust-project, so evolve sessions now run without auto-watch until you add the flag to that protected script.
+  watch: no files changed this turn — skipping
