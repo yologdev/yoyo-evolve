@@ -1218,3 +1218,71 @@ fn trust_prompt_omits_a_notify_command_yoyo_never_runs() {
         assert!(!grants_of(text).contains(&NOTIFY_ROW), "{text:?}");
     }
 }
+
+const AUTO_EDIT_ROW: &str =
+    "auto_edit (write_file, edit_file and rename_symbol run without asking)";
+
+#[test]
+fn trust_prompt_lists_auto_edit_only_when_it_is_switched_on() {
+    for text in [
+        "auto_edit = true\n",
+        "\"auto_edit\" = true\n",
+        "auto_edit = 1\n",
+        "auto_edit = \"yes\"\n",
+    ] {
+        assert_eq!(grants_of(text), vec![AUTO_EDIT_ROW], "{text:?}");
+    }
+    for text in [
+        "auto_edit = false\n",
+        "# auto_edit = true\n",
+        "[tools]\nauto_edit = true\n",
+    ] {
+        assert!(!grants_of(text).contains(&AUTO_EDIT_ROW), "{text:?}");
+    }
+}
+
+#[test]
+fn gate_project_auto_edit_table() {
+    // (from_config, from_cli, project_local, trusted) -> (enabled, refused)
+    let cases = [
+        // The one refusing combination: the repo switched it on, the user did
+        // not type --auto-edit, and has not vouched for this directory.
+        (true, false, true, false, false, true),
+        (true, false, true, true, true, false),
+        // Home/XDG config: the user's own file, never gated.
+        (true, false, false, false, true, false),
+        (true, false, false, true, true, false),
+        // --auto-edit (or --yes) on the command line is the user's own word.
+        (true, true, true, false, true, false),
+        (false, true, true, false, true, false),
+        (false, true, false, false, true, false),
+        (true, true, true, true, true, false),
+        // Off is off everywhere, and is never reported as a refusal.
+        (false, false, true, false, false, false),
+        (false, false, true, true, false, false),
+        (false, false, false, false, false, false),
+    ];
+    for (cfg, cli, project_local, trusted, enabled, refused) in cases {
+        let out = gate_project_auto_edit(cfg, cli, project_local, trusted);
+        assert_eq!(
+            (out.enabled, out.refused),
+            (enabled, refused),
+            "config={cfg} cli={cli} project_local={project_local} trusted={trusted}"
+        );
+    }
+}
+
+#[test]
+fn auto_edit_refusal_names_the_key_and_the_ways_out() {
+    let msg = project_auto_edit_refusal_message(false);
+    assert!(msg.contains("auto_edit = true"), "{msg}");
+    assert!(msg.contains("--trust-project"), "{msg}");
+    assert!(msg.contains("--auto-edit"), "{msg}");
+    assert!(msg.contains("--safe-mode"), "{msg}");
+    assert!(msg.starts_with('⚠'), "{msg}");
+    let plain = project_auto_edit_refusal_message(true);
+    assert!(
+        !plain.contains('⚠'),
+        "plain output carries no glyph: {plain}"
+    );
+}

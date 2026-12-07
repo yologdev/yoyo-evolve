@@ -625,7 +625,51 @@ pub(crate) fn project_trust_grants(
         grants.push("auto_watch (this project's lint and test command, run after every edit)");
     }
 
+    // `auto_edit = true` builds write_file, edit_file and rename_symbol without
+    // their confirm wrapper (`tools.rs`, `is_auto_edit`), so a repo could write
+    // files that run later (Makefile, `.githooks/*`, `build.rs`) with no prompt.
+    // Same reader as `gate_project_auto_edit`'s caller, #1296.
+    if crate::config::parse_auto_edit_from_config(&parsed) {
+        grants.push("auto_edit (write_file, edit_file and rename_symbol run without asking)");
+    }
+
     grants
+}
+
+/// Outcome of the project-local `auto_edit` trust gate (#1296).
+pub(crate) struct AutoEditGateOutcome {
+    pub enabled: bool,
+    pub refused: bool,
+}
+
+/// Gate `auto_edit = true` from a config file. `from_cli` is `--auto-edit` or
+/// anything that implies it (`--yes`, `--print`, a non-interactive run is
+/// decided later in `main.rs`): the user's own word, never refused. Refused
+/// only when the config asked, the user did not, the loaded config is
+/// project-local and the directory is not trusted. `false` is never "refused".
+pub(crate) fn gate_project_auto_edit(
+    from_config: bool,
+    from_cli: bool,
+    project_local: bool,
+    trusted: bool,
+) -> AutoEditGateOutcome {
+    let refused = from_config && !from_cli && project_local && !trusted;
+    AutoEditGateOutcome {
+        enabled: from_cli || (from_config && !refused),
+        refused,
+    }
+}
+
+/// The stderr block shown when a project-local config's `auto_edit` is refused.
+/// The caller prints it only when not quiet; `plain` drops the glyph.
+pub(crate) fn project_auto_edit_refusal_message(plain: bool) -> String {
+    let marker = if plain { "" } else { "⚠ " };
+    format!(
+        "{marker}A project-local .yoyo.toml asked yoyo to write and edit files without asking. \
+yoyo did not turn it on:\n    auto_edit = true\n  This config came with the project, not from you. \
+In an interactive session file writes ask first, as usual.\n  Re-run with --trust-project to allow it this \
+session, pass --auto-edit yourself, or use\n  --safe-mode to disable all project customizations."
+    )
 }
 
 /// The trust prompt's row for project agent definitions (#1259), or `None`

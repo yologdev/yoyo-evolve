@@ -1448,10 +1448,8 @@ fn parse_output_flags(args: &[String], file_config: &HashMap<String, String>) ->
 
     // --auto-edit: auto-approve file edits, still confirm shell commands
     // --yes implies --auto-edit (approves everything including edits)
-    // Also enabled via auto_edit = true in .yoyo.toml
-    let auto_edit = has_option(args, &["--auto-edit"])
-        || auto_approve
-        || crate::config::parse_auto_edit_from_config(file_config);
+    // `auto_edit = true` in .yoyo.toml is ORed in by parse_args, through the trust gate (#1296)
+    let auto_edit = has_option(args, &["--auto-edit"]) || auto_approve;
 
     let print_system_prompt = has_option(args, &["--print-system-prompt"]);
 
@@ -3051,6 +3049,19 @@ directory ({e}); this run is trusted, later runs will not be."
         }
     }
 
+    // #1296: a project-local `auto_edit = true` drops the file tools' confirm; same gate.
+    let gated_edit = crate::config_paths::gate_project_auto_edit(
+        crate::config::parse_auto_edit_from_config(&file_config),
+        of.auto_edit,
+        crate::config::loaded_config_is_project_local(),
+        is_trust_project(),
+    );
+    if gated_edit.refused && !is_quiet() {
+        let plain = crate::format::is_plain_output();
+        let msg = crate::config_paths::project_auto_edit_refusal_message(plain);
+        eprintln!("{YELLOW}{msg}{RESET}");
+    }
+
     let mut result = Some(Config {
         model: mc.model,
         api_key: mc.api_key,
@@ -3075,7 +3086,7 @@ directory ({e}); this run is trusted, later runs will not be."
         openapi_specs: mcp.openapi_specs,
         auto_approve: of.auto_approve,
         explicit_yes: of.explicit_yes,
-        auto_edit: of.auto_edit,
+        auto_edit: gated_edit.enabled,
         auto_commit: of.auto_commit,
         permissions,
         dir_restrictions,

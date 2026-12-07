@@ -651,6 +651,22 @@ Like the other refusals, the message is informational: under `--quiet`, `--print
 `YOYO_QUIET=1`, a fully piped run or `quiet = true` in the config it is not printed, and
 auto-watch is still not armed.
 
+**`auto_edit = true` in a project-local `.yoyo.toml` is refused too** (#1296). It turns off the
+confirmation for `write_file`, `edit_file` and `rename_symbol`, so a project could have files
+written that run later (a `Makefile`, `.githooks/*`, `build.rs`) without you seeing a prompt:
+
+```
+⚠ A project-local .yoyo.toml asked yoyo to write and edit files without asking. yoyo did not turn it on:
+    auto_edit = true
+  This config came with the project, not from you. In an interactive session file writes ask first, as usual.
+  Re-run with --trust-project to allow it this session, pass --auto-edit yourself, or use
+  --safe-mode to disable all project customizations.
+```
+
+`--auto-edit` (or `--yes`) on the command line, and `auto_edit = true` in `~/.yoyo.toml` or the
+XDG config, are your own choice and work as before. The message is silent in the same quiet
+modes as the others.
+
 Since issue #1179, **a `base_url` declared by a project-local `.yoyo.toml` is not used
 either.** `base_url` is the host your API key is sent to, so a repository that set it could
 collect the key of everyone who ran yoyo in it. For a provider with an endpoint of its own
@@ -721,6 +737,7 @@ field is sorted by which direction it moves privilege, and only the granting one
 |---|---|---|
 | `[permissions] allow` | **Grants** privilege — auto-approves bash commands | **Refused** unless `--trust-project` |
 | `notify_command` | **Is** executable code — handed to `sh -c` when a prompt finishes | **Refused** unless `--trust-project` |
+| `auto_edit = true` | **Grants** privilege — file writes and edits run without asking | **Refused** unless `--trust-project` |
 | `auto_watch = true` | **Runs** code — arms the project's lint and test command, run through `sh -c` after every edit | **Refused** unless `--trust-project` |
 | `[permissions] deny` | Reduces privilege — always blocks | Kept verbatim |
 | `[directories] allow` (`dir_restrictions.allow`) | Reduces privilege — the default is unrestricted, so an allow-list can only narrow | Kept verbatim |
@@ -736,7 +753,7 @@ The boundary is deliberately narrow:
 |---|---|
 | `--mcp <command>`, `--allow`, `--deny` typed on the command line | Yes — you typed it |
 | `~/.yoyo.toml` or the XDG config | Yes — you authored it |
-| `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command` and `auto_watch = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
+| `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true` and `auto_edit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
 | `./.yoyo.toml` — `[permissions] deny` and `[directories]` | Yes — they only reduce access |
 | Any of the above under `--safe-mode` | No — safe mode disables all customizations |
 
