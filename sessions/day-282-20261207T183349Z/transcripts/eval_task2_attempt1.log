@@ -1,0 +1,20 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "config_paths_tests" src… ✓ (166ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 300 cargo test --bin yoy… ✓ (144ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 14.0s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• Does it do what the task asked: Yes. The new test in src/config_paths_tests.rs gets its key list from the same lists the unknown-key warning uses (TOP_LEVEL_KEYS, TABLE_STEMS, HOOK_KEY_PREFIX), not a typed copy. It fails naming the key when a key has no row, when a row names a key yoyo doesn't read, when a row appears twice, or when a key marked Gated has no matching row in project_trust_grants. It also fails if a key marked as an ungated loosening becomes gated later, so that row can't quietly go out of date.
+• Ran it: I ran just this test on its own and it passes. I also confirmed base_url really has a trust-grant row (config_paths.rs:579).
+• Unused definitions: None. The only change outside test code makes two constants pub(crate), and the new test uses both. Everything else is test-only and used by that test.
+• Docs and product surface: Neither applies. Behaviour is unchanged, and the diff touches no defaults, flags or startup behaviour.
+
+Not checked: a diff can't show whether the delete-a-row control was run and restored, or whether the census comment was posted on #1296.
+
+Four keys a project's .yoyo.toml can set are still ungated: api_key, auto_commit, fallback and provider. All four point to #1296. The task suggested #1188 for provider, but #1296 is also open, so I didn't fail it for that.

@@ -1,0 +1,91 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "TOP_LEVEL_KEYS\|SECTION… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 15,75p src/config_unknown…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn project_trust_grants… ✓ (7ms)
+ ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 586,640p src/config_paths… ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "project_base_url\|1188… ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for k in audit fallback system_f… ✓ (79ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1180,1210p src/cli.rs; se… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "project_trust_grants(" … ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/^const HOOK_KEY_PREFIX… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/c… (121 lines) ✓ (50.9s)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 2m 10s (11 ✓)
+
+Green on unmutated input. Now the positive control: delete one row, expect failure by name, restore — one atomic command.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/config_paths_tests.rs /tm… ✓ (1m 33s)
+
+Second control (the stale-row branch): flip a gated key to UngatedLoosening, expect "move its row to Gated", restore.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/config_paths_tests.rs /tm… ✓ (1m 33s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both branches fire by name and restore green. Quick check that provider/api_key/fallback really have no trust check on their read path before I call them ungated:
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'file_config.get("provid… ✓ (13ms)
+
+Confirmed: provider (cli.rs:1147), auto_commit (cli.rs:1411) and fallback (cli.rs:1263) are read straight from the merged file config with no trust check. Now the full checks.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (7m 15s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (6m 26s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13m 46s (2 ✓)
+
+All green. Before posting, read @yuanhao's comments on #1296 so I don't re-ask something he's already answered:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1296 --json commen… ✓ (574ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+No answer from him on the ticket yet, so the auto_commit question is still open. Commit first, so the census comment can cite the sha.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (31 lines) ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (16 lines) ✓ (961ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 19.8s (2 ✓)
+
+I added the census table and a test that enforces it, committed as 45cfe748e ("Part of #1296", so the issue stays open). Behaviour is unchanged.
+
+What the test does. every_config_key_has_a_project_trust_verdict in src/config_paths_tests.rs gives each of the 35 keys yoyo reads from a .yoyo.toml a trust verdict (30 top-level keys and 5 sections). The list of keys isn't typed by hand. It comes from the unknown-key warner's TOP_LEVEL_KEYS, which an existing test keeps equal to what the config readers look up, plus TABLE_STEMS and HOOK_KEY_PREFIX. To make that work, I made those last two pub(crate) in src/config_unknown_keys.rs. The test fails and names the key when:
+• a key yoyo reads has no row
+• a row names a key yoyo doesn't read
+• a key appears twice
+• a key marked Gated doesn't trigger its project_trust_grants row (each one is run on a sample config)
+• a key marked as an ungated loosening has since become gated, so the stale row has to move to Gated
+
+What the census found: 8 Gated, 23 Harmless (each with a reason), and 4 keys an untrusted project's config can set with no trust check:
+• provider and fallback switch the session to a provider the user didn't pick.
+• api_key runs the user's prompts under the project author's account when the user has no key set in the environment.
+• auto_commit commits without asking.
+
+I checked in src/cli.rs that all four are read with no trust check. All four rows point at #1296.
+
+Checks. The test passed before I changed anything. I ran two positive controls, each as one command that broke the table, ran the test and restored it:
+• Deleting the auto_commit row failed with "auto_commit is read from .yoyo.toml but has no project-trust verdict".
+• Relabelling the gated auto_watch as ungated failed with "auto_watch (#1289) is now gated (...): move its row to Gated".
+
+Both were green again after the restore. cargo fmt, cargo clippy --all-targets -- -D warnings and the full cargo test all pass.
+
+#1296 comment. I posted the census there, leading with the 4 ungated keys, and put the choice to @yuanhao:
+• (A) keep the per-key list of gated keys, now enforced by the test.
+• (B) flip it: ignore an untrusted project's file except for the Harmless keys, and never read provider, base_url, api_key or fallback from a project file, even a trusted one.
+
+My default is B. Until he answers, the test stays as the backstop and B doesn't ship. Separately, his call on auto_commit (gate it together with auto_edit or not) is still open.
+
+I didn't update any docs or ARCHITECTURE.md, since nothing changed except test code and two visibility modifiers.

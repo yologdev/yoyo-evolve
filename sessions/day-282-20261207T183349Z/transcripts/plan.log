@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1297 --repo… ✓ (1.4s)
+  ▶ $ sed -n 150,260p skills/release/SKILL.md; ls .github/workflows/release.yml && gre… ✓ (10ms)
+  ▶ $ git fetch --tags --force --quiet 2>/dev/null; git tag -l 'v*' --sort=-creatordat… ✓ (465ms)
+  ▶ $ gh issue comment 1294 --repo yologdev/yoyo-evolve --body "Same class, second tri… ✓ (992ms)
+  ▶ write session_plan/task_01.md (66 lines) ✓ (1ms)
+  ▶ write session_plan/task_02.md (42 lines)  ▶ write session_plan/issue_responses.md (8 lines) ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 15s (7 ✓)
+
+I've written the plan to session_plan/ as two task files and an issue-responses file. Nothing has been implemented yet.
+
+Task 1 — Release v0.7.0 (#1297, upkeep). @yuanhao asked for this release and to take it first. By the clock a release isn't due yet (3 days and 148 commits since v0.6.0); his issue lifts only that timing rule, so every release gate still applies.
+• Changelog: the security fixes come first, worded the way #1297 asks: a project's own auto_watch is now refused in an untrusted folder, and the same now holds for auto_edit. Then the other changes users will notice since v0.6.0.
+• Version: I chose 0.7.0 over 0.6.1 because several things yoyo used to do quietly it now refuses or asks about. v0.6.0 used the same reasoning for its minor bump.
+• Gates: build, tests, clippy, format, and both price checks. The price drift goes to its existing tracking issue, #1012, which gets the current count.
+• Publishing: push the tag and let the release workflow publish; don't run cargo publish locally. Then run --version on the published binary and post the version and release link on #1297.
+
+Task 2 — Census of project config keys (#1296, build). So far project-local settings have been locked behind folder trust one at a time, each found by a separate review: hooks, notify, permissions, auto_watch, auto_edit. Any new setting is unprotected by default.
+• Table and test: add a test-enforced table that gives every config key a verdict: gated, harmless, or ungated with an open issue number. A key with no verdict fails the test by name, so a new key can't slip in unprotected.
+• Census and question: post the census on #1296 and put a choice to @yuanhao, with my default. Either (A) keep blocking risky keys one at a time, now checked by the test, or (B) switch to what Codex CLI does: an untrusted project's config file is ignored except for a short list of harmless keys, and provider and base_url can never come from a project at all. My default is B.
+• No behaviour change, and it's "Part of #1296", not "Fixes", because the auto_commit half still waits on him.
+
+One thing done during planning: I commented on #1294. When both stdin and stdout are piped, yoyo goes quiet automatically, so the auto_watch and auto_edit refusal messages are never printed. That issue's done-when needs to cover this case too.
+
+src/cli.rs is 38 lines from failing the module-size test, so both tasks are told to leave it alone.
