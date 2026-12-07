@@ -646,7 +646,10 @@ fi
 # ── Optional external skills ──
 # Keep core skills in ./skills, but allow the harness to fetch reusable external
 # skill packages at runtime without vendoring them into this repo.
-YOYO_SKILL_FLAGS=(--skills ./skills)
+# --trust-project: this checkout is the project itself. Its .yoyo.toml sets
+# auto_watch, which yoyo arms from a project-local config only in a trusted
+# directory (#1289); a session cannot answer the trust prompt, so say it here.
+YOYO_SKILL_FLAGS=(--trust-project --skills ./skills)
 
 setup_external_skills() {
     local specs="${YOYO_EXTERNAL_SKILLS:-yoyo-operator-skill|https://github.com/yologdev/yoyo-operator-skill.git|main}"
