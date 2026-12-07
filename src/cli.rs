@@ -1664,8 +1664,8 @@ const REFUSAL_HOOK_CMD_MAX_BYTES: usize = 400;
 /// therefore measured over the *sanitized* string, which is the string actually
 /// being cut.
 ///
-/// Shared by all three trust-boundary refusal messages (hooks, `notify_command`
-/// and MCP servers), so each inherits the escaping with no caller edit.
+/// Shared by the trust-boundary refusal messages (hooks, `notify_command`, MCP
+/// servers and `auto_watch`), so each inherits the escaping with no caller edit.
 fn hook_command_for_display(cmd: &str) -> String {
     let safe = sanitize_for_display(cmd);
     if safe.len() <= REFUSAL_HOOK_CMD_MAX_BYTES {
@@ -1796,8 +1796,9 @@ pub(crate) struct AutoWatchGateOutcome {
 
 /// Gate `auto_watch = true` declared by a project-local config.
 ///
-/// `auto_watch` arms a command yoyo detects from the project's own files
-/// (`make test`, `npm test`, ...) and runs through `sh -c` after every edit,
+/// `auto_watch` arms a lint and test command yoyo detects from the project's own
+/// files (`make test`, `npx eslint . && npm test`, ...) and runs it through
+/// `sh -c` after each file edit and again after each turn that changed files,
 /// with no confirmation. Both the switch and what the command does are then
 /// chosen by whoever wrote the repository, so it is gated exactly as
 /// `notify_command` is: refused only when the loaded config is project-local
@@ -1816,9 +1817,9 @@ pub(crate) fn gate_project_auto_watch(
 
 /// The stderr block shown when a project-local config's `auto_watch` is refused.
 ///
-/// Pure and ANSI-free (the caller applies color). Names the command that would
-/// have been armed when one is detected, through the same display cap the
-/// sibling refusals use. `plain` drops the glyph for screen-reader output.
+/// Pure and ANSI-free (the caller applies color). Names the detected command
+/// when there is one, through the same display cap the sibling refusals use.
+/// The caller prints it only when not quiet, like the sibling refusals. `plain` drops the glyph for screen-reader output.
 pub(crate) fn project_auto_watch_refusal_message(cmd: Option<&str>, plain: bool) -> String {
     let marker = if plain { "" } else { "⚠ " };
     let what = match cmd {
@@ -1829,8 +1830,8 @@ pub(crate) fn project_auto_watch_refusal_message(cmd: Option<&str>, plain: bool)
         None => "\n    auto_watch = true".to_string(),
     };
     format!(
-        "{marker}A project-local .yoyo.toml asked to run this project's test command after every \
-edit. yoyo did not arm it:{what}\n  This config came with the project, not from you. Nothing was \
+        "{marker}A project-local .yoyo.toml asked to run this project's lint and test command after \
+every edit. yoyo did not arm it:{what}\n  This config came with the project, not from you. Nothing was \
 executed.\n  Re-run with --trust-project to arm it this session, use /watch to set a command \
 yourself, or use\n  --safe-mode to disable all project customizations."
     )
@@ -3081,7 +3082,7 @@ directory ({e}); this run is trusted, later runs will not be."
     crate::format::set_notify_command(gated_notify.command);
 
     // `auto_watch` arms a command taken from the project's own files and runs it
-    // through `sh -c` after every edit, so a project-local `auto_watch = true`
+    // through `sh -c` after each edit and each turn that changed files, so a project-local `auto_watch = true`
     // passes the same gate as the hooks and `notify_command` above.
     let gated_watch = gate_project_auto_watch(
         crate::config::parse_auto_watch_from_config(&file_config),

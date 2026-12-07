@@ -1705,7 +1705,7 @@ pub fn auto_detect_watch_command() -> Option<String> {
 }
 
 /// Set when a project-local `auto_watch = true` was refused at startup
-/// (`cli::gate_project_auto_watch`), so the "enable auto-watch" hint does not
+/// (`cli::gate_project_auto_watch`), whether or not the refusal was printed, so the "enable auto-watch" hint does not
 /// tell the user to write the very line that was just refused.
 static AUTO_WATCH_REFUSED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -1723,7 +1723,7 @@ pub fn hint_auto_watch_available() {
     }
     if let Some(cmd) = auto_detect_watch_command() {
         eprintln!(
-            "{DIM}  💡 Detected `{cmd}` — enable auto-watch with `auto_watch = true` in .yoyo.toml{RESET}"
+            "{DIM}  💡 Detected `{cmd}` — enable auto-watch with `auto_watch = true` in ~/.yoyo.toml (or this project's .yoyo.toml with --trust-project){RESET}"
         );
     }
 }

@@ -617,11 +617,12 @@ pub(crate) fn project_trust_grants(
         grants.push("notify_command (a shell command run when a prompt finishes)");
     }
 
-    // `auto_watch = true` arms the project's own test command (`watch::
-    // arm_auto_watch`), run through `sh -c` after every edit. Read by the same
-    // reader `cli.rs` gates on, so the row appears exactly when the gate refuses.
+    // `auto_watch = true` arms the project's own lint and test command (`watch::
+    // arm_auto_watch`), run through `sh -c` after each edit and each turn that
+    // changed files. Read by the same reader `cli.rs` gates on, so the row is
+    // listed for exactly the configs the gate refuses when untrusted.
     if crate::config::parse_auto_watch_from_config(&parsed) {
-        grants.push("auto_watch (this project's test command, run after every edit)");
+        grants.push("auto_watch (this project's lint and test command, run after every edit)");
     }
 
     grants

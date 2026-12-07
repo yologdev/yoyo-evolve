@@ -633,12 +633,12 @@ command. The refusal names the command verbatim, in the shape it has in the file
 ```
 
 **`auto_watch = true` in a project-local `.yoyo.toml` is not armed either.** Auto-watch runs
-the project's own test command (`make test`, `npm test`, ...) through `sh -c` after every edit
-without asking, so the project would choose both the switch and what the command does. The
+the project's own lint and test command (`make test`, `npx eslint . && npm test`, ...) through
+`sh -c` after each file edit and again after each turn that changed files, without asking, so the project would choose both the switch and what the command does. The
 refusal names the command that would have been armed:
 
 ```
-⚠ A project-local .yoyo.toml asked to run this project's test command after every edit. yoyo did not arm it:
+⚠ A project-local .yoyo.toml asked to run this project's lint and test command after every edit. yoyo did not arm it:
     auto_watch = true  (would run: make test)
   This config came with the project, not from you. Nothing was executed.
   Re-run with --trust-project to arm it this session, use /watch to set a command yourself, or use
@@ -646,6 +646,9 @@ refusal names the command that would have been armed:
 ```
 
 `auto_watch = true` in `~/.yoyo.toml` or the XDG config is your own setting and works as before.
+Like the other refusals, the message is informational: under `--quiet`, `--print`,
+`YOYO_QUIET=1`, a fully piped run or `quiet = true` in the config it is not printed, and
+auto-watch is still not armed.
 
 Since issue #1179, **a `base_url` declared by a project-local `.yoyo.toml` is not used
 either.** `base_url` is the host your API key is sent to, so a repository that set it could
@@ -717,7 +720,7 @@ field is sorted by which direction it moves privilege, and only the granting one
 |---|---|---|
 | `[permissions] allow` | **Grants** privilege — auto-approves bash commands | **Refused** unless `--trust-project` |
 | `notify_command` | **Is** executable code — handed to `sh -c` when a prompt finishes | **Refused** unless `--trust-project` |
-| `auto_watch = true` | **Runs** code — arms the project's test command, run through `sh -c` after every edit | **Refused** unless `--trust-project` |
+| `auto_watch = true` | **Runs** code — arms the project's lint and test command, run through `sh -c` after every edit | **Refused** unless `--trust-project` |
 | `[permissions] deny` | Reduces privilege — always blocks | Kept verbatim |
 | `[directories] allow` (`dir_restrictions.allow`) | Reduces privilege — the default is unrestricted, so an allow-list can only narrow | Kept verbatim |
 | `[directories] deny` (`dir_restrictions.deny`) | Reduces privilege | Kept verbatim |

@@ -709,12 +709,11 @@ fn test_project_trust_grants_detects_each_privilege_shape() {
 
 #[test]
 fn test_project_trust_grants_is_empty_for_keys_that_grant_nothing() {
-    // THIS REPO'S OWN .yoyo.toml sets `continue_on_silence`, and it must never
-    // produce a trust question: it grants no privilege — the worst case is extra
-    // API turns in a repo you already chose to run yoyo in. The keys below are
-    // that file's key set, minus `auto_watch = true`: that one runs the project's
-    // test command and has its own row (see
-    // `trust_prompt_lists_auto_watch_only_when_it_is_switched_on`).
+    // Keys that grant nothing must never produce a trust question
+    // (`continue_on_silence`: the worst case is extra API turns in a repo you
+    // already chose to run yoyo in). `auto_watch` is false here because `true`
+    // has its own row (`trust_prompt_lists_auto_watch_only_when_it_is_switched_on`);
+    // this repo's real `.yoyo.toml` sets it true and therefore does ask.
     assert!(project_trust_grants(
         "provider = \"anthropic\"\nmodel = \"claude-opus-4-6\"\nauto_watch = false\n\
 continue_on_silence = true\nwait_for_reset = true\nquiet = true\n",
@@ -1165,11 +1164,18 @@ fn trust_prompt_omits_mcp_shapes_that_start_no_server() {
     }
 }
 
-const AUTO_WATCH_ROW: &str = "auto_watch (this project's test command, run after every edit)";
+const AUTO_WATCH_ROW: &str =
+    "auto_watch (this project's lint and test command, run after every edit)";
 
 #[test]
 fn trust_prompt_lists_auto_watch_only_when_it_is_switched_on() {
-    for text in ["auto_watch = true\n", "\"auto_watch\" = true\n"] {
+    for text in [
+        "auto_watch = true\n",
+        "\"auto_watch\" = true\n",
+        "auto_watch = 1\n",
+        "auto_watch = \"yes\"\n",
+        "auto_watch = \"on\"\n",
+    ] {
         assert_eq!(grants_of(text), vec![AUTO_WATCH_ROW], "{text:?}");
     }
     for text in [
