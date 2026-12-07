@@ -1926,6 +1926,7 @@ pub(crate) fn handle_watch_in(dir: &std::path::Path, input: &str) -> i32 {
                     let display = phases.join(" && ");
                     let phase_refs: Vec<&str> = phases.iter().map(|s| s.as_str()).collect();
                     set_watch_commands(&phase_refs);
+                    crate::cd_watch::drop_stash(); // #1291 decision 4
                     if phases.len() > 1 {
                         println!(
                             "{GREEN}  👀 Watch mode ON — {n} phases: `{display}`{RESET}\n",
@@ -1947,6 +1948,7 @@ pub(crate) fn handle_watch_in(dir: &std::path::Path, input: &str) -> i32 {
         }
         "off" => {
             clear_watch_command();
+            crate::cd_watch::drop_stash(); // #1291 decision 4
             println!("{DIM}  👀 Watch mode OFF{RESET}\n");
         }
         "status" => match get_watch_command() {
@@ -1963,15 +1965,20 @@ pub(crate) fn handle_watch_in(dir: &std::path::Path, input: &str) -> i32 {
                     println!("{DIM}  Command: `{cmd}`{RESET}\n");
                 }
             }
-            None => {
-                println!("{DIM}  👀 Watch mode: OFF{RESET}\n");
-            }
+            None => match crate::cd_watch::paused_status_line() {
+                Some(paused) => {
+                    println!("{DIM}  👀 Watch mode: OFF{RESET}");
+                    println!("{DIM}{paused}{RESET}\n");
+                }
+                None => println!("{DIM}  👀 Watch mode: OFF{RESET}\n"),
+            },
         },
         "lint" => {
             // Auto-detect lint-only command
             match detect_watch_lint_command_for_dir(dir) {
                 Some(lint_label) => {
                     set_watch_command(&lint_label);
+                    crate::cd_watch::drop_stash(); // #1291 decision 4
                     println!("{GREEN}  👀 Watch set to: {lint_label}{RESET}\n");
                 }
                 None => {
@@ -1995,6 +2002,7 @@ pub(crate) fn handle_watch_in(dir: &std::path::Path, input: &str) -> i32 {
                 return 0;
             }
             set_watch_command(custom_cmd);
+            crate::cd_watch::drop_stash(); // #1291 decision 4
             println!(
                 "{GREEN}  👀 Watch mode ON — will run `{custom_cmd}` after agent edits{RESET}\n"
             );

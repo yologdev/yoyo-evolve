@@ -1480,6 +1480,16 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
                                     eprintln!("{YELLOW}{msg}{RESET}");
                                 }
                             }
+                            // #1291: a watch runs the cwd's build files, so it pauses
+                            // in an untrusted dir. Printed even under --quiet.
+                            if let Some(note) = crate::cd_watch::apply_watch_on_cd(
+                                &current,
+                                change.was_trusted,
+                                &target,
+                                change.now_trusted,
+                            ) {
+                                eprintln!("{YELLOW}{note}{RESET}");
+                            }
                             println!(
                                 "{DIM}  (project context was loaded from the original \
                                  directory and is not reloaded — use /context to review){RESET}\n"
