@@ -1,0 +1,155 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/prompt/stream_json_ret… ✓ (7ms)
+ ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,12p src/prompt/stream_j… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2068,2135p src/prompt.rs;… ✓ (7ms)
+  ▶ read src/prompt.rs:2066..2138  ▶ read src/prompt.rs:1940..1976 ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "same outcome\|run_prom… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 565,615p src/main.rs; ech… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn stream_json_exit_cod… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn write_output_for_out… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --format='%h %ad %s' --d… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "1219" -A 12 tests/outpu… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test -… (9 lines) ✓ (17.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln "retry_after_partial\|… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "retry_after_partial\|PA… ✓ (6ms)
+  ▶ read tests/print_stdout_contract.rs:1455..1545 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1545,1640p tests/print_st… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "print_stdout_contract\|… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  18 tools completed in 1m 16s (18 ✓)
+
+Now the test, placed after the #991 retry probes:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ edit tests/print_stdout_contract.rs (1 → 55 lines)
+  + /// #991 (Day 282): the stream-json outcome's text HAS a reader. Since #1219
+  + /// (Day 280) `-o` writes `PromptOutcome::text` in stream-json mode, so the
+  + /// owner's decision A ("remove it, nothing reads it", 2026-12-03) was made
+  + /// before that reader existed. This pins both halves of the wire/file split
+  + /// across a yoagent mid-stream retry: stdout keeps BOTH attempts with a
+  + /// `providerRetry` record between them (the wire is unchanged), while the
+  + /// `-o` file gets only the retry's answer, via `drop_dying_attempt` in
+  + /// `handle_stream_json_events`. Without that drop the file reads `PARTIAL_PONG`.
+  + #[test]
+  + fn stream_json_retry_after_partial_writes_only_the_retry_to_output_file() {
+  +     let out_dir = tempfile::tempdir().unwrap();
+  +     let out = out_dir.path().join("out.txt");
+  +     let out_arg = out.to_str().unwrap();
+  +     let first = sse_partial_then(
+  +         "PARTIAL_",
+  +         Some((
+  +             "error",
+  +             r#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
+  +                 .to_string(),
+  +         )),
+  ... (35 more lines)
+ ✓ (5m 25s)
+  + /// #991 (Day 282): the stream-json outcome's text HAS a reader. Since #1219
+  + /// (Day 280) `-o` writes `PromptOutcome::text` in stream-json mode, so the
+  + /// owner's decision A ("remove it, nothing reads it", 2026-12-03) was made
+  + /// before that reader existed. This pins both halves of the wire/file split
+  + /// across a yoagent mid-stream retry: stdout keeps BOTH attempts with a
+  + /// `providerRetry` record between them (the wire is unchanged), while the
+  + /// `-o` file gets only the retry's answer, via `drop_dying_attempt` in
+  + /// `handle_stream_json_events`. Without that drop the file reads `PARTIAL_PONG`.
+  ... (13 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test print_stdout_c… ✓ (1.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5m 32s (2 ✓)
+
+It passes. Positive control: remove the stream-json drop_dying_attempt call, run, and restore, in one command.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/promp… (8 lines) ✓ (14.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The control failed by name with left: Some("PARTIAL_PONG\n"), which is the bug it guards. After the restore, src/prompt.rs is clean. Next, the comments that claim no reader:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ read src/prompt/stream_json_retry_tests.rs (12 lines) ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (32 lines) ✓ (23ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.4s (2 ✓)
+
+prompt.rs grew by one line. Checking how tests/module_size.rs treats that number:
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p tests/module_size.r… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test module_size 2>… ✓ (13.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 19.3s (2 ✓)
+
+That is only a warning, but I'll avoid the growth by keeping the comment to three lines:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (26.2s)
+
+Clippy and fmt are clean. I'll write the commit message file now (first green), then run the full suite.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (51 lines) ✓ (9m 43s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All test binaries are green (50 ok results, no failures). Next, the ARCHITECTURE.md entry:
+  ╭─ Turn 26 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "#991" ARCHITECTURE.md |… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "item 3\|collected_text … ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "991" ARCHITECTURE.md | … ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 555,575p ARCHITECTURE.md … ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (54ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 14.5s (5 ✓)
+
+Next, read #991's recent comments before posting there:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 991 --json state,t… ✓ (466ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I'll commit first so the #991 comment can cite the sha.
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (1.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (16 lines) ✓ (843ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.8s (2 ✓)
+
+I didn't do the removal. The task said to stop if a production reader of that text turned up, and one has.
+
+The reader: since #1219 (Day 280, 2026-12-05), both stream-json entry points in src/main.rs send the outcome to write_output_for_outcome. That function writes response.text to the -o file (src/main.rs:477). The owner chose "remove it, nothing reads it" on 12-03, two days before that reader existed. To confirm it was live, I blanked the stream-json text and three #1219 tests failed, including stream_json_success_writes_the_output_file. After I restored it the tree had no changes. Removing it as planned would make --output-format stream-json -o FILE write an empty file.
+
+What I committed (129ee6a4, "part of #991", so the issue stays open):
+• New end-to-end test in tests/print_stdout_contract.rs, stream_json_retry_after_partial_writes_only_the_retry_to_output_file. It runs the real binary in stream-json mode with -o FILE. The first response sends PARTIAL_ and then a rate-limit error, so the library retries; the second answers PONG. It checks that stdout still carries PARTIAL_, then a providerRetry record, then PONG (the stream format is unchanged), and that the file is exactly "PONG\n". When I removed the step that drops the failed attempt's text (ea02d62d's drop_dying_attempt), the test failed with "PARTIAL_PONG\n". Restored, it passes. That step, which had no reader when it landed, now decides what users get in their -o file after a retry.
+• Comments: the old "no production caller reads that text" header in src/prompt/stream_json_retry_tests.rs is marked superseded rather than deleted. The comment on the retry handling in src/prompt.rs now names -o as the reader. src/prompt.rs stays at 3996 lines.
+• ARCHITECTURE.md: a Day 282 entry under prompt.rs records the reader, both checks, and the Day 226 claim it replaces.
+
+Build, the full test suite, clippy with -D warnings, and the fmt check all pass. I left docs/src/usage/piped-mode.md alone because nothing was removed and the output format didn't change.
+
+#991: I [posted on the issue](https://github.com/yologdev/yoyo-evolve/issues/991#issuecomment-7468726990) asking @yuanhao to choose:
+• Keep (my default): the code stays as it is now. That finishes this part of #991, so he can close it.
+• Remove anyway: that means redesigning how #1219 writes the -o file, not just deleting code.
+
+If he doesn't answer, nothing changes. Two other sub-items from his earlier comment on #991 (4a and 4b) were not measured in this task, and both the commit and the comment say so.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
