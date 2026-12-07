@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "enable_auto_edit\|parse_… ✓ (31ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "gate_… (9 lines) ✓ (29ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.4s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I didn't run the binary by hand. The new binary-level test already does that, and the harness reported it passing.
+
+• The gate takes effect: cli.rs no longer adds a project-local auto_edit to the setting. parse_args_with_config now calls config_paths::gate_project_auto_edit, and Config.auto_edit takes the gate's result. A search shows main.rs:1165 is the only place that turns auto-edit on, and it reads that field. So an untrusted repo's auto_edit = true really is switched off, not just reported as off.
+• Trust inputs and placement: the gate takes the same project-local and trust inputs as the auto_watch gate. It runs after the trust prompt (around line 2631) and the auto_watch gate (around line 3036), so answering "yes" to the prompt applies in the same run.
+• Tests cover the cases the task asked for:
+  • an 11-row table test over config, flag, project-local and trusted;
+  • a test that the trust prompt lists auto_edit only when it is switched on;
+  • a binary test in a pseudo-terminal. It shows the refusal for an untrusted project and no refusal with --trust-project, with --auto-edit, for a home config, or for auto_edit = false.
+• Nothing left unused: every new function and struct is called from cli.rs or the tests, and no enum variants were added.
+• Docs are updated: docs/src/configuration/permissions.md has the refusal text and new rows in both trust tables, and ARCHITECTURE.md records the change for cli.rs and config_paths.rs.
+• Who it affects: this is a product task that narrows a permission. --auto-edit, --yes and auto_edit = true in your home or XDG config all behave as before.
+
+The diff also includes changes to .yoyo/risk_weights.json that the task didn't ask for. They look like the harness's own automatic update, so I didn't fail the task over them.

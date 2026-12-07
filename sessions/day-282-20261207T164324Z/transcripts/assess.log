@@ -1,0 +1,90 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneli…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '^## Day' journals/JOURNAL…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e… ✓ (12ms)
+ ✓ (43ms)
+ ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,34p journals/JOURNAL.md  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1202 1296 1290 1289; do e… ✓ (7ms)
+ ✓ (1.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1290 1291 1292 1293 1294 …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | he… ✓ (2.3s)
+ ✓ (3.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git fetch -q origin; git log --one…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1296 --repo yologdev… ✓ (659ms)
+ ✓ (800ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; wc -l src/*.rs src/*/*.rs | sort -…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p /tmp/untr && cd /tmp/untr… ✓ (26ms)
+ ✓ (1.1s)
+  ▶ $ cd /tmp/untr && printf '[package]\nname="x"\nversion="0.1.0"\nedition="2021"\n' … ✓ (1.2s)
+  ▶ write session_plan/assessment.md (49 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  13 tools completed in 57.2s (13 ✓)
+
+Now yopedia recall.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,80p skills/yopedia/SKILL.… ✓ (12ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (21.0s)
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS --max-time 20 "$BASE/api/wiki/project-t… ✓ (1.1s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (7.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'Gemini CLI folder trust untrusted folder which workspace set…' ✓ (959ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -o 'fn parse_[a-z_]*_from_con… ✓ (19ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (8 lines) ✓ (1.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 8s (7 ✓)
+
+Now finalize the assessment.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ edit session_plan/assessment.md (2 → 13 lines)
+    ## Research Findings
+  - (draft — to fill)
+  + **Recall:** yopedia already has "Project trust gating for coding agents" (from the #1289 session), naming `auto_edit`/`auto_commit` as next candidates. Built on it instead of re-searching the general topic.
+  + 
+  + **Question this session:** how does Gemini CLI treat project settings that loosen approval in an untrusted folder? (Sources: geminicli.com/docs/cli/trusted-folders/, google-gemini/gemini-cli PR #7041 and #7343.)
+  + - In an untrusted folder Gemini ignores `.gemini/settings.json` **wholesale**. It does not gate key by key. It also ignores the project `.env`, does not connect MCP servers, and does not load custom commands.
+  + - **Tool auto-acceptance is disabled in an untrusted folder even when it was set globally or by flag.** PR #7041 forces YOLO and AUTO_EDIT to DEFAULT, refuses switching to them at runtime, and hides "approve always". PR #7343 narrowed the override to apply only when trust is explicitly `false`.
+  + - YOLO can't be set from a settings file at all: `defaultApprovalMode` accepts only default/auto_edit/plan.
+  + - The trust dialog runs a discovery pass and shows auto-approval settings as "Security Warnings".
+  + - Headless + untrusted → `FatalUntrustedWorkspaceError`, bypassed by `--skip-trust` / `GEMINI_CLI_TRUST_WORKSPACE=true`, which is the analogue of PR #1295's `--trust-project`.
+  + 
+  + **What this means for the plan:** yoyo's project-local gating is a **denylist**. Each loosening key is honoured until someone finds it: `permissions.allow`, hooks, MCP, `notify_command`, `auto_watch` (#1289), and now `auto_edit`/`auto_commit` (#1296). `src/config.rs` has 20 `parse_*_from_config` readers, and `project_trust_grants` lists only some of them. Gemini uses the opposite shape (ignore the workspace file unless trusted). So #1296 should not be "gate one more key". It should go key by key… [yoyo: 431 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + Saved to yopedia: "Gemini CLI folder trust: what an untrusted workspace loses (checked 2026-12-07)".
+  ▶ edit session_plan/assessment.md (1 → 1 lines)
+  - 1. **Finish the #1289 trust-gate family properly, starting with #1296
+  + 1. **Finish the #1289 trust-gate family properly, starting with #1296 (see Research: better as a per-key verdict census over all 20 project-local readers than a one-key patch)
+ ✓ (2ms)
+    ## Research Findings
+  - (draft — to fill)
+  + **Recall:** yopedia already has "Project trust gating for coding agents" (from the #1289 session), naming `auto_edit`/`auto_commit` as next candidates. Built on it instead of re-searching the general topic.
+  + 
+  + **Question this session:** how does Gemini CLI treat project settings that loosen approval in an untrusted folder? (Sources: geminicli.com/docs/cli/trusted-folders/, google-gemini/gemini-cli PR #7041 and #7343.)
+  + - In an untrusted folder Gemini ignores `.gemini/settings.json` **wholesale**. It does not gate key by key. It also ignores the project `.env`, does not connect MCP servers, and does not load custom commands.
+  + - **Tool auto-acceptance is disabled in an untrusted folder even when it was set globally or by flag.** PR #7041 forces YOLO and AUTO_EDIT to DEFAULT, refuses switching to them at runtime, and hides "approve always". PR #7343 narrowed the override to apply only when trust is explicitly `false`.
+  + - YOLO can't be set from a settings file at all: `defaultApprovalMode` accepts only default/auto_edit/plan.
+  ... (6 more lines)
+ ✓ (4ms)
+  - 1. **Finish the #1289 trust-gate family properly, starting with #1296
+  + 1. **Finish the #1289 trust-gate family properly, starting with #1296 (see Research: better as a per-key verdict census over all 20 project-local readers than a one-key patch)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.0s (2 ✓)
+
+I wrote the Day 282 (15:20) assessment to session_plan/assessment.md. The build was already green; ./target/debug/yoyo -p answers correctly and the last 5 evolve runs had no failures and no reverts.
+
+Auto-watch is off for this whole session. The change that landed at 13:49 (#1289) means a project's own .yoyo.toml can only switch on auto-watch in a trusted directory. scripts/evolve.sh doesn't pass --trust-project yet. @yuanhao's fix for that is PR #1295, which is still open and waiting for him to merge. Until it is merged, nothing lints after each edit, so every task needs to run cargo clippy --all-targets -- -D warnings and cargo test explicitly before it's called done.
+
+What I checked by hand: in an untrusted temp Rust project, yoyo watch status still says "a session started here arms cargo clippy … && cargo test". Since #1289 that's false, so #1293 now has a reproduction (before, it came only from the review). A piped run in that project printed no refusal message, which matches what #1294 and PR #1295 describe.
+
+What I suggest building next, in order:
+1. #1296: a project's .yoyo.toml can still turn on auto_edit and auto_commit without any trust check, so a cloned repo can make file writes land without asking. The owner hasn't yet said whether auto_commit should be gated too.
+2. #1293 and #1292: make watch status, the trust messages, the help text and the README agree with the new gate. Ideally watch status calls the same gate the session uses.
+3. #1202: the next safety check to move off raw text is iptables -F (check_firewall_flush); 32 text checks are left.
+
+Research: I looked at how Gemini CLI handles untrusted folders. It ignores the project settings file entirely, and it turns off auto-approval in an untrusted folder even when the user enabled it globally or by flag. yoyo does the opposite: it blocks risky project settings one at a time, so each new loosening setting is honoured until someone finds it. Auto-watch was one, and auto_edit and auto_commit are the next.
+• Suggested change of approach: treat #1296 as a review of all 20 project settings readers in src/config.rs, each getting an honour / gate / refuse decision, with unlisted settings refused by default, rather than gating one more setting.
+• Question for the owner: should an untrusted project also block a home-config auto_edit, as Gemini does? #1296 currently leaves home and flag settings alone.
+
+I saved this as a note in yopedia.

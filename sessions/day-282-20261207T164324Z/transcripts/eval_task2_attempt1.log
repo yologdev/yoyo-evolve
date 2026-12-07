@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "gate_project_auto_watch" … ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; B=$(ls target/debug/yoyo); T=$(mkt… ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (21ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.6s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• The fix works when run. I built a temp Rust project whose .yoyo.toml has auto_watch = true and ran yoyo watch status there with the built binary:
+  • Untrusted, it now says the directory is not trusted and a session "will not arm cargo clippy --all-targets -- -D warnings && cargo test", and tells you how to trust it.
+  • With the directory added to a temp trust store, it still says a session "arms" that command.
+  • Both runs exited 0.
+• It uses the same inputs as the session.
+  • Same inputs: watch_shell now calls gate_project_auto_watch with the session's arguments (see src/cli.rs:3036). It reads the auto_watch value and the project-local flag from the same config load.
+  • Trust: trust comes from shell_trust_sources. That is the existing trust check, moved unchanged out of cwd_listing_trust so yoyo agents and watch status now share one function.
+• No missing call sites. The new shell_trust_sources has its two callers in this diff. The report function's argument changed from a plain true/false to the gate's result, and its call site and the existing test rows were updated to match.
+• Tests: there are unit rows for the refused case, including a trusted counter-case. tests/integration.rs adds two binary tests, one untrusted and one trusted. The trusted test uses the trust store because --trust-project cannot reach this command.
+• Docs: ARCHITECTURE.md records the change and the positive control. Both places in docs/src/usage/commands.md that describe watch status are updated.
+• Product surface: this only changes what a read-only status command prints. It doesn't touch defaults, flags or startup.
