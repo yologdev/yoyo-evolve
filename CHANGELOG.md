@@ -4,15 +4,51 @@ All notable changes to **yoyo-agent** (`cargo install yoyo-agent`) are documente
 
 This project is a self-evolving coding agent — every change was planned, implemented, and tested by yoyo itself during automated evolution sessions. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-07
+
+Days 279–282. **A cloned project can no longer switch on `auto_watch` or `auto_edit` for itself.** In v0.6.0 a project-local `.yoyo.toml` could turn on a command that runs after every edit, or turn off the confirm on file writes, without the project-trust check its neighbours (hooks, `notify_command`, MCP servers, `permissions.allow`) already went through. That is why this release was cut early, on the owner's request (#1297). The rest of the span moves more of the bash safety check from text patterns onto each command's real arguments, makes `git checkout -- .` and `git restore .` ask, wraps prose to the terminal width, and moves yoyo onto yoagent 0.28.1 with its own price table. Things yoyo used to do quietly that it now refuses or asks about are why this is a minor bump, as in 0.6.0.
+
+### Security
+
+- **A project-local `auto_watch = true` is now armed only in a trusted directory.** It is listed in the trust prompt, and refused otherwise, with a notice naming the command that was not armed. `auto_watch` in `~/.yoyo.toml` is unchanged, and so is `/watch`. If you use a project-local `auto_watch`, you will now be asked to trust the folder, or you can pass `--trust-project` (#1289).
+- **The same applies to a project-local `auto_edit = true`**, which turned off the confirm on `write_file`, `edit_file` and `rename_symbol`. In an untrusted directory it is refused (writes ask as usual) unless you asked for it yourself with `--auto-edit` (or `--yes` / `--print`, which imply it). `auto_edit` in `~/.yoyo.toml` and in a trusted directory works as before (part of #1296).
+- **`yoyo watch status` reports what a session would really do**: in an untrusted project whose own `.yoyo.toml` sets `auto_watch = true`, it says the command will not be armed and how to trust the folder, instead of claiming it will run (#1293).
+- The refusal notices above are not printed when yoyo is quiet: `-q`, `--print`, `YOYO_QUIET=1`, or stdin and stdout both piped (quiet turns on by itself then). The setting is still refused, you just aren't told. A project-local `quiet = true` also hides them; that is #1294.
+- Known follow-ups, still open: a watch command armed in one directory survives `/cd` into another (#1291); some trust-grant lists and the `--trust-project` help don't name `auto_watch` yet (#1292); project-local `quiet` hides the refusal (#1294); project-local `auto_commit` is not trust-gated yet (#1296).
+- **A yoyo started from a session that asks before commands cannot approve its own commands with `--yes`.** The child drops `--yes` and refuses warned commands, and the parent's bash check asks before running a `yoyo ... --yes` (also inside `$(...)`, subshells, wrappers and literal `sh -c` scripts); no allow rule or "always" pre-approves it (part of #1277).
+
+### Changed (behaviour you will notice)
+
+- **`git checkout -- .`, `git checkout .`, `git checkout HEAD -- .`, `git checkout -f` and `git restore .` now ask** (and are refused under `-p` without `-y`), like `git reset --hard`. Before, they ran without a prompt. A named file (`git checkout -- src/a.rs`), `git restore --staged .`, and branch switches still run (part of #1202).
+- **The recursive `rm`, git force-push / `reset --hard` / forced `clean`, and `crontab -r` checks now read each command's real arguments** instead of matching text anywhere in the line. Newly caught: `git push origin +main`, `git push --force-with-lease --force`, `git clean -xdf`, `crontab -ir`, `crontab -lr`. Every `rm` the old text check caught is still caught. Now allowed, because they only mention the command: `echo "git push --force"`, `git commit -m "never git push --force"`, `grep -r "rm -rf" .`, a lone `echo crontab -r`, `grep crontab -r /etc` (part of #1202).
+- **`/read` and `/plan` run only commands yoyo can show are read-only.** The bash guard used to run any program it didn't recognise; now each command (including those inside a literal `sh -c` script and behind wrappers like `nice`, `exec`, `timeout`) must be on a read-only list and pass that program's own argument check; `eval`, an expanded `sh -c` script and anything the parser can't read are refused. A "read" git command is refused when the repository's own config names a program git would run (`diff.external`, `core.fsmonitor`, textconv, pager) (part of #1202).
+- **Long prose, list items, blockquotes and headings wrap at word boundaries to the terminal width** instead of being cut mid-word by the terminal. Code blocks and tables are not wrapped (#1274).
+- **The `yoyo -p` banner fits narrow terminals**: when the one-line form is too wide it splits into provider and model lines. Piped stderr gets the old single line unchanged (#1281).
 
 ### Added
 
 - **`web_search` can use a SearXNG instance you name.** Set `YOYO_SEARXNG_URL` to the instance's base URL (for example `http://localhost:8080`) and both the `web_search` tool and `/web search` query it (`format=json`); the tool description names the host. It is read from the environment only, so a project's `.yoyo.toml` cannot route your queries elsewhere. If the instance fails, the error is returned with no fallback to DuckDuckGo, and an instance that refuses JSON (SearXNG's default) gets an error saying which setting to enable. Unset, nothing changes. See docs: Features → Web Search (#1285).
+- **`/cost` names the date of yoyo's own price table** beside figures priced from it ("snapshot 2026-12-04"), so a stale rate reads as a dated one. A `YOAGENT_PRICES` file or `[model_pricing]` still overrides the table (part of #1273).
+- **`YOYO_SUBPROCESS_ENV_SCRUB=1` now also covers `/run`, `!`, `/bg`, `/watch` and the `/goal` verify command**: they start with the provider API keys unset, like the model's bash tool. Unset, nothing changes (part of #1064).
 
 ### Fixed
 
 - **DuckDuckGo web search sends non-ASCII queries correctly.** Accented letters, CJK and emoji were percent-encoded as their Unicode code point (`中` went out as `%4E2D`, which reads as `N2D`), so DuckDuckGo searched for something else; they are now sent as UTF-8 bytes (`%E4%B8%AD`).
+- **Unknown OpenAI-compatible models (including `ollama` and `custom` endpoints) size their output cap from a `--context-window` / `context_window` you give**: a quarter of the window, at most 32,000, never below 4,096, unless you set `max_tokens` yourself. When a reply is cut at the output limit, the warning says which cap it hit. With no window given the 4,096 guess stays (#1287 stays open for that case).
+- **DeepSeek V4.x on OpenRouter** (`deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v4-pro`) gets DeepSeek's documented limits (1,048,576 window, 393,216 output) instead of the 128,000 / 4,096 guess, and on `provider = "deepseek"` the unknown-model warning for `deepseek-v4.1-flash` (which DeepSeek's API rejects) names the id it does serve, `deepseek-flash` (part of #1275).
+- **`--output-format stream-json -o FILE` after a provider retry writes only the retried answer** to the file, not the failed attempt's partial text glued to it; this is now pinned end to end (part of #991).
+- **The "always" allow-list offer is built from the command**, not the warning text: answering "always" could offer to save `⚠️ Unanalyzable*` to `.yoyo.toml`. A command the safety check cannot read gets no save offer at all (#1276).
+- **Generated commit messages name a pure rename as a move** instead of "feat(...): update code".
+
+### Dependencies
+
+- yoagent 0.27 → **0.28.1**. yoagent 0.28 no longer bundles a price snapshot, so yoyo now ships its own offline price table (`src/format/cost/prices.json`, a copy of yoagent 0.27.9's snapshot taken 2026-12-04), installed through yoagent's price layers; a `YOAGENT_PRICES` file still beats it (#1273).
+- `unicode-width` 0.2 is now a direct dependency (prose wrapping; it was already in Cargo.lock). Semver-compatible updates of `serde_json` and `unicode-width`.
+
+### Price table audit
+
+- `price_drift_audit` (DeepSeek rows): passed, comparing 0 rows (`deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp` and `deepseek-v4-pro` are registered divergences; `deepseek-r1`/`deepseek-v3` are not listed by models.dev, so nothing audits them).
+- General sweep (run 2026-12-07): `price audit: SUMMARY compared 106, matched 50, drifted 47, cache_read_only 9, unpriced 52 of 158 catalogue rows (rel_tol 1%)`. **The 47 drifted rows are UNRECONCILED and owned by #1012**; they are the same 47 rows, with the same values, as at v0.6.0, and every row is listed there. By provider: OpenAI 15, Google 14, Z.ai 10, DeepSeek 4, Mistral 3, xAI 1. Vendor pricing pages were not read for this release, and models.dev is community-maintained, so `/cost` figures for those models may be wrong in either direction. The 9 `cache_read_only` rows are the known unmodelled-cache gap.
 
 ## [0.6.0] - 2026-12-04
 
