@@ -32,6 +32,9 @@
 
 use super::PromptEventState;
 use crate::format::{is_plain_output, RESET, YELLOW};
+use crate::model_limits_note::{
+    output_cap_source_for, OutputCapSource, WINDOW_SIZED_MAX_TOKENS_CAP,
+};
 use crate::prompt_retry::{classify_stop_reason, StopHandling};
 use yoagent::{AgentMessage, Message, StopReason};
 
@@ -108,16 +111,37 @@ pub(super) fn final_incomplete(
 
 /// The stderr line for a reply cut off at the output limit. Pure; colour is
 /// added by the caller. Glyph-free when `plain`.
-pub(crate) fn output_limit_note(max_tokens: Option<u32>, plain: bool) -> String {
-    let limit = match max_tokens {
-        Some(n) => format!("max_tokens = {n}"),
-        None => "the model's default max_tokens".to_string(),
+/// `cap_source` (#1287) says where an unset cap came from, so the note never
+/// calls a cap sized from the user's window "the model's default", and a
+/// blind guess names both fixes (`--context-window` now sizes the output).
+pub(crate) fn output_limit_note(
+    max_tokens: Option<u32>,
+    cap_source: Option<OutputCapSource>,
+    plain: bool,
+) -> String {
+    let raise = "raise --max-tokens or max_tokens in .yoyo.toml";
+    let (limit, tail) = match (max_tokens, cap_source) {
+        (Some(n), _) => (format!("max_tokens = {n}"), raise.to_string()),
+        (None, Some(OutputCapSource::FromWindow(n))) => (
+            format!(
+                "max_tokens = {n}, sized from your context window: a quarter of it, \
+                 at most {WINDOW_SIZED_MAX_TOKENS_CAP}"
+            ),
+            raise.to_string(),
+        ),
+        (None, Some(OutputCapSource::Guessed(n))) => (
+            format!("max_tokens = {n}, a guess: no preset is known for this model"),
+            "raise --max-tokens, or give --context-window and yoyo sizes the output \
+             from it (context_window / max_tokens in .yoyo.toml work too)"
+                .to_string(),
+        ),
+        (None, None) => (
+            "the model's default max_tokens".to_string(),
+            raise.to_string(),
+        ),
     };
     let marker = if plain { "" } else { "⚠ " };
-    format!(
-        "{marker}warning: reply stopped at the output limit ({limit}); \
-         raise --max-tokens or max_tokens in .yoyo.toml"
-    )
+    format!("{marker}warning: reply stopped at the output limit ({limit}); {tail}")
 }
 
 /// The AgentEnd step of `handle_prompt_events`: the existing handling first
@@ -133,7 +157,7 @@ pub(super) fn end_turn(
     state.incomplete = final_incomplete(&messages, max_tokens);
     state.handle_agent_end(messages, model);
     if cut {
-        print_output_limit_note(max_tokens);
+        print_output_limit_note(model, max_tokens);
     }
 }
 
@@ -141,8 +165,9 @@ pub(super) fn end_turn(
 /// `end_turn` and stream-json's AgentEnd arm (#1026 item 1), so the two
 /// doors cannot drift into two wordings. stderr only: stream-json's stdout
 /// is pure JSON lines.
-pub(super) fn print_output_limit_note(max_tokens: Option<u32>) {
-    let note = output_limit_note(max_tokens, is_plain_output());
+pub(super) fn print_output_limit_note(model: &str, max_tokens: Option<u32>) {
+    let cap_source = output_cap_source_for(model);
+    let note = output_limit_note(max_tokens, cap_source, is_plain_output());
     eprintln!("\n{YELLOW}  {note}{RESET}");
 }
 
@@ -200,12 +225,38 @@ mod tests {
             ),
         ];
         for (max, plain, want) in cases {
-            let got = output_limit_note(max, plain);
+            let got = output_limit_note(max, None, plain);
             assert_eq!(got, want, "max={max:?} plain={plain}");
             if plain {
                 assert!(got.is_ascii(), "plain note must be glyph-free: {got:?}");
             }
         }
+    }
+
+    /// #1287: an unset cap says where it came from. A cap sized from the
+    /// user's window is never "the model's default", and a blind guess names
+    /// `--context-window` as a fix because that flag now sizes the output.
+    #[test]
+    fn output_limit_note_says_where_an_unset_cap_came_from() {
+        let from_window = output_limit_note(None, Some(OutputCapSource::FromWindow(8192)), true);
+        assert_eq!(
+            from_window,
+            "warning: reply stopped at the output limit (max_tokens = 8192, sized from your \
+             context window: a quarter of it, at most 32000); raise --max-tokens or max_tokens \
+             in .yoyo.toml"
+        );
+        let guessed = output_limit_note(None, Some(OutputCapSource::Guessed(4096)), true);
+        assert_eq!(
+            guessed,
+            "warning: reply stopped at the output limit (max_tokens = 4096, a guess: no preset \
+             is known for this model); raise --max-tokens, or give --context-window and yoyo \
+             sizes the output from it (context_window / max_tokens in .yoyo.toml work too)"
+        );
+        // Near-miss: a user-set cap wins over any recorded source, unchanged.
+        assert_eq!(
+            output_limit_note(Some(30), Some(OutputCapSource::Guessed(4096)), true),
+            output_limit_note(Some(30), None, true)
+        );
     }
 
     #[test]

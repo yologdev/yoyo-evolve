@@ -32,12 +32,22 @@ const GPT_6_PROBE_IDS: [&str; 2] = ["gpt-6-zz-unknown-a", "gpt-6-zz-unknown-b"];
 /// hand list, which left google's 1M / 8192 guess and minimax's 1M / 4096
 /// silent. Unknown providers are never resolved here.
 pub(crate) fn runs_on_guessed_limits(provider: &str, model: &str) -> bool {
+    !USER_RUN_SERVER_PROVIDERS.contains(&provider) && limits_are_guessed(provider, model)
+}
+
+/// The provenance half of [`runs_on_guessed_limits`] without its
+/// "never warn about a server the user runs" exemption: `ollama` and `custom`
+/// give every id the same guessed numbers, so their limits ARE a guess even
+/// though the note stays silent for them. [`output_cap_source`] reads this,
+/// because a local reasoning model is exactly who the 4,096 guess cuts off
+/// (#1287).
+pub(crate) fn limits_are_guessed(provider: &str, model: &str) -> bool {
     use crate::agent_builder::{create_model_config, declared_output_ceiling, vendor_preset};
     // A retired name (#1166) is unlisted but still runs with a base URL, on
     // its own arm's guessed limits, so it keeps the note.
     let resolvable = crate::providers::KNOWN_PROVIDERS.contains(&provider)
         || crate::providers::retired_provider_refusal(provider).is_some();
-    if !resolvable || USER_RUN_SERVER_PROVIDERS.contains(&provider) {
+    if !resolvable {
         return false;
     }
     let limits = |id: &str| {
@@ -55,6 +65,89 @@ pub(crate) fn runs_on_guessed_limits(provider: &str, model: &str) -> bool {
         guess == limits(b) && mine == guess
     };
     is_guess(PROBE_IDS) || is_guess(GPT_6_PROBE_IDS)
+}
+
+/// The most yoyo will derive from a user's context window (#1287). Not a
+/// model fact: it is the largest blind value another agent shipped
+/// (opencode's 32000), and even that drew 400s from a strict gateway
+/// (opencode #1735), so the derivation stops there and a user who knows more
+/// sets `max_tokens` themselves.
+pub(crate) const WINDOW_SIZED_MAX_TOKENS_CAP: u32 = 32_000;
+
+/// Providers whose `build_agent` arm is NOT the OpenAI-compatible one: their
+/// output cap is decided elsewhere (anthropic's generic config; google and
+/// bedrock send no guessed cap, #1158/#1160), so a window never sizes it.
+const NOT_OPENAI_COMPAT_ARMS: &[&str] = &["anthropic", "google", "bedrock"];
+
+/// `true` when a user-given context window sizes the output cap on this
+/// provider's arm. One predicate for the builder and for the note's words.
+pub(crate) fn window_sizes_output(provider: &str) -> bool {
+    !NOT_OPENAI_COMPAT_ARMS.contains(&provider)
+}
+
+/// A quarter of the user's window, at most [`WINDOW_SIZED_MAX_TOKENS_CAP`],
+/// never below the provider's own guess (so nobody gets less than before).
+pub(crate) fn window_sized_max_tokens(guessed_max_tokens: u32, user_window: u32) -> u32 {
+    (user_window / 4)
+        .min(WINDOW_SIZED_MAX_TOKENS_CAP)
+        .max(guessed_max_tokens)
+}
+
+/// Where the output cap of a guessed-limits model came from, when nobody set
+/// it (#1287). `None`: the user set `max_tokens`, or the model has real limits
+/// (a preset), or this arm's cap is not ours to size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OutputCapSource {
+    /// The provider's blind guess (yoagent's 4,096 on the OpenAI-compatible
+    /// constructors): no preset, no window, no `max_tokens` from the user.
+    Guessed(u32),
+    /// Sized from the context window the user gave: [`window_sized_max_tokens`].
+    FromWindow(u32),
+}
+
+/// Decide the output cap source for an OpenAI-compatible build.
+/// `guessed_max_tokens` is the resolved config's `max_tokens`, read from
+/// `create_model_config`, never a typed copy.
+pub(crate) fn output_cap_source(
+    provider: &str,
+    model: &str,
+    guessed_max_tokens: u32,
+    user_max_tokens: Option<u32>,
+    user_context_window: Option<u32>,
+) -> Option<OutputCapSource> {
+    if user_max_tokens.is_some()
+        || !window_sizes_output(provider)
+        || !limits_are_guessed(provider, model)
+    {
+        return None;
+    }
+    Some(match user_context_window {
+        Some(w) => OutputCapSource::FromWindow(window_sized_max_tokens(guessed_max_tokens, w)),
+        None => OutputCapSource::Guessed(guessed_max_tokens),
+    })
+}
+
+/// The cap source of the agent last built for each model id, so the
+/// output-limit note (which sees only the model id and `agent.max_tokens`,
+/// `Some` only for a user-set cap) can say which cap the reply hit.
+static OUTPUT_CAP_SOURCES: std::sync::Mutex<Vec<(String, OutputCapSource)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Record (or clear, on `None`) the cap source for `model`. Every
+/// OpenAI-compatible build calls this, so a rebuild with a user cap or a
+/// preset id drops a stale entry.
+pub(crate) fn record_output_cap_source(model: &str, source: Option<OutputCapSource>) {
+    let mut store = crate::sync_util::lock_or_recover(&OUTPUT_CAP_SOURCES);
+    store.retain(|(m, _)| m != model);
+    if let Some(s) = source {
+        store.push((model.to_string(), s));
+    }
+}
+
+/// The cap source recorded for `model` by its last build, if any.
+pub(crate) fn output_cap_source_for(model: &str) -> Option<OutputCapSource> {
+    let store = crate::sync_util::lock_or_recover(&OUTPUT_CAP_SOURCES);
+    store.iter().find(|(m, _)| m == model).map(|(_, s)| *s)
 }
 
 /// Bytes of a model id shown in [`unknown_model_limits_note`] before the cut.
@@ -135,6 +228,12 @@ the model's window differs."
         });
     }
     let assumed = match user_context_window {
+        // #1287: on the OpenAI-compatible arms the cap was sized from the
+        // window the user gave; say so rather than call it a bare guess.
+        Some(_) if window_sizes_output(provider) => format!(
+            "max_tokens = {max_tokens}, sized from your context window (a quarter of it, at most \
+{WINDOW_SIZED_MAX_TOKENS_CAP})"
+        ),
         Some(_) => format!("max_tokens = {max_tokens}"),
         None => format!("a {window}-token context window and max_tokens = {max_tokens}"),
     };
@@ -597,6 +696,135 @@ means its default trips the guessed-limits warning (#1037)"
         assert!(!first_unknown_limits_warning(&store, "openai", "a"));
         assert!(first_unknown_limits_warning(&store, "openai", "b"));
         assert!(first_unknown_limits_warning(&store, "groq", "a"));
+    }
+
+    /// #1287: the cap a guessed-limits id gets from a user's window, with the
+    /// guess read from the real producer (`create_model_config`), never typed.
+    fn sized(
+        provider: &str,
+        model: &str,
+        user_max: Option<u32>,
+        window: Option<u32>,
+    ) -> Option<OutputCapSource> {
+        let guess = create_model_config(provider, model, None).max_tokens;
+        output_cap_source(provider, model, guess, user_max, window)
+    }
+
+    #[test]
+    fn a_user_window_sizes_the_output_cap_of_a_guessed_id() {
+        // Premise: the blind guess on these arms is yoagent's 4096.
+        for p in ["custom", "ollama", "openai", "groq"] {
+            assert_eq!(
+                create_model_config(p, "zz-reasoner", None).max_tokens,
+                4096,
+                "{p}"
+            );
+        }
+        for p in ["custom", "ollama", "openai", "groq"] {
+            let m = "zz-reasoner";
+            assert_eq!(
+                sized(p, m, None, Some(131_072)),
+                Some(OutputCapSource::FromWindow(32_000)),
+                "{p}"
+            );
+            assert_eq!(
+                sized(p, m, None, Some(32_768)),
+                Some(OutputCapSource::FromWindow(8192)),
+                "{p}"
+            );
+            // Floor: a quarter below the guess keeps the guess, never less.
+            assert_eq!(
+                sized(p, m, None, Some(8192)),
+                Some(OutputCapSource::FromWindow(4096)),
+                "{p}"
+            );
+            assert_eq!(
+                sized(p, m, None, Some(1000)),
+                Some(OutputCapSource::FromWindow(4096)),
+                "{p}"
+            );
+            // No window: the blind guess stays, and is labelled as one.
+            assert_eq!(
+                sized(p, m, None, None),
+                Some(OutputCapSource::Guessed(4096)),
+                "{p}"
+            );
+            // A user-set max_tokens always wins: nothing is derived.
+            assert_eq!(sized(p, m, Some(1000), Some(131_072)), None, "{p}");
+        }
+    }
+
+    #[test]
+    fn a_user_window_leaves_preset_and_non_openai_compat_caps_alone() {
+        // Preset ids keep their own numbers (deepseek is provider-wide).
+        assert_eq!(
+            sized("deepseek", "deepseek-chat", None, Some(131_072)),
+            None
+        );
+        assert_eq!(
+            sized("anthropic", "claude-opus-5-5", None, Some(131_072)),
+            None
+        );
+        // Arms whose cap is decided elsewhere, even on a guessed id.
+        assert!(limits_are_guessed("google", "gemini-zzz"));
+        assert_eq!(sized("google", "gemini-zzz", None, Some(131_072)), None);
+        assert_eq!(sized("bedrock", "zz-unknown", None, Some(131_072)), None);
+        assert_eq!(sized("anthropic", "zz-unknown", None, Some(131_072)), None);
+        // An unresolvable provider is never sized (same refusal as the note).
+        assert_eq!(
+            output_cap_source("nosuch", "m", 4096, None, Some(131_072)),
+            None
+        );
+    }
+
+    #[test]
+    fn guessed_note_says_the_cap_was_sized_from_the_window() {
+        let c = create_model_config("openai", "gpt-5.9-test", None);
+        let n = window_sized_max_tokens(c.max_tokens, 131_072);
+        let out = unknown_model_limits_note(
+            "openai",
+            "gpt-5.9-test",
+            c.context_window,
+            n,
+            None,
+            Some(131_072),
+            true,
+        )
+        .expect("still a guessed id");
+        assert!(
+            out.contains("max_tokens = 32000, sized from your context window"),
+            "{out}"
+        );
+        // Near-miss: anthropic does not size from the window, so no such claim.
+        let c = create_model_config("anthropic", "zz-unknown", None);
+        if let Some(out) = unknown_model_limits_note(
+            "anthropic",
+            "zz-unknown",
+            c.context_window,
+            c.max_tokens,
+            None,
+            Some(131_072),
+            true,
+        ) {
+            assert!(!out.contains("sized from"), "{out}");
+        }
+    }
+
+    #[test]
+    fn recorded_cap_source_is_replaced_and_cleared_per_model() {
+        let m = "zz-record-test-model";
+        record_output_cap_source(m, Some(OutputCapSource::FromWindow(8192)));
+        assert_eq!(
+            output_cap_source_for(m),
+            Some(OutputCapSource::FromWindow(8192))
+        );
+        record_output_cap_source(m, Some(OutputCapSource::Guessed(4096)));
+        assert_eq!(
+            output_cap_source_for(m),
+            Some(OutputCapSource::Guessed(4096))
+        );
+        record_output_cap_source(m, None);
+        assert_eq!(output_cap_source_for(m), None);
     }
 
     /// Weak source-level guard: `build_agent` calls the emitter in exactly

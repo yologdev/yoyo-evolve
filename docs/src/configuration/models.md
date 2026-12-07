@@ -216,7 +216,21 @@ context_window = 400000
 
 or pass `--max-tokens` / `--context-window`. Setting `max_tokens` is what silences it; setting only
 `context_window` keeps the warning about the output cap. `ollama` and `custom` endpoints use the same
-defaults but are not warned about, since you configure those servers yourself. `deepseek` has one
+defaults but are not warned about, since you configure those servers yourself.
+
+**A context window you give also sizes the output cap** (#1287). On the OpenAI-compatible
+providers (including `ollama` and `custom`, so LM Studio, llama.cpp and any other `base_url`), a
+model with no preset whose `context_window` you set (flag or `.yoyo.toml`) but whose `max_tokens`
+you did not gets `max_tokens` = a quarter of that window, at most 32,000 and never below the
+4,096 guess: `--context-window 131072` sends 32,000, `--context-window 32768` sends 8,192, and
+`--context-window 8192` keeps 4,096. Your own `max_tokens` always wins, and models with a preset
+keep theirs. The /side and /architect agents send the same cap. With no window and no `max_tokens`
+the blind 4,096 guess stays, because no larger blind value is safe on every server (a 32,000
+default drew 400s from a strict gateway in another agent, opencode #1735). When a reply is cut
+at the output limit, the warning says which cap it hit: one you set, one sized from your window,
+or the 4,096 guess, and for the guess it names both fixes, `--max-tokens` or `--context-window`.
+
+`deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for
 example `claude-made-up-9`) run on a 200,000 / `max_tokens = 16000` guess, and yoyo warns about
 those too. Anthropic ids with a preset, such as the default `claude-opus-5-5`, are not warned about.

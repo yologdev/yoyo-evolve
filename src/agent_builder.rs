@@ -1830,7 +1830,10 @@ impl AgentConfig {
             agent
         } else {
             // All other providers use OpenAI-compatible API
-            let model_config = create_model_config(&self.provider, &self.model, base_url);
+            let mut model_config = create_model_config(&self.provider, &self.model, base_url);
+            let cap_source = self.size_output_from_window(&self.model, &mut model_config);
+            // The output-limit note reads this to say which cap a reply hit.
+            crate::model_limits_note::record_output_cap_source(&self.model, cap_source);
             let context_window = model_config.context_window;
             // Default != maximum: `None` unless a preset declares one (#1019).
             let output_ceiling =
@@ -1891,7 +1894,8 @@ impl AgentConfig {
         let side_prompt = "You are a helpful assistant answering a quick side question. \
             Be concise and direct. This is a one-shot question — answer it completely in one response.";
 
-        let model_config = create_model_config(&self.provider, &self.model, base_url);
+        let mut model_config = create_model_config(&self.provider, &self.model, base_url);
+        self.size_output_from_window(&self.model, &mut model_config);
         let sampling = model_config.accepts_sampling_params;
         let agent = if self.provider == "anthropic" {
             Agent::from_provider(AnthropicProvider, model_config)
@@ -1925,6 +1929,31 @@ impl AgentConfig {
         agent
     }
 
+    /// #1287: a guessed-limits id on an OpenAI-compatible arm, whose user gave
+    /// a context window but no max_tokens, sends a cap sized from that window
+    /// (`model_limits_note::window_sized_max_tokens`). Set on the config
+    /// (yoagent's fallback, openai_compat.rs:436), NOT `agent.max_tokens`,
+    /// which stays `Some` only for a user-set cap (#1026's exit-code rule
+    /// reads it). Every builder calls this, so /side and /architect send the
+    /// cap the main agent sends. Other arms return `None` and are untouched.
+    fn size_output_from_window(
+        &self,
+        model: &str,
+        config: &mut ModelConfig,
+    ) -> Option<crate::model_limits_note::OutputCapSource> {
+        let source = crate::model_limits_note::output_cap_source(
+            &self.provider,
+            model,
+            config.max_tokens,
+            self.max_tokens,
+            self.context_window,
+        );
+        if let Some(crate::model_limits_note::OutputCapSource::FromWindow(n)) = source {
+            config.max_tokens = n;
+        }
+        source
+    }
+
     /// #1203: the cap a thinking-off one-turn agent (/side, /architect) sends,
     /// by the main agent's thinking-off rule: Bedrock's preset, else the user's.
     fn thinking_off_max_tokens(&self, model: &str) -> Option<u32> {
@@ -1940,7 +1969,8 @@ impl AgentConfig {
     pub fn build_architect_agent(&self, architect_model: &str) -> Agent {
         let base_url = self.base_url.as_deref();
 
-        let model_config = create_model_config(&self.provider, architect_model, base_url);
+        let mut model_config = create_model_config(&self.provider, architect_model, base_url);
+        self.size_output_from_window(architect_model, &mut model_config);
         let sampling = model_config.accepts_sampling_params;
         let agent = if self.provider == "anthropic" {
             Agent::from_provider(AnthropicProvider, model_config)

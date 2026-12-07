@@ -97,7 +97,7 @@ With `--output-format stream-json`, the same signals end the event stream on yoa
 | Code | Meaning |
 |------|---------|
 | 0 | The answer is complete. Also a reply cut off at a `max_tokens` **you** set (`--max-tokens` or `max_tokens` in `.yoyo.toml`): stderr carries `warning: reply stopped at the output limit (max_tokens = N)`, and you asked for that limit. |
-| 1 | No complete answer: the run failed (an API error, a dead turn, a failed `--output` write), **or** the reply was cut off at an output limit you never set (a model preset or the request default; stderr names "the model's default max_tokens"), **or** the model refused the request (stderr says `refused this request`). Whatever text was streamed stays on stdout. |
+| 1 | No complete answer: the run failed (an API error, a dead turn, a failed `--output` write), **or** the reply was cut off at an output limit you never set (a model preset or the request default; stderr names "the model's default max_tokens", or for a model with no preset the guessed or window-sized number), **or** the model refused the request (stderr says `refused this request`). Whatever text was streamed stays on stdout. |
 | 2 | A `--context-strategy checkpoint` stop: the run asks to be resumed. A refused slash-command prompt (below) also exits 2. |
 | 130 / 143 | Interrupted by SIGINT / SIGTERM. |
 

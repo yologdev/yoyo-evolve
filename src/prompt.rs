@@ -2097,7 +2097,7 @@ async fn handle_stream_json_events(
                         // same wording, stderr only (stdout stays JSON lines).
                         match incomplete {
                             Some(Incomplete::Refusal) => eprintln!("{}", refusal_notice(model)),
-                            Some(_) => output_limit::print_output_limit_note(agent.max_tokens),
+                            Some(_) => output_limit::print_output_limit_note(model, agent.max_tokens),
                             None => {}
                         }
                         // Extract usage from assistant messages
