@@ -697,7 +697,7 @@ yoyo --trust-project-always
 ```
 ✓ Trusting this directory from now on: /home/me/proj
   Recorded in /home/me/.config/yoyo/trusted_dirs. Remove that line to revoke.
-  Project-local .yoyo.toml MCP servers, permissions.allow and shell hooks will run here without a flag.
+  The project's own MCP servers, permissions.allow, shell hooks, base_url, .yoyo/goal_verify.md, .yoyo/skills/, .yoyo/commands/, notify_command, auto_watch, auto_edit and agent definitions in .yoyo/agents/ or .claude/agents/ will run here without a flag.
 ```
 
 The store is a plain text file, one absolute directory path per line, at
@@ -721,7 +721,7 @@ worth knowing before you use it:
 ```
 ⚠ This directory is trusted by a previous --trust-project-always: /home/me/proj
   Listed in /home/me/.config/yoyo/trusted_dirs; remove that line to revoke.
-  Project-local .yoyo.toml MCP servers, permissions.allow and shell hooks are live this run.
+  The project's own MCP servers, permissions.allow, shell hooks, base_url, .yoyo/goal_verify.md, .yoyo/skills/, .yoyo/commands/, notify_command, auto_watch, auto_edit and agent definitions in .yoyo/agents/ or .claude/agents/ are live this run.
 ```
 
 There is deliberately **no un-trust flag**: revoking is deleting the line from that file, and

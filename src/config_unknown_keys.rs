@@ -1032,7 +1032,7 @@ mod tests {
             .any(|g| g.starts_with("MCP")));
         assert!(grants("permissions.allow = [\"git *\"]\n")
             .iter()
-            .any(|g| g.starts_with("auto-approved")));
+            .any(|g| g.starts_with("permissions.allow")));
     }
 
     #[test]

@@ -301,14 +301,23 @@ pub fn cli_help_text() -> String {
         s,
         "                    to close that too (this unions with your own list, never replaces)"
     );
-    let _ = writeln!(
-        s,
-        "  --trust-project   Start MCP servers declared by a project-local .yoyo.toml"
-    );
-    let _ = writeln!(
-        s,
-        "                    (off by default — that file ships with the repo, not you)"
-    );
+    // #1292: the list is config_paths' one authority, wrapped to the 20-column gutter.
+    let mut line = String::from("  --trust-project   Allow the project's own");
+    for word in format!(
+        "{} (off by default — they ship with the repo, not you)",
+        crate::config_paths::trust_grant_list()
+    )
+    .split(' ')
+    {
+        if line.chars().count() + 1 + word.chars().count() > 80 {
+            let _ = writeln!(s, "{line}");
+            line = format!("{:20}", "");
+        } else {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    let _ = writeln!(s, "{line}");
     let _ = writeln!(
         s,
         "  --trust-project-always  Same, and remember this directory so later runs here are"

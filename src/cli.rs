@@ -1800,10 +1800,10 @@ pub(crate) fn trust_remembered_message(
     let marker = if plain { "" } else { "✓ " };
     format!(
         "{marker}Trusting this directory from now on: {}\n  Recorded in {}. Remove that line to \
-revoke.\n  Project-local .yoyo.toml MCP servers, permissions.allow and shell hooks will run here \
-without a flag.",
+revoke.\n  The project's own {} will run here without a flag.",
         dir.display(),
-        store.display()
+        store.display(),
+        crate::config_paths::trust_grant_list()
     )
 }
 
@@ -1826,8 +1826,9 @@ pub(crate) fn trusted_by_store_message(
     };
     format!(
         "{marker}This directory is trusted by a previous --trust-project-always: {}\n  {where_}\n  \
-Project-local .yoyo.toml MCP servers, permissions.allow and shell hooks are live this run.",
-        dir.display()
+The project's own {} are live this run.",
+        dir.display(),
+        crate::config_paths::trust_grant_list()
     )
 }
 
