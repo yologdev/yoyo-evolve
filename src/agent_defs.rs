@@ -807,10 +807,7 @@ pub fn handle_agents_command(models: &RunModels) {
 /// trusted-dirs store, then the session's own grant function via
 /// [`listing_trust`].
 pub(crate) fn cwd_listing_trust(cwd: &Path, home: Option<&Path>) -> ListingTrust {
-    let args: Vec<String> = std::env::args().collect();
-    let trusted = crate::cli::is_trust_project()
-        || crate::cli_config::has_option(&args, &["--trust-project", "--trust-project-always"])
-        || crate::config_paths::dir_is_trusted(cwd);
+    let trusted = shell_trust_sources(cwd);
     // These readers run before any config is loaded, so read `./.yoyo.toml`
     // the way the session's loader would find it (the only project-local name).
     let config_path = Path::new(".yoyo.toml");
@@ -822,6 +819,19 @@ pub(crate) fn cwd_listing_trust(cwd: &Path, home: Option<&Path>) -> ListingTrust
         String::new()
     };
     listing_trust(&config_text, project_local, cwd, home, trusted)
+}
+
+/// The non-interactive trust sources a session started in `cwd` reads
+/// (`cli::parse_args`: the `--trust-project[-always]` flags, then the trust
+/// store), for shell verbs that run before `parse_args` sets
+/// `cli::is_trust_project`. The trust prompt is not one of them: the session
+/// that would ask it is not this process. Read by `yoyo agents`/`/doctor`
+/// ([`cwd_listing_trust`]) and `yoyo watch status` (#1293).
+pub(crate) fn shell_trust_sources(cwd: &Path) -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    crate::cli::is_trust_project()
+        || crate::cli_config::has_option(&args, &["--trust-project", "--trust-project-always"])
+        || crate::config_paths::dir_is_trusted(cwd)
 }
 
 /// The listing's trust verdict from the same inputs a session decides with:

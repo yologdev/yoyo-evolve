@@ -4651,6 +4651,81 @@ fn shell_watch_refuses_and_echoes_one_spaced_argv_element_as_one_session_line() 
     );
 }
 
+/// #1293: `yoyo watch status` in a project whose own `.yoyo.toml` says
+/// `auto_watch = true`, with HOME and XDG isolated so the trust store is the
+/// temp one. `trusted` writes the project into that store, the one trust source
+/// this verb can see (it refuses `--trust-project` after `status`, and a flag
+/// before the verb is a misplaced subcommand).
+fn watch_status_in_auto_watch_project(trusted: bool) -> (Option<i32>, String, String) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    let xdg = tmp.path().join("xdg");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(xdg.join("yoyo")).unwrap();
+    std::fs::write(
+        proj.join("Cargo.toml"),
+        "[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(proj.join(".yoyo.toml"), "auto_watch = true\n").unwrap();
+    if trusted {
+        let canon = std::fs::canonicalize(&proj).unwrap();
+        std::fs::write(
+            xdg.join("yoyo").join("trusted_dirs"),
+            format!("{}\n", canon.display()),
+        )
+        .unwrap();
+    }
+    let out = yoyo_cmd()
+        .args(["watch", "status"])
+        .current_dir(&proj)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .env("GIT_CEILING_DIRECTORIES", tmp.path())
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run yoyo");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn shell_watch_status_reports_the_trust_gated_auto_watch_in_an_untrusted_project() {
+    // #1293: this printed "auto_watch = true: a session started here arms
+    // `cargo …`" — false since #1289, because a session in an untrusted
+    // project refuses a project-local auto_watch.
+    let (code, stdout, stderr) = watch_status_in_auto_watch_project(false);
+    assert_eq!(code, Some(0), "stdout={stdout:?} stderr={stderr:?}");
+    assert!(!stdout.contains("arms `"), "{stdout:?}");
+    assert!(
+        stdout.contains(
+            "auto_watch = true in this project's .yoyo.toml, but this directory is not trusted: \
+a session started here will not arm `cargo"
+        ),
+        "{stdout:?}"
+    );
+    assert!(stdout.contains("--trust-project"), "{stdout:?}");
+}
+
+#[test]
+fn shell_watch_status_in_a_trusted_project_still_says_it_arms() {
+    // The near miss of the row above: the same project, listed in the trust
+    // store, is armed by a session, so status must keep saying so.
+    let (code, stdout, stderr) = watch_status_in_auto_watch_project(true);
+    assert_eq!(code, Some(0), "stdout={stdout:?} stderr={stderr:?}");
+    assert!(
+        stdout.contains("auto_watch = true: a session started here arms `cargo"),
+        "{stdout:?}"
+    );
+    assert!(!stdout.contains("not trusted"), "{stdout:?}");
+}
+
 #[test]
 fn shell_watch_in_a_detected_project_refuses_rather_than_claiming_on() {
     // #1088: in a project with a detected command, bare `yoyo watch` printed

@@ -59,12 +59,24 @@ pub(crate) fn watch_shell_refusal(session_input: &str, detected: Option<&str>) -
 /// process, and what `auto_watch` would do in a session started here,
 /// mirroring `watch::arm_auto_watch`'s own branches (no command detected,
 /// detected but its tool missing from PATH, armed).
+///
+/// `gate` is `project_auto_watch::gate_project_auto_watch`'s verdict on the
+/// inputs a session started here would pass (#1293): a refused project-local
+/// `auto_watch = true` is reported as not armed, never as the config value.
 pub(crate) fn watch_shell_status_report(
-    auto_watch: bool,
+    gate: &crate::project_auto_watch::AutoWatchGateOutcome,
     detected: Option<&str>,
     missing_tool: Option<&str>,
 ) -> String {
-    let second = if !auto_watch {
+    let second = if gate.refused {
+        let what = match detected {
+            Some(cmd) => format!("will not arm `{cmd}`"),
+            None => "will not arm it".to_string(),
+        };
+        format!(
+            "auto_watch = true in this project's .yoyo.toml, but this directory is not trusted: a session started here {what} (trust it with --trust-project, or answer yes at an interactive session's trust prompt)."
+        )
+    } else if !gate.enabled {
         "auto_watch is off: a session started here begins with watch off (turn it on there with /watch).".to_string()
     } else {
         match (detected, missing_tool) {
@@ -91,14 +103,25 @@ pub(crate) fn watch_shell_status(session_input: &str) -> i32 {
         .trim();
     let detected = crate::watch::auto_detect_watch_command();
     if arg == "status" {
+        // The session's own call (`cli::parse_args_with_config`) passes the
+        // same reader on the same loader's map, the same project-local flag
+        // (set by that load), and its trust; before `parse_args` only the
+        // non-interactive trust sources exist (`agent_defs::shell_trust_sources`).
         let (config, _) = crate::config::load_config_file();
-        let auto_watch = crate::config::parse_auto_watch_from_config(&config);
+        let trusted = std::env::current_dir()
+            .map(|cwd| crate::agent_defs::shell_trust_sources(&cwd))
+            .unwrap_or_else(|_| crate::cli::is_trust_project());
+        let gate = crate::project_auto_watch::gate_project_auto_watch(
+            crate::config::parse_auto_watch_from_config(&config),
+            crate::config::loaded_config_is_project_local(),
+            trusted,
+        );
         let missing = detected
             .as_deref()
             .and_then(crate::watch::missing_watch_tool);
         print!(
             "{}",
-            watch_shell_status_report(auto_watch, detected.as_deref(), missing.as_deref())
+            watch_shell_status_report(&gate, detected.as_deref(), missing.as_deref())
         );
         return 0;
     }
@@ -173,12 +196,44 @@ mod tests {
             (true, Some("cargo test"), None, "auto_watch = true: a session started here arms `cargo test`."),
         ];
         for (aw, det, miss, second) in rows {
+            // Not refused: the user's own config, or a trusted project.
+            let gate = crate::project_auto_watch::gate_project_auto_watch(aw, false, false);
             assert_eq!(
-                strip(&watch_shell_status_report(aw, det, miss)),
+                strip(&watch_shell_status_report(&gate, det, miss)),
                 format!("{first}  {second}\n"),
                 "row {aw} {det:?} {miss:?}"
             );
         }
+    }
+
+    #[test]
+    fn status_report_says_a_refused_project_auto_watch_does_not_arm() {
+        // #1293: the gate's refusal outranks every detection branch, because
+        // a session that refuses never reaches `arm_auto_watch`.
+        let first = "  Watch is a session setting: no session is running, so nothing is on in this process.\n";
+        let refused = crate::project_auto_watch::gate_project_auto_watch(true, true, false);
+        let tail = "(trust it with --trust-project, or answer yes at an interactive session's trust prompt).";
+        for (det, miss, what) in [
+            (Some("cargo test"), None, "will not arm `cargo test`"),
+            (Some("npm test"), Some("npm"), "will not arm `npm test`"),
+            (None, None, "will not arm it"),
+        ] {
+            assert_eq!(
+                strip(&watch_shell_status_report(&refused, det, miss)),
+                format!(
+                    "{first}  auto_watch = true in this project's .yoyo.toml, but this directory is not trusted: a session started here {what} {tail}\n"
+                ),
+                "{det:?} {miss:?}"
+            );
+        }
+        // Near miss: the same project, trusted, arms.
+        let trusted = crate::project_auto_watch::gate_project_auto_watch(true, true, true);
+        assert!(strip(&watch_shell_status_report(
+            &trusted,
+            Some("cargo test"),
+            None
+        ))
+        .contains("auto_watch = true: a session started here arms `cargo test`."));
     }
 
     #[test]
