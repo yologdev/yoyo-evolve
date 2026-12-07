@@ -53,6 +53,7 @@ mod cd_allow;
 mod cd_config_note;
 mod cd_deny;
 mod cd_hooks;
+mod cd_watch;
 #[cfg(test)]
 mod checkpoint_stop_tests;
 mod cli;

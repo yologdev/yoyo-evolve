@@ -100,6 +100,16 @@ The launch project's own hooks pause the same way: a hook from the launch
 directory's `.yoyo.toml` does not fire while you are outside its tree, and fires
 again when you `/cd` back under it (hooks from your user-level config always fire;
 `/hooks` marks paused ones as suspended).
+A watch (`/watch`, or `auto_watch` from any config) **pauses** when `/cd` moves
+into a directory that is not trusted, because the watch command runs that
+directory's build files (`build.rs`, a Makefile, `package.json` scripts). This
+holds for a command you typed too. `/cd` prints
+`⏸ watch paused: <dir> is not trusted, so `<cmd>` would run its build files`, even
+under `--quiet`, and `/watch status` shows the paused command. `/cd` back to the
+exact directory it was running in resumes it (`▶ watch resumed: <cmd>`), unless that
+directory has lost the trust it had. Typing `/watch …` or `/watch off` in the
+meantime replaces the paused watch. Moving between two trusted directories leaves
+the watch alone.
 
 ## Conversation
 
