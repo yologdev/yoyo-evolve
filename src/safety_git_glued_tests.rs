@@ -151,7 +151,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
             "",
         ),
         ("env_destruction", check_env_destruction, "unset PATH", ""),
-        ("crontab_removal", check_crontab_removal, "crontab -r", ""),
+        // #1202 step 3, fourth slice (Day 282): crontab removal left too.
+        (
+            "crontab_removal",
+            |c, _| argv_checks::argv_check_command(c),
+            "crontab -r",
+            "",
+        ),
         (
             "raw_device_write",
             check_raw_device_write,
@@ -251,9 +257,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
 fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
-    // argv rm and git rows that left SAFETY_CHECKS (#1202 step 3), so a
-    // new check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len());
+    // argv rm, git and crontab rows that left SAFETY_CHECKS (#1202 step 3),
+    // so a new check without a census row fails here.
+    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 1);
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row

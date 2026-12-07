@@ -141,13 +141,38 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
         return None;
     }
     (1..argv.len())
-        .filter(|&k| matches!(base(&argv[k]), "rm" | "git"))
+        .filter(|&k| matches!(base(&argv[k]), "rm" | "git" | "crontab"))
         .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
 }
 
-/// Every argv family: recursive rm, then git's history- and edit-discarding forms.
+/// Every argv family: recursive rm, git's history- and edit-discarding
+/// forms, then `crontab -r`.
 fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
-    rm_reason(argv, pwd_trusted).or_else(|| git_reason(argv))
+    rm_reason(argv, pwd_trusted)
+        .or_else(|| git_reason(argv))
+        .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
+}
+
+/// The deleted text check's words, kept so the prompt reads the same.
+pub(super) const CRONTAB_REMOVAL_REASON: &str =
+    "Crontab removal: 'crontab -r' deletes all scheduled jobs";
+
+/// #1202 step 3, fourth slice: `crontab` (any path) with `-r` in any short
+/// cluster (`-r`, `-ri`, `-ir`, `-lr`), anywhere in its words, since getopt
+/// permutes. Letters after `-u` (cronie, busybox: user), `-n` (cronie:
+/// host) or `-x` (cronie: debug mask) are that option's value, so `-ur`
+/// is a user named `r`. A word after `--` is checked too: an odd spelling
+/// keeps asking rather than being parsed finely.
+fn crontab_removes(argv: &[String]) -> bool {
+    let Some((prog, args)) = argv.split_first() else {
+        return false;
+    };
+    base(prog) == "crontab"
+        && args.iter().any(|a| {
+            !a.starts_with("--")
+                && a.starts_with('-')
+                && short_cluster_has(a, 'r', &['u', 'n', 'x'])
+        })
 }
 
 /// #1202 step 3, second slice: a forced `git push` (`--force`, `-f` in any

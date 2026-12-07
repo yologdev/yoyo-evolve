@@ -567,6 +567,7 @@ Beyond pattern matching, yoyo has a built-in safety analyzer that detects catego
 | Filesystem destruction | `rm -rf /`, `rm -rf ~` |
 | Force git operations | `git push --force`, `git reset --hard` |
 | Discarding uncommitted edits in bulk | `git checkout -- .`, `git checkout --force main`, `git restore .` (a named file such as `git checkout -- src/a.rs`, and `git restore --staged .`, which only unstages, are not flagged) |
+| Removing every scheduled job | `crontab -r`, `crontab -ir`, `sudo crontab -u bob -r` (`crontab -l`, `crontab -e` and installing a file are not flagged) |
 | Permission changes | `chmod -R 777`, `chown -R` on system dirs |
 | File overwrites | `> /etc/passwd`, `> ~/.bashrc` |
 | System commands | `shutdown`, `reboot`, `halt` |

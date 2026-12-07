@@ -390,3 +390,94 @@ fn discard_reasons_name_the_command() {
         Some(RESTORE_DISCARD_REASON)
     );
 }
+
+/// #1202 step 3, fourth slice: `crontab -r` deletes every scheduled job of
+/// the user, with no copy kept. The census rows (Day 282), including two the
+/// deleted text check missed (`-ir`, `-lr`: it pre-filtered on the
+/// substring `-r`).
+const CRONTAB_MUST_FLAG: &[&str] = &[
+    "crontab -r",
+    "crontab -ri",
+    "crontab -ir",
+    "crontab -lr",
+    "crontab -r -i",
+    "crontab -i -r",
+    "crontab -s -r",
+    "crontab -u bob -r",
+    "crontab -u bob -ri",
+    "crontab -- -r",
+    "/usr/bin/crontab -r",
+    "sudo crontab -r",
+    "env crontab -r",
+    "timeout 5 crontab -r",
+    "$(crontab -r)",
+    "echo `crontab -r`",
+    "echo \"$(date) $(crontab -r)\"",
+    "gh issue comment 1 --body \"$(crontab -r)\"",
+    "if true; then crontab -r; fi",
+    "crontab -l > backup && crontab -r",
+    "sh -c \"crontab -r\"",
+    "bash -c 'crontab -r'",
+    "echo crontab -r | sh",
+];
+
+/// Listing, editing, installing, another user's listing, `-u r` (a user
+/// named `r`), mentions, and two the text check asked about: a `grep`
+/// whose `-r` is grep's, and a different program whose name ends in
+/// `crontab`.
+const CRONTAB_MUST_PASS: &[&str] = &[
+    "crontab -l",
+    "crontab -e",
+    "crontab file",
+    "crontab -T file",
+    "crontab -u bob -l",
+    "crontab -l -u bob",
+    "crontab -ur",
+    "crontab -l | grep x",
+    "cat /etc/crontab",
+    "echo \"crontab -r\"",
+    "echo 'crontab -r'",
+    "echo crontab -r",
+    "grep crontab -r /etc",
+    "mycrontab -r",
+];
+
+#[test]
+fn crontab_removal_is_judged_on_argv() {
+    let missed: Vec<&str> = CRONTAB_MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).is_none())
+        .collect();
+    assert!(missed.is_empty(), "argv crontab check missed: {missed:?}");
+    let flagged: Vec<(&str, String)> = CRONTAB_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(
+        flagged.is_empty(),
+        "crontab near-misses flagged: {flagged:?}"
+    );
+    for c in CRONTAB_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in CRONTAB_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+    // The documented cost of `command_line_argument` (a quoted argument that
+    // reads as a command line is judged as one), the same as for rm and the
+    // git discards: this grep passed under the text check and asks now.
+    assert!(argv_check_command("grep -r 'crontab -r' .").is_some());
+}
+
+#[test]
+fn crontab_reason_keeps_the_text_checks_words() {
+    assert_eq!(
+        argv_check_command("sudo crontab -u bob -ir").as_deref(),
+        Some(CRONTAB_REMOVAL_REASON)
+    );
+    assert_eq!(
+        CRONTAB_REMOVAL_REASON,
+        "Crontab removal: 'crontab -r' deletes all scheduled jobs"
+    );
+}

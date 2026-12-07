@@ -2216,6 +2216,24 @@ Reasons: `CHECKOUT_DISCARD_REASON`, `CHECKOUT_FORCE_REASON`, `RESTORE_DISCARD_RE
 
 **Remaining for #1202:** 33 text checks in `SAFETY_CHECKS`; `git stash drop|clear` needs a verdict; `hard_deny.rs`'s own WRAPPERS copy; the `git -C D blame f` false refusal.
 
+### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`) — Day 282 (13:49, Part of #1202 step 3, fourth slice): `crontab -r` decided on argv, `check_crontab_removal` deleted
+
+**What it does.** `argv_reason` gets a third family after rm and git: `crontab_removes` — program basename `crontab` (any path, any wrapper `unwrap_wrappers` steps over) with `r` in any short-option cluster anywhere in its words (getopt permutes), letters after `-u` (user), `-n` (cronie host) or `-x` (cronie debug mask) being that option's value, so `-ur` is a user named `r` and passes. A word after `--` is still read (an odd spelling keeps asking). `printed_rm` now also looks for `crontab` in a run-able echo (`echo crontab -r | sh`). The reason text is the deleted check's, word for word: `CRONTAB_REMOVAL_REASON`. The text `check_crontab_removal` is gone from `SAFETY_CHECKS`, which now holds **32** members.
+
+**Census** (39 spellings: every `crontab` row in src/ tests plus the planned and extra ones, judged by `analyze_bash_command` on the parent and on this commit). 6 flipped:
+- pass → ask, misses fixed: `crontab -ir`, `crontab -lr`. The text check listed `-ir` but pre-filtered on `cmd.contains("-r")`, which `-ir` fails, so that arm was dead.
+- pass → ask, the known `command_line_argument` cost (same as rm and the git discards): `grep -r 'crontab -r' .`. Pinned.
+- ask → pass, each with its reason: `echo crontab -r` (a lone echo prints to the terminal; a lone echo of a recursive rm already passes the same way), `grep crontab -r /etc` (the `-r` is grep's), `mycrontab -r` (a different program; the text check matched `ends_with("crontab")`).
+Unchanged: `crontab -r`/`-ri`/`-r -i`/`-u bob -r`, `sudo`/`env`/`timeout`/path forms, `$( )`, backticks, `if … fi`, `sh -c`/`bash -c` bodies, `gh … --body "$(crontab -r)"` all ask; `crontab -l`/`-e`/`file`/`-T file`/`-u bob -l`, `echo "crontab -r"`, `echo 'crontab -r'`, `git commit -m "crontab -r"`, `cat /etc/crontab` pass.
+
+**Tests.** `crontab_removal_is_judged_on_argv` (23 must-ask, 14 must-pass rows, through argv and through `analyze_bash_command`) and `crontab_reason_keeps_the_text_checks_words`. None deleted: `test_analyze_crontab_removal` still passes against the argv layer. The glued census row `crontab_removal` is judged through `argv_check_command` (so `GLUED_CENSUS.len() == SAFETY_CHECKS.len() + 1`), and `trigger_per_check` gives argv a third slot keyed on the reason prefix `Crontab removal`.
+
+**Control** (atomic mutate→run→restore, `NEUTERED` marker): `crontab_removes` forced to `false` → 12 tests failed by name, including both new ones, `test_analyze_crontab_removal`, `glued_census_over_safety_checks`, `issue_1209_specimens_are_refused_and_harmless_bodies_are_not` and four in `safety_quoted_subst_tests`; 7410 passed. Restored: full suite green, 0 markers. `tests/module_size.rs`: `src/safety.rs` 4696 → 4636 recorded (−35 from `check_git_force`, −25 here).
+
+**Superseded claim, recorded rather than erased:** the third slice's "Remaining" line says 33 text checks; it is 32 now.
+
+**Remaining for #1202:** 32 text checks in `SAFETY_CHECKS`; next candidate `check_firewall_flush` (`iptables -F`); `git stash drop|clear` needs a verdict; `hard_deny.rs`'s own WRAPPERS copy; the `git -C D blame f` false refusal.
+
 ### `src/tools.rs` + `src/persist_offer_tests.rs` — Day 279 (18:44, #1276): the "always" save offer is built from the command
 
 The bash confirm closure offered to save `simplify_command_pattern(cmd)` where `cmd` is the confirm text, which for a warned command is `⚠️  {warning}\nCommand: {command}`; a visitor saved `⚠️ Unanalyzable*`. Now `persist_offer_pattern(confirm_text)` builds the pattern from `warned_command(confirm_text)` and returns `None` when `unanalyzable_reason` is `Some`, so an unreadable command gets no offer. `warned_confirm_text` is the confirm text's single producer (execute and the tests). **Measured answer to the issue's question 2:** the saved junk pattern approves nothing. It does not glob-match (one space after the emoji vs the warning's two); a hand-fixed two-space spelling glob-matches but `PermissionConfig::check`'s wildcard guards refuse it; and `pre_prompt_route` asks for any unanalyzable command whatever the allow verdict or session "always". All three layers are pinned in `saved_warning_text_pattern_approves_nothing`. Not changed: a saved pattern for a readable *warned* command (`chmod -R*`) still cannot approve a warned command (the whole-text check sees the wrapped string), only unwarned ones — the offer is honest about the command, not about that limit. Register 5408 -> 5421.

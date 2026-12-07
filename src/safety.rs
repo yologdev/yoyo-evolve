@@ -64,7 +64,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_mv_system_paths,
     check_cp_system_paths,
     check_env_destruction,
-    check_crontab_removal,
     check_raw_device_write,
     check_firewall_flush,
     check_history_destruction,
@@ -853,30 +852,6 @@ fn check_env_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
         }
     }
 
-    None
-}
-
-/// Check for crontab removal.
-fn check_crontab_removal(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    if cmd.contains("crontab") {
-        // crontab -r removes all cron jobs
-        if cmd.contains("-r") {
-            // Verify it's the -r flag, not part of a longer flag
-            let tokens: Vec<&str> = cmd.split_whitespace().collect();
-            for (i, token) in tokens.iter().enumerate() {
-                if *token == "crontab" || token.ends_with("crontab") {
-                    // Check subsequent tokens for -r
-                    for flag_token in &tokens[i + 1..] {
-                        if *flag_token == "-r" || *flag_token == "-ri" || *flag_token == "-ir" {
-                            return Some(
-                                "Crontab removal: 'crontab -r' deletes all scheduled jobs".into(),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
     None
 }
 
