@@ -4,11 +4,15 @@
 //! in-loop, the outcome's `text` read `PARTIAL_PONG`: both attempts joined.
 //! Measured with the stream below before the fix.
 //!
-//! Today no production caller reads that text (both `main.rs` stream-json
-//! doors read only `last_api_error`), but `PromptOutcome` is the documented
-//! "same outcome as `run_prompt`" contract and #808 pins its text on this
-//! path, so it is held to the text path's #989 truncation instead of
-//! being deleted. These tests assert on the outcome a caller receives.
+//! Superseded claim, recorded rather than erased: this header said "no
+//! production caller reads that text (both `main.rs` stream-json doors read
+//! only `last_api_error`)". True when written; since #1219 (Day 280) both
+//! doors pass the outcome to `write_output_for_outcome`, which writes `text`
+//! to the `-o` file. That is why the owner's decision A on #991 ("remove it",
+//! 2026-12-03, made while nothing read it) was not executed on Day 282, and
+//! why this truncation now matters to users. The end-to-end pin is
+//! `stream_json_retry_after_partial_writes_only_the_retry_to_output_file` in
+//! tests/print_stdout_contract.rs. These tests assert on the outcome a caller receives.
 
 use super::*;
 use yoagent::provider::MockProvider;

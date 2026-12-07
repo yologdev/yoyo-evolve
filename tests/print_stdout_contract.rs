@@ -1608,6 +1608,60 @@ fn yoagent_retry_every_attempt_dying_after_text_prints_the_partial_once() {
     );
 }
 
+/// #991 (Day 282): the stream-json outcome's text HAS a reader. Since #1219
+/// (Day 280) `-o` writes `PromptOutcome::text` in stream-json mode, so the
+/// owner's decision A ("remove it, nothing reads it", 2026-12-03) was made
+/// before that reader existed. This pins both halves of the wire/file split
+/// across a yoagent mid-stream retry: stdout keeps BOTH attempts with a
+/// `providerRetry` record between them (the wire is unchanged), while the
+/// `-o` file gets only the retry's answer, via `drop_dying_attempt` in
+/// `handle_stream_json_events`. Without that drop the file reads `PARTIAL_PONG`.
+#[test]
+fn stream_json_retry_after_partial_writes_only_the_retry_to_output_file() {
+    let out_dir = tempfile::tempdir().unwrap();
+    let out = out_dir.path().join("out.txt");
+    let out_arg = out.to_str().unwrap();
+    let first = sse_partial_then(
+        "PARTIAL_",
+        Some((
+            "error",
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
+                .to_string(),
+        )),
+    );
+    let run = run_yoyo_within(
+        &["--no-tools", "--max-turns", "1"],
+        &["-p", "hi", "--output-format", "stream-json", "-o", out_arg],
+        None,
+        vec![first, sse_text_body(RETRY_ANSWER)],
+        Duration::from_secs(120),
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    assert_eq!(
+        run.requests, 2,
+        "anti-vacuous: yoagent must have retried; stderr={}",
+        run.stderr
+    );
+    assert!(run.success, "recovered turn exits 0; stderr={}", run.stderr);
+    // The wire: attempt 1's text, then providerRetry, then attempt 2's text.
+    let partial_at = stdout.find("PARTIAL_").expect("attempt 1 text on the wire");
+    let retry_at = stdout
+        .find(r#""type":"providerRetry""#)
+        .expect("providerRetry record on the wire");
+    let answer_at = stdout.rfind("PONG").expect("attempt 2 text on the wire");
+    assert!(
+        partial_at < retry_at && retry_at < answer_at,
+        "NDJSON order must be partial, providerRetry, answer; stdout={stdout}"
+    );
+    // The file: only the attempt that succeeded.
+    assert_eq!(
+        std::fs::read_to_string(&out).ok().as_deref(),
+        Some(RETRY_ANSWER),
+        "-o must get only the retry's answer; stderr={}",
+        run.stderr
+    );
+}
+
 fn assert_partial_retry_reading(run: &Run) {
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
     assert!(run.stub_hit, "anti-vacuous: stub never received a POST");

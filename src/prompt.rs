@@ -2078,9 +2078,9 @@ async fn handle_stream_json_events(
                     AgentEvent::MessageStart { .. } => {
                         attempt_text_start = collected_text.len();
                     }
-                    // Both attempts already went out on the NDJSON wire with a
-                    // `providerRetry` event between them, which is the consumer's
-                    // cue; this only keeps the returned outcome to the retry's text.
+                    // Both attempts already went out on the NDJSON wire, `providerRetry`
+                    // between them (the consumer's cue); this keeps the outcome to the
+                    // retry's text, which `-o` writes (#1219, so #991's removal was not done).
                     AgentEvent::ProviderRetry { .. } => {
                         drop_dying_attempt(&mut collected_text, &mut text_since_last_tool, attempt_text_start);
                     }
