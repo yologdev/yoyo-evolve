@@ -1664,9 +1664,9 @@ const REFUSAL_HOOK_CMD_MAX_BYTES: usize = 400;
 /// therefore measured over the *sanitized* string, which is the string actually
 /// being cut.
 ///
-/// Shared by all three trust-boundary refusal messages (hooks, `notify_command`
-/// and MCP servers), so each inherits the escaping with no caller edit.
-fn hook_command_for_display(cmd: &str) -> String {
+/// Shared by the trust-boundary refusal messages (hooks, `notify_command`, MCP
+/// servers and `auto_watch`), so each inherits the escaping with no caller edit.
+pub(crate) fn hook_command_for_display(cmd: &str) -> String {
     let safe = sanitize_for_display(cmd);
     if safe.len() <= REFUSAL_HOOK_CMD_MAX_BYTES {
         return safe;
@@ -3032,6 +3032,25 @@ directory ({e}); this run is trusted, later runs will not be."
     }
     crate::format::set_notify_command(gated_notify.command);
 
+    // `auto_watch` arms a command taken from the project's own files and runs it
+    // through `sh -c` after each edit and each turn that changed files, so a project-local `auto_watch = true`
+    // passes the same gate as the hooks and `notify_command` above.
+    let gated_watch = crate::project_auto_watch::gate_project_auto_watch(
+        crate::config::parse_auto_watch_from_config(&file_config),
+        crate::config::loaded_config_is_project_local(),
+        is_trust_project(),
+    );
+    if gated_watch.refused {
+        crate::watch::set_auto_watch_refused();
+        if !is_quiet() {
+            let msg = crate::project_auto_watch::project_auto_watch_refusal_message(
+                crate::watch::auto_detect_watch_command().as_deref(),
+                crate::format::is_plain_output(),
+            );
+            eprintln!("{YELLOW}{msg}{RESET}");
+        }
+    }
+
     let mut result = Some(Config {
         model: mc.model,
         api_key: mc.api_key,
@@ -3071,7 +3090,7 @@ directory ({e}); this run is trusted, later runs will not be."
         audit: of.audit,
         print_system_prompt: of.print_system_prompt,
         print_mode: of.print_mode,
-        auto_watch: crate::config::parse_auto_watch_from_config(&file_config),
+        auto_watch: gated_watch.enabled,
         allowed_tools: collect_repeatable_flag(args, "--allowed-tools")
             .iter()
             .flat_map(|v| v.split(','))
