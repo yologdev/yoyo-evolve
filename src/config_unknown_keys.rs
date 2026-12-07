@@ -70,7 +70,7 @@ pub(crate) const TOP_LEVEL_KEYS: &[&str] = &[
 
 /// Hook keys are `hooks.<phase>.<tool>`; `hooks::parse_hooks_from_config`
 /// owns judging their shape (and already warns on a malformed one).
-const HOOK_KEY_PREFIX: &str = "hooks.";
+pub(crate) const HOOK_KEY_PREFIX: &str = "hooks.";
 
 /// One thing in a config file that no reader looks at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +143,8 @@ fn section_suggestion(section: &str) -> Option<String> {
 
 /// The tables yoyo reads by header; a valid TOML name under one of them in
 /// another spelling is [`UnknownKey::Unread`], not a typo.
-const TABLE_STEMS: [&str; 4] = ["permissions", "directories", "mcp_servers", "model_pricing"];
+pub(crate) const TABLE_STEMS: [&str; 4] =
+    ["permissions", "directories", "mcp_servers", "model_pricing"];
 
 /// For a TOML path (`parts`) under one of [`TABLE_STEMS`], the spelling yoyo
 /// does read, and whether the table is a fence. `None` for any other path.

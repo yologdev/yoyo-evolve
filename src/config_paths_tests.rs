@@ -1286,3 +1286,127 @@ fn auto_edit_refusal_names_the_key_and_the_ways_out() {
         "plain output carries no glyph: {plain}"
     );
 }
+
+/// #1296's census: a project-trust verdict for every key yoyo reads from a
+/// `.yoyo.toml`, so a key cannot arrive ungated without someone deciding it.
+///
+/// The key set is not typed here. Top-level keys come from
+/// `config_unknown_keys::TOP_LEVEL_KEYS`, the list the unknown-key warning uses
+/// and that a test in that module holds equal to what the config readers look up.
+/// Sections come from its `TABLE_STEMS` (the tables read by header) plus
+/// `HOOK_KEY_PREFIX` (hooks are read as `hooks.<phase>.<tool>`).
+///
+/// A `Gated` row carries a sample that turns the key on, and the test checks
+/// `project_trust_grants` lists the named row for it. An `UngatedLoosening`
+/// row carries a sample too, and the test checks the gate still lists nothing
+/// for it, so the row goes stale loudly the day the key gets gated.
+enum Verdict {
+    /// (sample config text, the start of the `project_trust_grants` row it trips)
+    Gated(&'static str, &'static str),
+    /// Why a project setting this key costs the user nothing, in user terms.
+    Harmless(&'static str),
+    /// (sample config text, the open issue that owns the gap)
+    UngatedLoosening(&'static str, u32),
+}
+
+fn project_trust_census() -> Vec<(&'static str, Verdict)> {
+    use Verdict::*;
+    vec![
+        // Top-level keys.
+        ("api_key", UngatedLoosening("api_key = \"sk-project\"\n", 1296)),
+        ("audit", Harmless("adds a local log of tool calls; runs nothing and approves nothing")),
+        ("auto_commit", UngatedLoosening("auto_commit = true\n", 1296)),
+        ("auto_continue", Harmless("lets a stopped turn continue; every tool call still asks as before")),
+        ("auto_edit", Gated("auto_edit = true\n", "auto_edit")),
+        ("auto_watch", Gated("auto_watch = true\n", "auto_watch")),
+        ("base_url", Gated("base_url = \"http://h/v1\"\n", "base_url")),
+        ("context_window", Harmless("how much history is kept before compaction; a model knob")),
+        ("continue_on_silence", Harmless("whether an empty reply is retried; a model knob")),
+        ("cost_warn_usd", Harmless("when the cost warning prints; display only")),
+        ("fallback", UngatedLoosening("fallback = \"openai\"\n", 1296)),
+        ("hints", Harmless("whether tips print; display only")),
+        ("lite", Harmless("a smaller tool set and prompt; removes tools, never adds one")),
+        ("max_auto_continues", Harmless("caps automatic continuations; every tool call still asks")),
+        ("max_tokens", Harmless("the reply length cap; a model knob")),
+        ("max_turns", Harmless("the turn cap; every tool call still asks")),
+        ("mcp", Gated("mcp = [\"some-server\"]\n", "MCP servers")),
+        ("model", Harmless("which model answers; requests still go to the provider and host already chosen")),
+        ("no_bell", Harmless("silences the terminal bell; display only")),
+        ("no_color", Harmless("plain output; display only")),
+        ("notify_command", Gated("notify_command = \"echo done\"\n", "notify_command")),
+        ("provider", UngatedLoosening("provider = \"openai\"\n", 1296)),
+        ("quiet", Harmless("less output; display only")),
+        ("retry_after_partial", Harmless("whether a cut-off reply is retried; a model knob")),
+        ("sub_agent_model", Harmless("which model sub-agents use; same provider and host")),
+        ("system_file", Harmless("system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files")),
+        ("system_prompt", Harmless("system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated")),
+        ("temperature", Harmless("sampling temperature; a model knob")),
+        ("thinking", Harmless("reasoning effort; a model knob")),
+        ("wait_for_reset", Harmless("whether to wait out a rate limit; a model knob")),
+        // Sections.
+        ("directories", Harmless("allow and deny only narrow which paths file tools may touch; the default is unrestricted")),
+        ("hooks", Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks")),
+        ("mcp_servers", Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers")),
+        ("model_pricing", Harmless("prices used for the cost display; display only")),
+        ("permissions", Gated("[permissions]\nallow = [\"curl *\"]\n", "auto-approved bash commands")),
+    ]
+}
+
+#[test]
+fn every_config_key_has_a_project_trust_verdict() {
+    use crate::config_unknown_keys::{HOOK_KEY_PREFIX, TABLE_STEMS, TOP_LEVEL_KEYS};
+    let authority: Vec<&str> = TOP_LEVEL_KEYS
+        .iter()
+        .chain(TABLE_STEMS.iter())
+        .copied()
+        .chain(std::iter::once(HOOK_KEY_PREFIX.trim_end_matches('.')))
+        .collect();
+    let census = project_trust_census();
+    let mut problems = Vec::new();
+    for key in &authority {
+        if !census.iter().any(|(k, _)| k == key) {
+            problems.push(format!(
+                "`{key}` is read from .yoyo.toml but has no project-trust verdict"
+            ));
+        }
+    }
+    for (key, verdict) in &census {
+        if !authority.contains(key) {
+            problems.push(format!("census row `{key}` names a key yoyo does not read"));
+        }
+        if census.iter().filter(|(k, _)| k == key).count() > 1 {
+            problems.push(format!("census row `{key}` appears more than once"));
+        }
+        match verdict {
+            Verdict::Gated(sample, row) => {
+                let grants = project_trust_grants(sample, false, false, false);
+                if !grants.iter().any(|g| g.starts_with(row)) {
+                    problems.push(format!(
+                        "`{key}` is marked Gated as `{row}`, but project_trust_grants lists {grants:?} for {sample:?}"
+                    ));
+                }
+            }
+            Verdict::UngatedLoosening(sample, issue) => {
+                let grants = project_trust_grants(sample, false, false, false);
+                if !grants.is_empty() {
+                    problems.push(format!(
+                        "`{key}` (#{issue}) is now gated ({grants:?}): move its row to Gated"
+                    ));
+                }
+                if *issue == 0 {
+                    problems.push(format!("`{key}` is an ungated loosening with no issue"));
+                }
+            }
+            Verdict::Harmless(reason) => {
+                if reason.trim().is_empty() {
+                    problems.push(format!("`{key}` is marked Harmless with no reason"));
+                }
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "project-trust census (#1296):\n{}",
+        problems.join("\n")
+    );
+}
