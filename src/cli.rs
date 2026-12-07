@@ -1788,6 +1788,54 @@ you. Nothing was executed.\n  Re-run with --trust-project to run it this session
     )
 }
 
+/// Outcome of the project-local `auto_watch` trust gate.
+pub(crate) struct AutoWatchGateOutcome {
+    pub enabled: bool,
+    pub refused: bool,
+}
+
+/// Gate `auto_watch = true` declared by a project-local config.
+///
+/// `auto_watch` arms a command yoyo detects from the project's own files
+/// (`make test`, `npm test`, ...) and runs through `sh -c` after every edit,
+/// with no confirmation. Both the switch and what the command does are then
+/// chosen by whoever wrote the repository, so it is gated exactly as
+/// `notify_command` is: refused only when the loaded config is project-local
+/// and the directory is not trusted. `false` is never "refused".
+pub(crate) fn gate_project_auto_watch(
+    enabled: bool,
+    project_local: bool,
+    trusted: bool,
+) -> AutoWatchGateOutcome {
+    let refused = enabled && project_local && !trusted;
+    AutoWatchGateOutcome {
+        enabled: enabled && !refused,
+        refused,
+    }
+}
+
+/// The stderr block shown when a project-local config's `auto_watch` is refused.
+///
+/// Pure and ANSI-free (the caller applies color). Names the command that would
+/// have been armed when one is detected, through the same display cap the
+/// sibling refusals use. `plain` drops the glyph for screen-reader output.
+pub(crate) fn project_auto_watch_refusal_message(cmd: Option<&str>, plain: bool) -> String {
+    let marker = if plain { "" } else { "⚠ " };
+    let what = match cmd {
+        Some(c) => format!(
+            "\n    auto_watch = true  (would run: {})",
+            hook_command_for_display(c)
+        ),
+        None => "\n    auto_watch = true".to_string(),
+    };
+    format!(
+        "{marker}A project-local .yoyo.toml asked to run this project's test command after every \
+edit. yoyo did not arm it:{what}\n  This config came with the project, not from you. Nothing was \
+executed.\n  Re-run with --trust-project to arm it this session, use /watch to set a command \
+yourself, or use\n  --safe-mode to disable all project customizations."
+    )
+}
+
 /// The note printed when `--trust-project-always` records this directory.
 ///
 /// Names the directory recorded **and the full path of the store file**, because that
@@ -3032,6 +3080,25 @@ directory ({e}); this run is trusted, later runs will not be."
     }
     crate::format::set_notify_command(gated_notify.command);
 
+    // `auto_watch` arms a command taken from the project's own files and runs it
+    // through `sh -c` after every edit, so a project-local `auto_watch = true`
+    // passes the same gate as the hooks and `notify_command` above.
+    let gated_watch = gate_project_auto_watch(
+        crate::config::parse_auto_watch_from_config(&file_config),
+        crate::config::loaded_config_is_project_local(),
+        is_trust_project(),
+    );
+    if gated_watch.refused {
+        crate::watch::set_auto_watch_refused();
+        if !is_quiet() {
+            let msg = project_auto_watch_refusal_message(
+                crate::watch::auto_detect_watch_command().as_deref(),
+                crate::format::is_plain_output(),
+            );
+            eprintln!("{YELLOW}{msg}{RESET}");
+        }
+    }
+
     let mut result = Some(Config {
         model: mc.model,
         api_key: mc.api_key,
@@ -3071,7 +3138,7 @@ directory ({e}); this run is trusted, later runs will not be."
         audit: of.audit,
         print_system_prompt: of.print_system_prompt,
         print_mode: of.print_mode,
-        auto_watch: crate::config::parse_auto_watch_from_config(&file_config),
+        auto_watch: gated_watch.enabled,
         allowed_tools: collect_repeatable_flag(args, "--allowed-tools")
             .iter()
             .flat_map(|v| v.split(','))
@@ -7177,6 +7244,46 @@ command = "server-two"
     // after a 27s prompt, with zero trust prompts shown. The 3s
     // `LONG_PROMPT_THRESHOLD_SECS` bar delays the spawn; it never prevents it
     // (two sub-3s runs did not fire, which is why the repro needed a long one).
+
+    #[test]
+    fn gate_project_auto_watch_table() {
+        // (enabled, project_local, trusted) -> (armed, refused)
+        let cases = [
+            // The one refusing combination: the repo switched it on and the
+            // user has not vouched for this directory.
+            (true, true, false, false, true),
+            (true, true, true, true, false),
+            // Home/XDG config: the user's own file, never gated.
+            (true, false, false, true, false),
+            (true, false, true, true, false),
+            // Off is off everywhere, and is never reported as a refusal.
+            (false, true, false, false, false),
+            (false, true, true, false, false),
+            (false, false, false, false, false),
+            (false, false, true, false, false),
+        ];
+        for (enabled, project_local, trusted, armed, refused) in cases {
+            let out = gate_project_auto_watch(enabled, project_local, trusted);
+            assert_eq!(
+                (out.enabled, out.refused),
+                (armed, refused),
+                "enabled={enabled} project_local={project_local} trusted={trusted}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_watch_refusal_names_the_command_and_the_ways_out() {
+        let msg = project_auto_watch_refusal_message(Some("make test"), false);
+        assert!(msg.contains("would run: make test"), "{msg}");
+        assert!(msg.contains("Nothing was executed"), "{msg}");
+        assert!(msg.contains("--trust-project"), "{msg}");
+        assert!(msg.contains("--safe-mode"), "{msg}");
+        let none = project_auto_watch_refusal_message(None, true);
+        assert!(none.contains("auto_watch = true"), "{none}");
+        assert!(!none.contains("would run"), "{none}");
+        assert!(!none.contains('⚠'), "plain output carries no glyph: {none}");
+    }
 
     #[test]
     fn gate_project_notify_command_table() {
