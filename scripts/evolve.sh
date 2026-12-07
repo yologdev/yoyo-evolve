@@ -648,6 +648,42 @@ fi
 # skill packages at runtime without vendoring them into this repo.
 YOYO_SKILL_FLAGS=(--skills ./skills)
 
+# ── Project trust, for auto_watch only ──
+# This checkout is the project itself. Its .yoyo.toml sets auto_watch, which
+# yoyo arms from a project-local config only in a trusted directory (#1289),
+# and a session cannot answer the trust prompt. --trust-project is the answer.
+# But trust is project-wide: it would also apply hooks, MCP servers,
+# notify_command, base_url, auto_edit, permissions.allow, .yoyo/skills,
+# .yoyo/commands, .yoyo/goal_verify.md and project agent files. None of those
+# exist here today, and neither .yoyo.toml nor .yoyo/ is a protected path, so
+# the flag is passed only while that stays true. If any of them appears, the
+# session runs untrusted (no auto-watch) and says so; the keeper decides.
+# The match on .yoyo.toml is a plain word search, comments included, so it can
+# only err toward not trusting.
+project_trust_extras() {
+    local found=""
+    local path
+    for path in .yoyo/skills .yoyo/commands .yoyo/agents .claude/agents .yoyo/goal_verify.md; do
+        if [ -e "$path" ]; then
+            found="$found $path"
+        fi
+    done
+    if [ -f .yoyo.toml ]; then
+        local words
+        words=$(grep -o -i -E 'hooks|mcp|notify_command|base_url|auto_edit|permissions' .yoyo.toml | sort -u | tr '\n' ' ' || true)
+        if [ -n "$words" ]; then
+            found="$found .yoyo.toml:[ $words]"
+        fi
+    fi
+    printf '%s' "$found"
+}
+YOYO_TRUST_EXTRAS=$(project_trust_extras)
+if [ -z "$YOYO_TRUST_EXTRAS" ]; then
+    YOYO_SKILL_FLAGS=(--trust-project "${YOYO_SKILL_FLAGS[@]}")
+else
+    echo "::warning::not passing --trust-project: the project now carries more than auto_watch that trust would apply:$YOYO_TRUST_EXTRAS. Sessions run without auto-watch until the keeper reviews it."
+fi
+
 setup_external_skills() {
     local specs="${YOYO_EXTERNAL_SKILLS:-yoyo-operator-skill|https://github.com/yologdev/yoyo-operator-skill.git|main}"
     local base_dir="${YOYO_EXTERNAL_SKILLS_DIR:-.yoyo/external-skills}"
