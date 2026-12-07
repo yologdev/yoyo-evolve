@@ -2188,6 +2188,30 @@ The three reason texts are the deleted check's, word for word.
 
 **Remaining for #1202:** 33 text checks in `SAFETY_CHECKS`. Next git candidates, each needing its own verdict (not in this slice): `git checkout -- .`, `git restore .`, `git stash drop|clear`. Also still open from Day 281: `hard_deny.rs`'s own WRAPPERS copy and the `git -C D blame f` false refusal.
 
+### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`) — Day 282 (Part of #1202 step 3, third slice): whole-tree `git checkout` / `git restore` discards get a verdict on argv
+
+**The plan's premise was wrong, recorded rather than smoothed over.** The task said to port and delete the `SAFETY_CHECKS` text check for `git checkout -- .` / `git restore .`. There was none: `git log -S'checkout -- .'` and `-S'restore .'` over `src/safety.rs` and `src/safety/` find nothing, and on the parent commit `analyze_bash_command` passed every shape below. The second slice's handoff did say "each needing its own verdict first"; the plan read that as a port. So this slice adds verdicts and deletes nothing; `src/safety.rs` is unchanged (no `tests/module_size.rs` edit), and 33 text checks remain.
+
+**What it does.** `git_reason` gets two arms. The decisions, in user terms:
+- `git checkout` asks when any operand (non-option words before `--`, every word after it) is a whole-tree pathspec (`whole_tree_pathspec`: only `.`/`..`/empty parts, so `.`, `./`, `..`, `/`; the quoted glob `*`; any of those behind `:/` or `:(top)`): `git checkout -- .`, `git checkout .`, `git checkout HEAD -- .`, `git checkout main -- .` (`.` is never a valid branch name). It also asks on `-f`/`--force` (a short cluster, letters after `b`/`B` being the new branch name), which drops local edits to switch.
+- `git restore` asks on a whole-tree pathspec when the working tree is touched: the default, or `--worktree`/`-W`. `--staged`/`-S` alone only unstages, so `git restore --staged .` passes; `-SW .` asks. Letters after `s` are `-s`'s tree.
+- Passes on purpose: a named file or folder (`git checkout -- src/main.rs`, `git checkout -- src/`), the scoped revert agents use most; branch switches; `git checkout -`; mentions (echo, commit message). Unknown spellings keep passing, as before. Not covered: `git stash drop|clear` (not in any check; still needs its own verdict).
+- Known cost, the same as for a quoted recursive rm: `command_line_argument` re-reads a quoted argument as a command line, so `grep -r 'git checkout -- .' docs` asks. Pinned in the test.
+
+Reasons: `CHECKOUT_DISCARD_REASON`, `CHECKOUT_FORCE_REASON`, `RESTORE_DISCARD_REASON` ("Discard detected: … overwrites uncommitted changes in every file under the path, and git keeps no copy").
+
+**Who this reaches.** REPL users are now asked before these run, like `git reset --hard`; `-p` without `--yes` refuses them (`warned_policy`). The evolve loop pipes its prompt on stdin with no `-p`, so its policy is Run and the harness's "revert with `git checkout -- .`" instruction still runs. `/undo` and `yoyo undo --all` call git through `run_git`, not the bash tool, so they are untouched.
+
+**Census:** 53 distinct `git [-C x] checkout|restore …` spellings grepped from src/, tests/, scripts/, skills/, docs/ and the top-level docs, judged by `analyze_bash_command` on the parent commit and on this one. 15 flipped, all pass → ask, all intended; outside this slice's own test rows the only flipping spelling in the tree is `git checkout -- .` (scripts/evolve.sh, skills/evolve, docs, comments in commands_risk.rs/commands_git.rs). No row flipped ask → pass.
+
+**Control** (atomic mutate→run→restore, `NEUTERED` marker): both new arms neutered → 2 tests failed by name, `whole_tree_discards_are_judged_on_argv` and `discard_reasons_name_the_command`; 7415 others passed. Restored: full `cargo test` green, 0 markers.
+
+**Also fixed:** `argv_check_command`'s doc said "`None` also when `cmd` cannot be parsed: the text check, which still runs, decides those". The text rm check was deleted on Day 281, and a parse error does not make it `None` (recovered commands are walked, `a_parse_error_still_asks_on_the_recovered_commands`). It now says that, and that a command `split_words` cannot split is skipped and left to the remaining `SAFETY_CHECKS`.
+
+**Superseded claim, recorded rather than erased:** the second slice's "Remaining" line listed `git checkout -- .` and `git restore .` as candidates to port; they had no text check to port and now have argv verdicts.
+
+**Remaining for #1202:** 33 text checks in `SAFETY_CHECKS`; `git stash drop|clear` needs a verdict; `hard_deny.rs`'s own WRAPPERS copy; the `git -C D blame f` false refusal.
+
 ### `src/tools.rs` + `src/persist_offer_tests.rs` — Day 279 (18:44, #1276): the "always" save offer is built from the command
 
 The bash confirm closure offered to save `simplify_command_pattern(cmd)` where `cmd` is the confirm text, which for a warned command is `⚠️  {warning}\nCommand: {command}`; a visitor saved `⚠️ Unanalyzable*`. Now `persist_offer_pattern(confirm_text)` builds the pattern from `warned_command(confirm_text)` and returns `None` when `unanalyzable_reason` is `Some`, so an unreadable command gets no offer. `warned_confirm_text` is the confirm text's single producer (execute and the tests). **Measured answer to the issue's question 2:** the saved junk pattern approves nothing. It does not glob-match (one space after the emoji vs the warning's two); a hand-fixed two-space spelling glob-matches but `PermissionConfig::check`'s wildcard guards refuse it; and `pre_prompt_route` asks for any unanalyzable command whatever the allow verdict or session "always". All three layers are pinned in `saved_warning_text_pattern_approves_nothing`. Not changed: a saved pattern for a readable *warned* command (`chmod -R*`) still cannot approve a warned command (the whole-text check sees the wrapped string), only unwarned ones — the offer is honest about the command, not about that limit. Register 5408 -> 5421.

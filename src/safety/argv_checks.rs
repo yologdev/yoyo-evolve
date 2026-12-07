@@ -84,9 +84,12 @@ pub(crate) fn unwrap_wrappers(words: &[Word], depth: usize) -> Unwrapped {
     }
 }
 
-/// Why a recursive `rm` in `cmd` is destructive, judged on each simple
-/// command's argv. `None` also when `cmd` cannot be parsed: the text check,
-/// which still runs, decides those.
+/// Why a recursive `rm` or a history- or edit-discarding `git` in `cmd` is
+/// destructive, judged on each simple command's argv. A parse error does not
+/// make this `None`: the commands the parser recovered are still walked (and
+/// `bash_parse::unanalyzable_reason` keeps a parse-error line from an allow
+/// rule or a session "always"). A command `split_words` cannot split is
+/// skipped here and left to the remaining `SAFETY_CHECKS`.
 ///
 /// Past the depth cap it fails closed with a reason naming the cap, unless
 /// `bash_parse::unanalyzable_reason` already asks about `cmd` (it reads `sh -c`
@@ -142,7 +145,7 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
         .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
 }
 
-/// Every argv family: recursive rm, then git's history-discarding forms.
+/// Every argv family: recursive rm, then git's history- and edit-discarding forms.
 fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
     rm_reason(argv, pwd_trusted).or_else(|| git_reason(argv))
 }
@@ -194,8 +197,80 @@ fn git_reason(argv: &[String]) -> Option<String> {
             .then(|| {
                 "git clean with force: removes untracked files that cannot be recovered".to_string()
             }),
+        "checkout" => git_checkout_reason(opts, after).map(str::to_string),
+        "restore" => git_restore_discards(opts, after).then(|| RESTORE_DISCARD_REASON.to_string()),
         _ => None,
     }
+}
+
+pub(super) const CHECKOUT_DISCARD_REASON: &str = "Discard detected: 'git checkout -- .' \
+     overwrites uncommitted changes in every file under the path, and git keeps no copy";
+pub(super) const CHECKOUT_FORCE_REASON: &str = "Discard detected: 'git checkout --force' \
+     throws away uncommitted changes to switch branches, and git keeps no copy";
+pub(super) const RESTORE_DISCARD_REASON: &str = "Discard detected: 'git restore .' \
+     overwrites uncommitted changes in every file under the path, and git keeps no copy";
+
+/// #1202 step 3, third slice: a pathspec that covers the whole working
+/// folder or more, so a discard through it loses every uncommitted edit:
+/// `.`, `./`, `..`, `/` (only `.`/`..` parts), the glob `*` (git matches it
+/// itself when quoted), and the repo-root magic `:/` or `:(top)` before any
+/// of those. A named file or folder (`src/`, `a.rs`) is a scoped revert and
+/// passes; an unknown spelling keeps passing, as before this slice.
+fn whole_tree_pathspec(word: &str) -> bool {
+    let w = match word
+        .strip_prefix(":/")
+        .or_else(|| word.strip_prefix(":(top)"))
+    {
+        Some("") => ".",
+        Some(rest) => rest,
+        None => word,
+    };
+    w == "*" || (!w.is_empty() && w.split('/').all(|c| matches!(c, "" | "." | "..")))
+}
+
+/// The operands of a subcommand: words before `--` that are not options,
+/// then every word after it.
+fn operands<'a>(opts: &'a [String], after: &'a [String]) -> impl Iterator<Item = &'a String> {
+    let after = after.get(1..).unwrap_or(&[]);
+    opts.iter().filter(|a| !a.starts_with('-')).chain(after)
+}
+
+/// `git checkout` that overwrites the working tree: a whole-tree pathspec
+/// (`git checkout -- .`, `git checkout .`, `git checkout main -- .`; `.` can
+/// never be a branch name), or `-f`/`--force`, which drops local edits to
+/// switch. Switching branches and reverting one named path pass.
+fn git_checkout_reason(opts: &[String], after: &[String]) -> Option<&'static str> {
+    if operands(opts, after).any(|a| whole_tree_pathspec(a)) {
+        return Some(CHECKOUT_DISCARD_REASON);
+    }
+    opts.iter()
+        .any(|a| {
+            if a.starts_with("--") {
+                long_flag(a, "--force")
+            } else {
+                // `-b NAME`/`-B NAME`: letters after them are the name.
+                a.starts_with('-') && short_cluster_has(a, 'f', &['b', 'B'])
+            }
+        })
+        .then_some(CHECKOUT_FORCE_REASON)
+}
+
+/// `git restore` over a whole-tree pathspec that touches the working tree:
+/// the default, or `--worktree`/`-W`. `--staged`/`-S` alone only unstages
+/// (the edits stay in the files), so `git restore --staged .` passes.
+fn git_restore_discards(opts: &[String], after: &[String]) -> bool {
+    // `-s TREE` takes a value: letters after `s` are it.
+    let has = |long: &str, short: char| {
+        opts.iter().any(|a| {
+            if a.starts_with("--") {
+                long_flag(a, long)
+            } else {
+                a.starts_with('-') && short_cluster_has(a, short, &['s'])
+            }
+        })
+    };
+    let worktree = has("--worktree", 'W') || !has("--staged", 'S');
+    worktree && operands(opts, after).any(|a| whole_tree_pathspec(a))
 }
 
 /// `-ufq` contains `f` as a flag; letters after a value-taking letter in

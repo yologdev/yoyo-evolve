@@ -304,3 +304,89 @@ fn analyze_bash_command_refuses_every_row() {
         assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
     }
 }
+
+/// #1202 step 3, third slice: whole-tree discards. These overwrite
+/// uncommitted edits in every file under the path, and git keeps no copy.
+/// Before this slice no check flagged any of them.
+const DISCARD_MUST_FLAG: &[&str] = &[
+    "git checkout -- .",
+    "git checkout .",
+    "git checkout HEAD -- .",
+    "git checkout main -- .",
+    "git checkout -- :/",
+    "git checkout -- ./",
+    "git checkout -- ..",
+    "git checkout -- '*'",
+    "git -C repo checkout -- .",
+    "git checkout -f main",
+    "git checkout --force main",
+    "git restore .",
+    "git restore -- .",
+    "git restore --worktree .",
+    "git restore -W .",
+    "git restore --staged --worktree .",
+    "git restore -SW .",
+    "git restore --source=HEAD~1 .",
+    "git restore -s HEAD :/",
+    "cd sub && git restore .",
+    "sudo git checkout -- .",
+    "bash -c 'git restore .'",
+];
+
+/// Scoped reverts, the index-only restore, branch switches and mentions.
+const DISCARD_MUST_PASS: &[&str] = &[
+    "git checkout -- src/main.rs",
+    "git checkout -- src/",
+    "git checkout main",
+    "git checkout -b feature",
+    "git checkout -",
+    "git restore src/lib.rs",
+    "git restore --staged .",
+    "git restore -S .",
+    "git restore --staged -- .",
+    "echo \"git checkout -- .\"",
+    "git commit -m \"undo with git restore .\"",
+];
+
+#[test]
+fn whole_tree_discards_are_judged_on_argv() {
+    let missed: Vec<&str> = DISCARD_MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).is_none())
+        .collect();
+    assert!(missed.is_empty(), "argv discard check missed: {missed:?}");
+    let flagged: Vec<(&str, String)> = DISCARD_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(
+        flagged.is_empty(),
+        "discard near-misses flagged: {flagged:?}"
+    );
+    for c in DISCARD_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in DISCARD_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+    // The documented cost of `command_line_argument`, the same as for a
+    // quoted recursive rm: a grep for a quoted discard asks too.
+    assert!(argv_check_command("grep -r 'git checkout -- .' docs").is_some());
+}
+
+#[test]
+fn discard_reasons_name_the_command() {
+    assert_eq!(
+        argv_check_command("git checkout -- .").as_deref(),
+        Some(CHECKOUT_DISCARD_REASON)
+    );
+    assert_eq!(
+        argv_check_command("git checkout -f main").as_deref(),
+        Some(CHECKOUT_FORCE_REASON)
+    );
+    assert_eq!(
+        argv_check_command("git restore .").as_deref(),
+        Some(RESTORE_DISCARD_REASON)
+    );
+}
