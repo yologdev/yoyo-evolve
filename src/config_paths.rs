@@ -549,7 +549,7 @@ pub(crate) fn project_trust_grants(
         .allow
         .is_empty()
     {
-        grants.push("auto-approved bash commands (permissions.allow)");
+        grants.push("permissions.allow (auto-approved bash commands)");
     }
 
     // A file the TOML parser rejects configures nothing through any reader below,
@@ -634,6 +634,29 @@ pub(crate) fn project_trust_grants(
     }
 
     grants
+}
+
+/// A project `.yoyo.toml` that sets every key [`project_trust_grants`] gates, so it
+/// returns every config row. Kept complete by
+/// `every_trust_grant_list_names_every_trust_prompt_row`, whose own fixture comes from
+/// the per-key trust census: a newly gated key missing here fails that test by name.
+const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
+notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nhooks.pre.bash = \"x\"\n\
+[permissions]\nallow = [\"x\"]\n";
+
+/// What trusting a project turns on, as one comma list (#1292): each
+/// [`project_trust_grants`] row's name (its text before the " (" gloss), in the trust
+/// prompt's order, plus project agent definitions ([`project_agents_grant`]'s row,
+/// whose text carries a count). The single authority for `--trust-project` help and the
+/// two trust-store messages in `cli.rs`, so the next gated key cannot miss them.
+pub(crate) fn trust_grant_list() -> String {
+    let mut names: Vec<&str> = project_trust_grants(EVERY_GATED_KEY, true, true, true)
+        .into_iter()
+        .map(|row| row.split(" (").next().unwrap_or(row))
+        .collect();
+    names.push("agent definitions in .yoyo/agents/ or .claude/agents/");
+    let last = names.pop().unwrap_or_default();
+    format!("{} and {last}", names.join(", "))
 }
 
 /// Outcome of the project-local `auto_edit` trust gate (#1296).

@@ -648,7 +648,7 @@ fn test_project_trust_grants_detects_each_privilege_shape() {
     // Only the *granting* half of [permissions].
     assert_eq!(
         project_trust_grants("[permissions]\nallow = [\"curl *\"]\n", false, false, false),
-        vec!["auto-approved bash commands (permissions.allow)"]
+        vec!["permissions.allow (auto-approved bash commands)"]
     );
     // Shell hooks, in both the dotted-key and section shapes.
     assert_eq!(
@@ -829,7 +829,7 @@ fn test_trust_prompt_text_names_the_directory_grants_and_all_three_answers() {
 
 #[test]
 fn test_trust_prompt_text_plain_drops_glyphs_and_em_dashes() {
-    let grants = ["auto-approved bash commands (permissions.allow)"];
+    let grants = ["permissions.allow (auto-approved bash commands)"];
     let plain = trust_prompt_text(&p("/home/me/proj"), &grants, true);
 
     assert!(
@@ -1348,7 +1348,7 @@ fn project_trust_census() -> Vec<(&'static str, Verdict)> {
         ("hooks", Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks")),
         ("mcp_servers", Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers")),
         ("model_pricing", Harmless("prices used for the cost display; display only")),
-        ("permissions", Gated("[permissions]\nallow = [\"curl *\"]\n", "auto-approved bash commands")),
+        ("permissions", Gated("[permissions]\nallow = [\"curl *\"]\n", "permissions.allow")),
     ]
 }
 
@@ -1409,4 +1409,65 @@ fn every_config_key_has_a_project_trust_verdict() {
         "project-trust census (#1296):\n{}",
         problems.join("\n")
     );
+}
+
+// === #1292: every list of what trust grants names every row the prompt can show ===
+// The fixture is built from the census above (every `Gated` sample, sections last),
+// not typed here, so a key that becomes gated joins the population with no edit to
+// this test. The row's user-facing name is its text before the " (" gloss.
+#[test]
+fn every_trust_grant_list_names_every_trust_prompt_row() {
+    let mut samples: Vec<&str> = project_trust_census()
+        .iter()
+        .filter_map(|(_, v)| match v {
+            Verdict::Gated(sample, _) => Some(*sample),
+            _ => None,
+        })
+        .collect();
+    samples.sort_by_key(|s| s.starts_with('['));
+    let fixture = samples.concat();
+    let rows = project_trust_grants(&fixture, true, true, true);
+    // Anti-vacuous: the two keys #1292 is about must really be in the population.
+    assert!(
+        rows.iter().any(|r| r.starts_with("auto_watch"))
+            && rows.iter().any(|r| r.starts_with("auto_edit")),
+        "fixture must offer auto_watch and auto_edit: {rows:?}"
+    );
+    let flat = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let help = flat(crate::help::cli_help_text());
+    let start = help
+        .find("--trust-project ")
+        .expect("help has --trust-project");
+    let end = help
+        .find("--trust-project-always")
+        .expect("help has -always");
+    let surfaces = [
+        (
+            "trust_remembered_message",
+            flat(crate::cli::trust_remembered_message(
+                std::path::Path::new("/p"),
+                std::path::Path::new("/s"),
+                true,
+            )),
+        ),
+        (
+            "trusted_by_store_message",
+            flat(crate::cli::trusted_by_store_message(
+                std::path::Path::new("/p"),
+                Some(std::path::Path::new("/s")),
+                true,
+            )),
+        ),
+        ("--trust-project help", help[start..end].to_string()),
+    ];
+    let mut missing = Vec::new();
+    for row in &rows {
+        let name = row.split(" (").next().unwrap_or(row);
+        for (surface, text) in &surfaces {
+            if !text.contains(name) {
+                missing.push(format!("{surface} omits `{name}`"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "#1292:\n{}", missing.join("\n"));
 }
