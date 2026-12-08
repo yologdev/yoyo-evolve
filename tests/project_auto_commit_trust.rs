@@ -341,9 +341,14 @@ fn an_untrusted_project_cannot_turn_on_auto_commit_and_a_trusted_one_can() {
             .contains("auto_commit (git add -A and a commit after each turn"),
         "the trust prompt should list auto_commit:\n{u}"
     );
+    // #1296 B: answered no, the allowlist drops the key and names it on one
+    // line. Superseded, recorded rather than erased: until then this row
+    // asserted the per-key `REFUSAL`, which the dropped key no longer reaches.
     assert!(
-        untrusted.terminal.contains(REFUSAL),
-        "answered no, the refusal should say auto_commit was not turned on:\n{u}"
+        untrusted
+            .terminal
+            .contains("auto_commit: this directory is not trusted"),
+        "answered no, the notice should say auto_commit was ignored:\n{u}"
     );
 
     let t = trusted.ctx();
@@ -354,6 +359,10 @@ fn an_untrusted_project_cannot_turn_on_auto_commit_and_a_trusted_one_can() {
     assert!(
         !trusted.terminal.contains(REFUSAL),
         "trusted, must not refuse:\n{t}"
+    );
+    assert!(
+        !trusted.terminal.contains("this directory is not trusted"),
+        "trusted, nothing ignored:\n{t}"
     );
     assert_eq!(
         trusted.commits_after,

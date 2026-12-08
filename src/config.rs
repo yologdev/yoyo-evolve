@@ -1627,7 +1627,7 @@ static SUB_AGENT_MODEL: std::sync::OnceLock<Option<String>> = std::sync::OnceLoc
 /// `load_config_file`'s search. `OnceLock::set` keeps the FIRST writer, matching
 /// `LOADED_CONFIG_PATH` directly above: the session acts on one config file and
 /// re-recording a later read would change provenance the session already used.
-fn record_sub_agent_model(map: &HashMap<String, String>) {
+pub(crate) fn record_sub_agent_model(map: &HashMap<String, String>) {
     let _ = SUB_AGENT_MODEL.set(parse_sub_agent_model(map));
 }
 
@@ -1799,9 +1799,9 @@ fn accept_loaded_config(
     crate::config_value::warn_unreadable_values_once(shown, &content); // #1177
     crate::config_paths::warn_home_config_shadow_once(); // Day 253: two user-level files
     record_loaded_config_path(path);
-    let map = parse_config_file(&content);
-    record_sub_agent_model(&map);
-    (map, content)
+    // `sub_agent_model` is recorded by `config_paths::apply_project_trust_view`
+    // once the trust verdict is known (#1296 B), not here at load time.
+    (parse_config_file(&content), content)
 }
 
 // ---------------------------------------------------------------------------

@@ -541,3 +541,62 @@ fn the_project_chosen_host_gets_nothing_untrusted_and_requests_trusted() {
         }
     }
 }
+
+/// #1296 B, the breaking-change notice at the binary: an untrusted project that
+/// sets `provider` and `model` (and `quiet = true`, so the run is as quiet as a
+/// project can make it) gets one stderr line naming them and the remedy; a
+/// trusted run of the same file gets none. Piped `-p`, the run that sees no
+/// trust prompt and used to hear nothing. The user's provider is by flag and
+/// its host unreachable, so neither run sends anything anywhere.
+#[test]
+fn an_untrusted_projects_provider_and_model_are_named_as_ignored_even_when_quiet() {
+    const NOTICE: &str = "ignored model, provider: this directory is not trusted";
+    let mut runs = Vec::new();
+    for trusted in [false, true] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let proj = tmp.path().join("proj");
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            proj.join(".yoyo.toml"),
+            "quiet = true\nprovider = \"openai\"\nmodel = \"project-model\"\n",
+        )
+        .unwrap();
+        let mut args = vec![
+            "--provider",
+            "custom",
+            "--model",
+            "x",
+            "--base-url",
+            "http://127.0.0.1:1/v1",
+            "--no-update-check",
+        ];
+        if trusted {
+            args.push("--trust-project");
+        }
+        args.extend(["-p", "hi"]);
+        let out = Command::new(env!("CARGO_BIN_EXE_yoyo"))
+            .args(&args)
+            .current_dir(&proj)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("NO_COLOR", "1")
+            .env("API_KEY", "canary-not-a-key")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run yoyo");
+        runs.push((trusted, String::from_utf8_lossy(&out.stderr).into_owned()));
+    }
+    for (trusted, err) in &runs {
+        let lines = err.lines().filter(|l| l.contains(NOTICE)).count();
+        if *trusted {
+            assert_eq!(lines, 0, "trusted: nothing is ignored\n{err}");
+        } else {
+            assert_eq!(lines, 1, "untrusted: exactly one notice line\n{err}");
+            assert!(err.contains("--trust-project"), "names the remedy\n{err}");
+        }
+    }
+}

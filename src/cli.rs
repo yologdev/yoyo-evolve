@@ -2717,6 +2717,13 @@ directory ({e}); this run is trusted, later runs will not be."
             }
         }
     }
+    // #1296 B: from here on an untrusted project's file is its Harmless keys only.
+    // Every read above this line is a Harmless key (or the trust prompt's own).
+    let (file_config, raw_config_content) = crate::config_paths::apply_project_trust_view(
+        file_config,
+        raw_config_content,
+        crate::config::loaded_config_is_project_local() && !is_trust_project(),
+    );
 
     // Validate that flags requiring values actually have them
     let flags_needing_values = FLAGS_NEEDING_VALUES;

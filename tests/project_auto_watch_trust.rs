@@ -86,6 +86,13 @@ fn an_untrusted_project_cannot_arm_auto_watch() {
         o.stderr
     );
     assert!(!o.marker_written, "the project's command ran");
+    // #1296 B: the key is dropped by the allowlist and named on one line.
+    assert!(
+        o.stderr
+            .contains("ignored auto_watch: this directory is not trusted"),
+        "notice expected:\n{}",
+        o.stderr
+    );
 }
 
 #[test]

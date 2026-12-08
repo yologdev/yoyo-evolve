@@ -23,6 +23,10 @@ use std::os::fd::FromRawFd;
 use std::process::{Command, Stdio};
 
 const REFUSAL: &str = "asked yoyo to write and edit files without asking";
+/// #1296 B: an untrusted project's `auto_edit` never reaches the gate above;
+/// the allowlist drops it and names it on one line. Superseded, recorded
+/// rather than erased: the untrusted rows below asserted `REFUSAL` until then.
+const IGNORED: &str = "ignored auto_edit: this directory is not trusted";
 
 /// Run yoyo piped in a temp project. `project_toml` / `home_toml` become
 /// `<proj>/.yoyo.toml` and `<home>/.yoyo.toml` when given. Returns what yoyo wrote to the terminal.
@@ -104,15 +108,15 @@ fn run(project_toml: Option<&str>, home_toml: Option<&str>, extra: &[&str]) -> S
 #[test]
 fn an_untrusted_project_cannot_turn_on_auto_edit() {
     let err = run(Some("auto_edit = true\n"), None, &[]);
-    assert!(err.contains(REFUSAL), "refusal expected:\n{err}");
-    assert!(err.contains("auto_edit = true"), "names the key:\n{err}");
+    assert!(err.contains(IGNORED), "notice expected:\n{err}");
+    assert!(err.contains("--trust-project"), "names the remedy:\n{err}");
 }
 
 #[test]
 fn every_truthy_spelling_is_gated() {
     for v in ["1", "\"yes\"", "\"on\""] {
         let err = run(Some(&format!("auto_edit = {v}\n")), None, &[]);
-        assert!(err.contains(REFUSAL), "auto_edit = {v}:\n{err}");
+        assert!(err.contains(IGNORED), "auto_edit = {v}:\n{err}");
     }
 }
 
@@ -120,6 +124,7 @@ fn every_truthy_spelling_is_gated() {
 fn trust_project_allows_it_without_a_refusal() {
     let err = run(Some("auto_edit = true\n"), None, &["--trust-project"]);
     assert!(!err.contains(REFUSAL), "trusted, must not refuse:\n{err}");
+    assert!(!err.contains(IGNORED), "trusted, nothing ignored:\n{err}");
 }
 
 #[test]
@@ -137,6 +142,10 @@ fn the_users_own_home_config_is_never_gated() {
     assert!(
         !err.contains(REFUSAL),
         "home config, must not refuse:\n{err}"
+    );
+    assert!(
+        !err.contains(IGNORED),
+        "home config is never filtered:\n{err}"
     );
 }
 

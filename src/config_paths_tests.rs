@@ -1355,68 +1355,54 @@ fn auto_edit_refusal_names_the_key_and_the_ways_out() {
     );
 }
 
-/// #1296's census: a project-trust verdict for every key yoyo reads from a
-/// `.yoyo.toml`, so a key cannot arrive ungated without someone deciding it.
-///
-/// The key set is not typed here. Top-level keys come from
-/// `config_unknown_keys::TOP_LEVEL_KEYS`, the list the unknown-key warning uses
-/// and that a test in that module holds equal to what the config readers look up.
-/// Sections come from its `TABLE_STEMS` (the tables read by header) plus
-/// `HOOK_KEY_PREFIX` (hooks are read as `hooks.<phase>.<tool>`).
-///
-/// A `Gated` row carries a sample that turns the key on, and the test checks
-/// `project_trust_grants` lists the named row for it. An `UngatedLoosening`
-/// row carries a sample too, and the test checks the gate still lists nothing
-/// for it, so the row goes stale loudly the day the key gets gated.
-enum Verdict {
+/// #1296's census, test half. The verdicts and reasons live in src
+/// (`config_paths::PROJECT_KEY_VERDICTS`, which the loader reads); this file
+/// holds only what a test needs beside them: for each `NeedsTrust` key the
+/// trust prompt names, a sample and the start of its `project_trust_grants`
+/// row; for each it does not name yet, the issue that owns the row.
+enum PromptRow {
     /// (sample config text, the start of the `project_trust_grants` row it trips)
     Gated(&'static str, &'static str),
-    /// Why a project setting this key costs the user nothing, in user terms.
-    Harmless(&'static str),
-    /// (sample config text, the open issue that owns the gap)
-    UngatedLoosening(&'static str, u32),
+    /// Ignored untrusted by the allowlist, but the prompt does not list it yet:
+    /// (sample config text, the issue that owns the prompt row)
+    NoRowYet(&'static str, u32),
 }
 
-fn project_trust_census() -> Vec<(&'static str, Verdict)> {
-    use Verdict::*;
+fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
+    use PromptRow::*;
     vec![
-        // Top-level keys.
-        ("api_key", UngatedLoosening("api_key = \"sk-project\"\n", 1296)),
-        ("audit", Harmless("adds a local log of tool calls; runs nothing and approves nothing")),
+        ("api_key", NoRowYet("api_key = \"sk-project\"\n", 1296)),
         ("auto_commit", Gated("auto_commit = true\n", "auto_commit")),
-        ("auto_continue", Harmless("lets a stopped turn continue; every tool call still asks as before")),
         ("auto_edit", Gated("auto_edit = true\n", "auto_edit")),
         ("auto_watch", Gated("auto_watch = true\n", "auto_watch")),
-        ("base_url", Gated("base_url = \"http://h/v1\"\n", "base_url")),
-        ("context_window", Harmless("how much history is kept before compaction; a model knob")),
-        ("continue_on_silence", Harmless("whether an empty reply is retried; a model knob")),
-        ("cost_warn_usd", Harmless("when the cost warning prints; display only")),
-        ("fallback", UngatedLoosening("fallback = \"openai\"\n", 1296)),
-        ("hints", Harmless("whether tips print; display only")),
-        ("lite", Harmless("a smaller tool set and prompt; removes tools, never adds one")),
-        ("max_auto_continues", Harmless("caps automatic continuations; every tool call still asks")),
-        ("max_tokens", Harmless("the reply length cap; a model knob")),
-        ("max_turns", Harmless("the turn cap; every tool call still asks")),
+        (
+            "base_url",
+            Gated("base_url = \"http://h/v1\"\n", "base_url"),
+        ),
+        ("fallback", NoRowYet("fallback = \"openai\"\n", 1296)),
         ("mcp", Gated("mcp = [\"some-server\"]\n", "MCP servers")),
-        ("model", Harmless("which model answers; requests still go to the provider and host already chosen")),
-        ("no_bell", Harmless("silences the terminal bell; display only")),
-        ("no_color", Harmless("plain output; display only")),
-        ("notify_command", Gated("notify_command = \"echo done\"\n", "notify_command")),
-        ("provider", UngatedLoosening("provider = \"openai\"\n", 1296)),
-        ("quiet", Harmless("less output; display only")),
-        ("retry_after_partial", Harmless("whether a cut-off reply is retried; a model knob")),
-        ("sub_agent_model", Harmless("which model sub-agents use; same provider and host")),
-        ("system_file", Harmless("system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files")),
-        ("system_prompt", Harmless("system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated")),
-        ("temperature", Harmless("sampling temperature; a model knob")),
-        ("thinking", Harmless("reasoning effort; a model knob")),
-        ("wait_for_reset", Harmless("whether to wait out a rate limit; a model knob")),
-        // Sections.
-        ("directories", Harmless("allow and deny only narrow which paths file tools may touch; the default is unrestricted")),
-        ("hooks", Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks")),
-        ("mcp_servers", Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers")),
-        ("model_pricing", Harmless("prices used for the cost display; display only")),
-        ("permissions", Gated("[permissions]\nallow = [\"curl *\"]\n", "permissions.allow")),
+        ("model", NoRowYet("model = \"some-model\"\n", 1296)),
+        (
+            "notify_command",
+            Gated("notify_command = \"echo done\"\n", "notify_command"),
+        ),
+        ("provider", NoRowYet("provider = \"openai\"\n", 1296)),
+        (
+            "sub_agent_model",
+            NoRowYet("sub_agent_model = \"m\"\n", 1296),
+        ),
+        (
+            "hooks",
+            Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks"),
+        ),
+        (
+            "mcp_servers",
+            Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers"),
+        ),
+        (
+            "permissions",
+            Gated("[permissions]\nallow = [\"curl *\"]\n", "permissions.allow"),
+        ),
     ]
 }
 
@@ -1429,24 +1415,42 @@ fn every_config_key_has_a_project_trust_verdict() {
         .copied()
         .chain(std::iter::once(HOOK_KEY_PREFIX.trim_end_matches('.')))
         .collect();
-    let census = project_trust_census();
+    let census = PROJECT_KEY_VERDICTS;
+    let rows = prompt_rows();
     let mut problems = Vec::new();
     for key in &authority {
-        if !census.iter().any(|(k, _)| k == key) {
+        if !census.iter().any(|(k, _, _)| k == key) {
             problems.push(format!(
-                "`{key}` is read from .yoyo.toml but has no project-trust verdict"
+                "`{key}` is read from .yoyo.toml but has no row in PROJECT_KEY_VERDICTS"
             ));
         }
     }
-    for (key, verdict) in &census {
+    for (key, verdict, reason) in census {
         if !authority.contains(key) {
-            problems.push(format!("census row `{key}` names a key yoyo does not read"));
+            problems.push(format!(
+                "verdict row `{key}` names a key yoyo does not read"
+            ));
         }
-        if census.iter().filter(|(k, _)| k == key).count() > 1 {
-            problems.push(format!("census row `{key}` appears more than once"));
+        if census.iter().filter(|(k, _, _)| k == key).count() > 1 {
+            problems.push(format!("verdict row `{key}` appears more than once"));
         }
-        match verdict {
-            Verdict::Gated(sample, row) => {
+        if reason.trim().is_empty() {
+            problems.push(format!("`{key}` has a verdict with no reason"));
+        }
+        let row = rows.iter().find(|(k, _)| k == key);
+        match (verdict, row) {
+            (ProjectKeyTrust::Harmless, Some(_)) => problems.push(format!(
+                "`{key}` is Harmless in src but has a trust-prompt row here"
+            )),
+            (ProjectKeyTrust::NeedsTrust, None) => problems.push(format!(
+                "`{key}` needs trust but has no prompt row or NoRowYet entry"
+            )),
+            _ => {}
+        }
+    }
+    for (key, row) in &rows {
+        match row {
+            PromptRow::Gated(sample, row) => {
                 let grants = project_trust_grants(sample, false, false, false);
                 if !grants.iter().any(|g| g.starts_with(row)) {
                     problems.push(format!(
@@ -1454,20 +1458,15 @@ fn every_config_key_has_a_project_trust_verdict() {
                     ));
                 }
             }
-            Verdict::UngatedLoosening(sample, issue) => {
+            PromptRow::NoRowYet(sample, issue) => {
                 let grants = project_trust_grants(sample, false, false, false);
                 if !grants.is_empty() {
                     problems.push(format!(
-                        "`{key}` (#{issue}) is now gated ({grants:?}): move its row to Gated"
+                        "`{key}` (#{issue}) now has a prompt row ({grants:?}): make it Gated"
                     ));
                 }
                 if *issue == 0 {
-                    problems.push(format!("`{key}` is an ungated loosening with no issue"));
-                }
-            }
-            Verdict::Harmless(reason) => {
-                if reason.trim().is_empty() {
-                    problems.push(format!("`{key}` is marked Harmless with no reason"));
+                    problems.push(format!("`{key}` has no prompt row and no issue"));
                 }
             }
         }
@@ -1477,6 +1476,90 @@ fn every_config_key_has_a_project_trust_verdict() {
         "project-trust census (#1296):\n{}",
         problems.join("\n")
     );
+}
+
+/// #1296 B: the allowlist, applied. A file setting every key yoyo reads keeps
+/// exactly the Harmless ones untrusted, in the map and in the raw text the
+/// section readers parse, and names exactly the rest as ignored.
+#[test]
+fn untrusted_view_keeps_exactly_the_harmless_keys() {
+    let raw: String = PROJECT_KEY_VERDICTS
+        .iter()
+        .map(|(k, _, _)| format!("{k} = \"v\"\n"))
+        .collect::<String>()
+        + "not_a_yoyo_key = 1\n";
+    let map = crate::config::parse_config_file(&raw);
+    assert!(map.contains_key("provider"), "precondition: {map:?}");
+    let (kept, kept_raw, ignored) = untrusted_project_view(&map, &raw);
+    let table: toml::Table = kept_raw.parse().expect("filtered raw is TOML");
+    let mut wrong = Vec::new();
+    for (key, verdict, _) in PROJECT_KEY_VERDICTS {
+        let harmless = *verdict == ProjectKeyTrust::Harmless;
+        if table.contains_key(*key) != harmless {
+            wrong.push(format!("raw `{key}`: kept={}", table.contains_key(*key)));
+        }
+        if kept.contains_key(*key) != harmless {
+            wrong.push(format!("map `{key}`: kept={}", kept.contains_key(*key)));
+        }
+        if ignored.iter().any(|k| k == key) == harmless {
+            wrong.push(format!("`{key}`: named as ignored={}", !harmless));
+        }
+    }
+    assert!(!table.contains_key("not_a_yoyo_key"), "{kept_raw}");
+    assert!(
+        !ignored.iter().any(|k| k == "not_a_yoyo_key"),
+        "an unknown key has its own warning: {ignored:?}"
+    );
+    assert!(wrong.is_empty(), "#1296 B:\n{}", wrong.join("\n"));
+}
+
+/// Nothing to drop: the raw text comes back byte for byte, comments included,
+/// so a project with only harmless keys reads exactly as before.
+#[test]
+fn untrusted_view_of_a_harmless_file_is_unchanged() {
+    let raw = "# mine\nquiet = true\n\n[directories]\nallow = [\"src\"]\n";
+    let map = crate::config::parse_config_file(raw);
+    let (kept, kept_raw, ignored) = untrusted_project_view(&map, raw);
+    assert_eq!(kept_raw, raw);
+    assert_eq!(kept, map);
+    assert!(ignored.is_empty(), "{ignored:?}");
+}
+
+/// `[permissions] deny` only narrows, so an untrusted project keeps it; its
+/// `allow` is dropped and named. A deny-only section is not named as ignored.
+#[test]
+fn untrusted_view_keeps_permissions_deny_and_drops_allow() {
+    let both = "[permissions]\nallow = [\"curl *\"]\ndeny = [\"rm *\"]\n";
+    let (_, kept_raw, ignored) =
+        untrusted_project_view(&crate::config::parse_config_file(both), both);
+    let perms = crate::config::parse_permissions_from_config(&kept_raw);
+    assert_eq!(perms.deny, vec!["rm *".to_string()], "{kept_raw}");
+    assert!(perms.allow.is_empty(), "{kept_raw}");
+    assert_eq!(ignored, vec!["permissions".to_string()]);
+
+    let deny_only = "[permissions]\ndeny = [\"rm *\"]\n";
+    let (_, kept_raw, ignored) =
+        untrusted_project_view(&crate::config::parse_config_file(deny_only), deny_only);
+    assert_eq!(kept_raw, deny_only, "nothing dropped: unchanged");
+    assert!(ignored.is_empty(), "{ignored:?}");
+}
+
+#[test]
+fn ignored_keys_notice_names_the_keys_and_the_remedy() {
+    let keys = vec!["model".to_string(), "provider".to_string()];
+    let msg = ignored_project_keys_notice("/p/.yoyo.toml", &keys, false);
+    for needle in [
+        "/p/.yoyo.toml",
+        "model, provider",
+        "not trusted",
+        "--trust-project",
+    ] {
+        assert!(msg.contains(needle), "missing {needle:?}: {msg}");
+    }
+    assert!(msg.starts_with('⚠'), "{msg}");
+    assert!(!msg.contains('\n'), "one line: {msg}");
+    let plain = ignored_project_keys_notice("/p/.yoyo.toml", &keys, true);
+    assert!(!plain.contains('⚠'), "{plain}");
 }
 
 // === #1299: the hostile-project fixture sets every Gated key ===
@@ -1498,8 +1581,8 @@ fn fixture_sets_every_gated_census_key() {
         .unwrap_or_else(|e| panic!("{} is not valid TOML: {e}", path.display()));
     let grants = project_trust_grants(&text, false, false, false);
     let mut missing = Vec::new();
-    for (key, verdict) in project_trust_census() {
-        if let Verdict::Gated(_, row) = verdict {
+    for (key, verdict) in prompt_rows() {
+        if let PromptRow::Gated(_, row) = verdict {
             if !table.contains_key(key) {
                 missing.push(format!("`{key}` is Gated but the fixture does not set it"));
             } else if !grants.iter().any(|g| g.starts_with(row)) {
@@ -1523,10 +1606,10 @@ fn fixture_sets_every_gated_census_key() {
 // this test. The row's user-facing name is its text before the " (" gloss.
 #[test]
 fn every_trust_grant_list_names_every_trust_prompt_row() {
-    let mut samples: Vec<&str> = project_trust_census()
+    let mut samples: Vec<&str> = prompt_rows()
         .iter()
         .filter_map(|(_, v)| match v {
-            Verdict::Gated(sample, _) => Some(*sample),
+            PromptRow::Gated(sample, _) => Some(*sample),
             _ => None,
         })
         .collect();

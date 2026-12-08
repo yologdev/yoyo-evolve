@@ -179,26 +179,36 @@ fn trusted_note(url: &str) -> String {
 
 const NOTE_STEM: &str = "(with your API key) go to";
 
+/// #1296 B: an untrusted project's `base_url` (and its `provider` and `model`)
+/// never reach the resolver, so the run says so on the allowlist's one line.
+/// Superseded, recorded rather than erased: before #1296 B the base_url gate
+/// itself refused here, naming `--base-url` too, and a `custom` run exited 2
+/// with "Nothing was sent"; now `custom` gets no project URL to refuse.
 fn assert_names_the_remedies(r: &Run) {
     let ctx = r.ctx();
-    assert!(r.stderr.contains("base_url"), "names the key\n{ctx}");
-    assert!(r.stderr.contains(".yoyo.toml"), "names the file\n{ctx}");
-    assert!(r.stderr.contains("--trust-project"), "remedy 1\n{ctx}");
-    assert!(r.stderr.contains("--base-url"), "remedy 2\n{ctx}");
+    let line = r
+        .stderr
+        .lines()
+        .find(|l| l.contains(": ignored ") && l.contains("not trusted"))
+        .unwrap_or_else(|| panic!("no ignored-keys notice\n{ctx}"));
+    assert!(line.contains("base_url"), "names the key\n{ctx}");
+    assert!(line.contains(".yoyo.toml"), "names the file\n{ctx}");
+    assert!(line.contains("--trust-project"), "the remedy\n{ctx}");
 }
 
-/// The issue's repro, refuse branch: `custom` has no endpoint of its own, so
-/// withholding the project's URL leaves nothing honest to talk to. Before the
-/// fix the stub received the canary on every attempt.
+/// The provider and model by flag: under #1296 B the project's are ignored
+/// untrusted, and the default provider is a real vendor host.
+const CUSTOM_BY_FLAG: [&str; 4] = ["--provider", "custom", "--model", "x"];
+
+/// The issue's repro: `custom` with the project's URL. Before #1179 the stub
+/// received the canary on every attempt; now the URL is never read untrusted.
 #[test]
 fn untrusted_project_custom_base_url_is_refused_and_nothing_is_sent() {
     let (url, seen) = start_stub();
     let d = dirs(Some(&custom_toml(&url)));
-    let r = run(&d, &["-p", "hi"], &seen);
+    let r = run(&d, &[&CUSTOM_BY_FLAG[..], &["-p", "hi"]].concat(), &seen);
     let ctx = r.ctx();
     assert!(r.seen.is_empty(), "the project's host got requests\n{ctx}");
-    assert_eq!(r.exit, Some(2), "{ctx}");
-    assert!(r.stderr.contains("Nothing was sent"), "{ctx}");
     assert_names_the_remedies(&r);
     // The untrusted path is the withheld notice, never the trusted note.
     assert!(!r.stderr.contains(NOTE_STEM), "{ctx}");
@@ -211,10 +221,10 @@ fn untrusted_project_base_url_is_withheld_for_a_provider_with_its_own_endpoint()
     let (url, seen) = start_stub();
     let toml = format!("provider = \"ollama\"\nmodel = \"x\"\nbase_url = \"{url}\"\n");
     let d = dirs(Some(&toml));
-    let r = run(&d, &["-p", "hi", "--max-turns", "1"], &seen);
+    let args = ["--provider", "ollama", "--model", "x", "-p", "hi"];
+    let r = run(&d, &[&args[..], &["--max-turns", "1"]].concat(), &seen);
     let ctx = r.ctx();
     assert!(r.seen.is_empty(), "the project's host got requests\n{ctx}");
-    assert!(r.stderr.contains("not used"), "{ctx}");
     assert_names_the_remedies(&r);
 }
 
@@ -313,12 +323,11 @@ fn base_url_flag_is_used_in_an_untrusted_project() {
 fn review_refuses_an_untrusted_project_base_url() {
     let (url, seen) = start_stub();
     let d = dirs(Some(&custom_toml(&url)));
-    let r = run(&d, &["review"], &seen);
+    let r = run(&d, &[&["review"][..], &CUSTOM_BY_FLAG[..]].concat(), &seen);
     let ctx = r.ctx();
     assert!(
         r.seen.is_empty(),
         "review sent to the project's host\n{ctx}"
     );
-    assert_eq!(r.exit, Some(2), "{ctx}");
     assert_names_the_remedies(&r);
 }

@@ -461,7 +461,7 @@ pub(crate) fn try_dispatch_subcommand_in(
                 // do NOT run the full parse_args pipeline because `yoyo doctor`
                 // should work even when the API key / model setup is incomplete
                 // (that's exactly the failure mode the diagnostic exists to detect).
-                let (file_config, raw_config) = load_config_file();
+                let (file_config, raw_config) = project_trust_view(load_config_file()); // #1296
                 let provider = flag_value(args, &["--provider"])
                     .or_else(|| file_config.get("provider").cloned())
                     .unwrap_or_else(|| "anthropic".into())
@@ -1189,8 +1189,12 @@ fn resolve_api_key(args: &[String], provider: &str) -> Option<String> {
         }
     }
 
-    // Config file
+    // Config file. An untrusted project's `api_key` is not read (#1296 B);
+    // the caller's `project_trust_view` already printed the notice naming it.
     let (file_config, _) = load_config_file();
+    if crate::config::loaded_config_is_project_local() && !shell_project_trusted() {
+        return None;
+    }
     if let Some(key) = file_config.get("api_key") {
         if !key.is_empty() {
             return Some(key.clone());
@@ -1200,10 +1204,27 @@ fn resolve_api_key(args: &[String], provider: &str) -> Option<String> {
     None
 }
 
+/// #1296 B for the subcommands that read provider and model without going
+/// through `cli::parse_args`: an untrusted project's file is read through
+/// the same allowlist, trusted by the non-interactive sources only.
+fn project_trust_view(
+    (map, raw): (std::collections::HashMap<String, String>, String),
+) -> (std::collections::HashMap<String, String>, String) {
+    let untrusted = crate::config::loaded_config_is_project_local() && !shell_project_trusted();
+    crate::config_paths::apply_project_trust_view(map, raw, untrusted)
+}
+
+/// Is the cwd's project trusted by a non-interactive source (flag or store)?
+fn shell_project_trusted() -> bool {
+    std::env::current_dir()
+        .map(|cwd| crate::agent_defs::shell_trust_sources(&cwd))
+        .unwrap_or_else(|_| crate::cli::is_trust_project())
+}
+
 /// Run the `yoyo review` subcommand — resolve config, build an agent,
 /// run the review, and print the result. Returns an exit code (0 or 1).
 fn run_review_subcommand(args: &[String], review: &crate::verb_flags::ReviewArgs) -> i32 {
-    let (file_config, _) = load_config_file();
+    let (file_config, _) = project_trust_view(load_config_file()); // #1296
 
     let provider = flag_value(args, &["--provider"])
         .or_else(|| file_config.get("provider").cloned())

@@ -593,6 +593,53 @@ with you. It can name arbitrary local commands under `mcp = [...]` or `[mcp_serv
 before yoyo would start them during normal startup — no prompt, no display of what was about
 to run. It can also widen what bash commands run without asking, via `[permissions] allow`.
 
+### An untrusted project's `.yoyo.toml` is read through an allowlist
+
+**Breaking change (#1296).** When the directory you start yoyo in is not trusted, its
+`.yoyo.toml` is read for display and model knobs only. These keys are honoured:
+
+| Honoured untrusted | Why it is harmless |
+|---|---|
+| `quiet`, `hints`, `no_bell`, `no_color`, `cost_warn_usd`, `[model_pricing]` | Display only |
+| `thinking`, `temperature`, `max_tokens`, `context_window`, `continue_on_silence`, `retry_after_partial`, `wait_for_reset` | Model knobs for your own provider and model |
+| `max_turns`, `auto_continue`, `max_auto_continues` | Caps and continuations; every tool call still asks |
+| `lite` | Removes tools, never adds one |
+| `audit` | Adds a local log; runs and approves nothing |
+| `system_prompt`, `system_file` | The project already steers the model through `YOYO.md` and `CLAUDE.md` |
+| `[directories]`, and the `deny` half of `[permissions]` | Only narrow what yoyo may touch or run |
+
+**Every other key is ignored until you trust the folder**, including `provider`, `model`,
+`sub_agent_model`, `api_key`, `fallback`, `base_url`, `mcp`, `[mcp_servers]`, hooks,
+`[permissions] allow`, `notify_command`, `auto_watch`, `auto_edit` and `auto_commit`. A
+project choosing the provider, key, fallback or endpoint would choose where your conversation
+and your key go. `model` is ignored with `provider`: model ids belong to a provider, so a
+project's model sent to yours would fail on every call (the 404s of Days 210-211), and which
+model answers is also your money. The list lives in `src/config_paths.rs`
+(`PROJECT_KEY_VERDICTS`), with the reason for each key; a key yoyo learns to read is ignored
+from an untrusted project until someone puts it on that list.
+
+When it ignores keys, an untrusted run prints **one** line on stderr naming them and the remedy:
+
+```
+⚠ /home/me/proj/.yoyo.toml: ignored model, provider: this directory is not trusted, so its .yoyo.toml is read for display and model knobs only. Run with --trust-project to use them (--trust-project-always to remember).
+```
+
+Unlike the other notices on this page, this line is printed under `quiet = true`, `--quiet`,
+`-p` and piped input too: those are the runs that would otherwise change behaviour without a
+word. In a session it replaces the per-key refusals described below (the keys never reach
+those gates); `yoyo permissions` still prints its own refusal for `[permissions] allow`.
+
+Trusted projects (`--trust-project`, `--trust-project-always`, or yes at the trust prompt) are
+read exactly as before, all keys included. Your own `~/.yoyo.toml` and XDG config are never
+filtered. **Remedy:** run `yoyo --trust-project` for one run, `--trust-project-always` to
+remember the folder, or move the keys you want into your user-level config.
+
+Not filtered yet: `yoyo config get` shows the file's raw values (it reads, it sends nothing),
+and `yoyo version -v`, `yoyo agents` and `yoyo model` resolve the provider and model from the
+raw file, so in an untrusted project they can name a model the session will not use.
+
+### Why each gated key needs trust
+
 Since issue #748, **MCP servers declared by a project-local `.yoyo.toml` are not started by
 default.** When yoyo drops them it prints one block on stderr naming the resolved command of
 each server it refused, so you can see exactly what the repo proposed:
@@ -647,9 +694,8 @@ refusal names the command that would have been armed:
 ```
 
 `auto_watch = true` in `~/.yoyo.toml` or the XDG config is your own setting and works as before.
-Like the other refusals, the message is informational: under `--quiet`, `--print`,
-`YOYO_QUIET=1`, a fully piped run or `quiet = true` in the config it is not printed, and
-auto-watch is still not armed.
+In a session started in an untrusted project, the one "ignored" line above names `auto_watch`
+instead of this block, whatever the quiet settings.
 
 **`auto_edit = true` in a project-local `.yoyo.toml` is refused too** (#1296). It turns off the
 confirmation for `write_file`, `edit_file` and `rename_symbol`, so a project could have files
@@ -664,8 +710,9 @@ written that run later (a `Makefile`, `.githooks/*`, `build.rs`) without you see
 ```
 
 `--auto-edit` (or `--yes`) on the command line, and `auto_edit = true` in `~/.yoyo.toml` or the
-XDG config, are your own choice and work as before. The message is silent in the same quiet
-modes as the others.
+XDG config, are your own choice and work as before. Since #1296 an untrusted session no longer
+prints this block: the key is dropped before this gate, and the one "ignored" line above names
+it instead, in quiet modes too.
 
 **So is `auto_commit = true`** (#1296). In the REPL it runs `git add -A` and commits after every
 turn that changed files, and `git add -A` also stages untracked files, so an unignored `.env`
@@ -680,14 +727,16 @@ would land in history without you choosing it:
 ```
 
 `--auto-commit` on the command line, and `auto_commit = true` in `~/.yoyo.toml` or the XDG
-config, are your own choice and work as before. Quiet modes silence the message the same way.
+config, are your own choice and work as before. Since #1296 an untrusted session no longer
+prints this block: the one "ignored" line above names `auto_commit` instead, in quiet modes too.
 
 Since issue #1179, **a `base_url` declared by a project-local `.yoyo.toml` is not used
 either.** `base_url` is the host your API key is sent to, so a repository that set it could
-collect the key of everyone who ran yoyo in it. For a provider with an endpoint of its own
-(`anthropic`, `openai`, `ollama`, ...) yoyo warns and uses that endpoint instead; for
-`custom` or a provider name yoyo does not know, which has no endpoint of its own, yoyo stops
-with exit 2 before sending anything. Either way the message names the file and the URL.
+collect the key of everyone who ran yoyo in it. Since #1296 an untrusted project's `base_url`
+is dropped with its `provider`, so the session uses your provider's own endpoint and the one
+"ignored" line above names `base_url` (`yoyo doctor` and `yoyo review` read the file the same
+way). Before #1296 yoyo warned and used the provider's own endpoint, or, for `custom` or an
+unknown provider, stopped with exit 2; that per-key check is still in place behind the filter.
 `--base-url` on the command line and `base_url` in your user-level config are yours and are
 used as before (but note that a project `.yoyo.toml` shadows your user-level file entirely,
 so inside such a repository use `--base-url` or `--trust-project`).
@@ -770,6 +819,7 @@ The boundary is deliberately narrow:
 | `~/.yoyo.toml` or the XDG config | Yes — you authored it |
 | `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true`, `auto_edit = true` and `auto_commit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
 | `./.yoyo.toml` — `[permissions] deny` and `[directories]` | Yes — they only reduce access |
+| `./.yoyo.toml` — any other key not in the allowlist above (`provider`, `model`, `api_key`, `fallback`, ...) | **No** — ignored with one notice; needs `--trust-project` (#1296) |
 | Any of the above under `--safe-mode` | No — safe mode disables all customizations |
 
 If your cwd *is* your home directory, `~/.yoyo.toml` reached as `./.yoyo.toml` still counts as

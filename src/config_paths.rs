@@ -1023,6 +1023,187 @@ in-project symlink is unaffected.",
     )
 }
 
+// === #1296 option B: an untrusted project's .yoyo.toml is read through an allowlist ===
+
+/// What an untrusted project's `.yoyo.toml` may set for a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProjectKeyTrust {
+    /// Read from an untrusted project: it costs the user nothing.
+    Harmless,
+    /// Ignored until the directory is trusted.
+    NeedsTrust,
+}
+
+/// #1296's census, the one source of truth: a verdict and its reason, in user
+/// terms, for every key yoyo reads from `.yoyo.toml` (top-level keys, table
+/// stems and `hooks`). An untrusted project's file is read through the
+/// `Harmless` rows only (`untrusted_project_view`), so a key nobody classified
+/// is ignored by construction. `config_paths_tests::every_config_key_has_a_project_trust_verdict`
+/// fails by name when a key yoyo reads has no row here.
+pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
+    use ProjectKeyTrust::{Harmless as H, NeedsTrust as T};
+    &[
+        // Top-level keys.
+        ("api_key", T, "a key the project chose is sent with every request: whose account pays, and to whom it goes, are the user's"),
+        ("audit", H, "adds a local log of tool calls; runs nothing and approves nothing"),
+        ("auto_commit", T, "runs `git add -A` and commits after every turn, which can put untracked secrets into history"),
+        ("auto_continue", H, "lets a stopped turn continue; every tool call still asks as before"),
+        ("auto_edit", T, "approves every file edit without asking"),
+        ("auto_watch", T, "runs the project's test command after every edit"),
+        ("base_url", T, "sends the conversation, and the key, to a host the project chose"),
+        ("context_window", H, "how much history is kept before compaction; a model knob"),
+        ("continue_on_silence", H, "whether an empty reply is retried; a model knob"),
+        ("cost_warn_usd", H, "when the cost warning prints; display only"),
+        ("fallback", T, "a second provider the project chose; requests and the key go there when the first fails"),
+        ("hints", H, "whether tips print; display only"),
+        ("lite", H, "a smaller tool set and prompt; removes tools, never adds one"),
+        ("max_auto_continues", H, "caps automatic continuations; every tool call still asks"),
+        ("max_tokens", H, "the reply length cap; a model knob"),
+        ("max_turns", H, "the turn cap; every tool call still asks"),
+        ("mcp", T, "starts commands the project chose as MCP servers"),
+        // Decided Day 283 (#1296): model ids are provider-specific. With
+        // `provider` ignored, a project `model` would go to the user's own
+        // provider as a foreign id and every call fails (Days 210-211: 404s);
+        // and which model answers is the user's money. So it travels with
+        // `provider`: both ignored untrusted, both read when trusted.
+        ("model", T, "model ids belong to a provider, and the project's provider is not read untrusted, so its model would fail on yours (Days 210-211: 404s); which model answers is also your money"),
+        ("no_bell", H, "silences the terminal bell; display only"),
+        ("no_color", H, "plain output; display only"),
+        ("notify_command", T, "runs a command the project chose after every turn"),
+        ("provider", T, "which provider gets the conversation, and which of your keys is sent"),
+        ("quiet", H, "less output; display only"),
+        ("retry_after_partial", H, "whether a cut-off reply is retried; a model knob"),
+        ("sub_agent_model", T, "a model id for sub-agents: the same foreign-id failure and the same cost question as `model`"),
+        ("system_file", H, "system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files"),
+        ("system_prompt", H, "system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated"),
+        ("temperature", H, "sampling temperature; a model knob"),
+        ("thinking", H, "reasoning effort; a model knob"),
+        ("wait_for_reset", H, "whether to wait out a rate limit; a model knob"),
+        // Sections.
+        ("directories", H, "allow and deny only narrow which paths file tools may touch; the default is unrestricted"),
+        ("hooks", T, "runs shell commands the project chose around tool calls"),
+        ("mcp_servers", T, "starts commands the project chose as MCP servers"),
+        ("model_pricing", H, "prices used for the cost display; display only"),
+        ("permissions", T, "allow rules approve commands without asking (its `deny` list only narrows, so `untrusted_project_view` keeps that half)"),
+    ]
+};
+
+/// Is `key` one an untrusted project may set (`PROJECT_KEY_VERDICTS`'s `Harmless`)?
+pub(crate) fn project_key_is_harmless(key: &str) -> bool {
+    PROJECT_KEY_VERDICTS
+        .iter()
+        .any(|(k, v, _)| *k == key && *v == ProjectKeyTrust::Harmless)
+}
+
+/// An untrusted project's config as yoyo reads it: only `Harmless` keys kept,
+/// in both the parsed map and the raw text every section reader parses.
+/// Returns `(map, raw, ignored)`, where `ignored` names the dropped keys yoyo
+/// would have read (an unknown key gets its own warning elsewhere). When
+/// nothing is dropped the raw text is returned unchanged.
+pub(crate) fn untrusted_project_view(
+    map: &std::collections::HashMap<String, String>,
+    raw: &str,
+) -> (
+    std::collections::HashMap<String, String>,
+    String,
+    Vec<String>,
+) {
+    let mut table: toml::Table = raw.parse().unwrap_or_default();
+    // `[permissions] deny` only reduces what runs without asking, so it is
+    // kept: dropping it would leave yoyo less confined than the project asked
+    // (permissions.md). Only `allow` (and anything else in the section) needs trust.
+    let deny_only = match table.get("permissions") {
+        Some(toml::Value::Table(perms)) => perms.get("deny").map(|deny| {
+            let mut t = toml::Table::new();
+            t.insert("deny".to_string(), deny.clone());
+            (t, perms.len() > 1)
+        }),
+        _ => None,
+    };
+    let mut ignored: Vec<String> = table
+        .keys()
+        .chain(map.keys())
+        .filter(|k| !project_key_is_harmless(k))
+        .filter(|k| PROJECT_KEY_VERDICTS.iter().any(|(v, _, _)| v == k))
+        .filter(|k| !(*k == "permissions" && matches!(deny_only, Some((_, false)))))
+        .cloned()
+        .collect();
+    ignored.sort();
+    ignored.dedup();
+    let kept: std::collections::HashMap<String, String> = map
+        .iter()
+        .filter(|(k, _)| project_key_is_harmless(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let before = table.len();
+    table.retain(|k, _| project_key_is_harmless(k));
+    let permissions_trimmed = matches!(deny_only, Some((_, true)));
+    if let Some((deny, _)) = deny_only {
+        table.insert("permissions".to_string(), toml::Value::Table(deny));
+    }
+    let changed = table.len() != before || permissions_trimmed;
+    let raw = if !changed {
+        raw.to_string()
+    } else {
+        toml::to_string(&table).unwrap_or_default()
+    };
+    (kept, raw, ignored)
+}
+
+/// The one stderr line an untrusted project's ignored keys get (#1296). Printed
+/// whatever `quiet` says and in piped and `-p` runs: it announces a breaking
+/// change, so the run that behaves differently is the run that must say so.
+pub(crate) fn ignored_project_keys_notice(file: &str, ignored: &[String], plain: bool) -> String {
+    let marker = if plain { "" } else { "⚠ " };
+    let file = crate::cli::sanitize_for_display(file);
+    let keys = ignored
+        .iter()
+        .map(|k| crate::cli::sanitize_for_display(k))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{marker}{file}: ignored {keys}: this directory is not trusted, so its .yoyo.toml \
+is read for display and model knobs only. Run with --trust-project to use them \
+(--trust-project-always to remember)."
+    )
+}
+
+/// The seam every session reader of the loaded config goes through once the
+/// trust verdict is known (#1296 B). `untrusted` is "the loaded file is the
+/// project's and this directory is not trusted": then the file is narrowed to
+/// its `Harmless` keys and the ignored ones are named on stderr, whatever
+/// `quiet` says. A trusted project, and a home or XDG file, pass unchanged.
+/// Also records `sub_agent_model` from what survives, so an untrusted
+/// project's id never reaches a sub-agent.
+pub(crate) fn apply_project_trust_view(
+    map: std::collections::HashMap<String, String>,
+    raw: String,
+    untrusted: bool,
+) -> (std::collections::HashMap<String, String>, String) {
+    let (map, raw) = if untrusted {
+        // The "enable auto-watch" hint would tell the user to write the line
+        // that was just ignored (the gate's own rule, `set_auto_watch_refused`).
+        if crate::config::parse_auto_watch_from_config(&map) {
+            crate::watch::set_auto_watch_refused();
+        }
+        let (map, raw, ignored) = untrusted_project_view(&map, &raw);
+        if !ignored.is_empty() {
+            let file = crate::config::loaded_config_resolved_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| ".yoyo.toml".to_string());
+            let plain = crate::format::is_plain_output();
+            let msg = ignored_project_keys_notice(&file, &ignored, plain);
+            use crate::format::{RESET, YELLOW};
+            eprintln!("{YELLOW}{msg}{RESET}");
+        }
+        (map, raw)
+    } else {
+        (map, raw)
+    };
+    crate::config::record_sub_agent_model(&map);
+    (map, raw)
+}
+
 #[cfg(test)]
 #[path = "config_paths_tests.rs"]
 mod config_paths_tests;
