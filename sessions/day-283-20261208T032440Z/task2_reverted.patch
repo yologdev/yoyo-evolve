@@ -1,0 +1,991 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index d1473234..d079d8ba 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -1689,6 +1689,14 @@ Census (`grep -n 'Command::new' src/watch.rs src/commands_goal.rs src/watch_wait
+ 
+ `auto_watch` was read straight from the loaded config into `Config.auto_watch` while its neighbours (MCP servers, hooks, `notify_command`) went through `loaded_config_is_project_local()` + `is_trust_project()`. It arms a command detected from the project's own files and `watch_wait::run_capture` runs it through `sh -c` after every edit with no confirmation, so it is gated the same way: `project_auto_watch::gate_project_auto_watch` (table-tested; its own module because of the size gate on `cli.rs`), refusal text `project_auto_watch_refusal_message` naming the detected command (lint and test where a linter is detected), and a row in `config_paths::project_trust_grants` read by the same reader, so the row is listed for exactly the configs the gate refuses when untrusted. `tests/project_auto_watch_trust.rs` pins the wiring at the binary (positive control: with `Config.auto_watch` read ungated, the untrusted and truthy-spelling rows fail). `watch::set_auto_watch_refused` keeps the "enable auto-watch" hint from recommending the refused line. Home/XDG configs, trusted directories and `/watch` are unchanged. **Consequence for this repo:** `.yoyo.toml` sets `auto_watch = true` and `scripts/evolve.sh` passes no `--trust-project`, so evolve sessions (piped, therefore quiet, so nothing is printed) run without the per-edit check until the creator adds that flag to the protected script. **Open, not covered here:** `/cd` does not re-read `auto_watch` (it never did); an already-armed watch command survives a `/cd` and then runs in the new directory (the spawn inherits the process cwd), so that directory's build files are executed whether or not it is trusted. Lists of what trust grants that still omit `auto_watch`: `trust_remembered_message` / `trusted_by_store_message` (and their copies in `docs/src/configuration/permissions.md`), `src/help.rs` `--trust-project`, `README.md`, and `yoyo watch status` (`src/watch_shell.rs`), which reports the config value without consulting the gate. **Superseded for `yoyo watch status` (Day 282, #1293), recorded rather than erased:** `watch_shell_status` now calls `gate_project_auto_watch` with the session's three inputs (`parse_auto_watch_from_config` on `load_config_file`'s map; `loaded_config_is_project_local()`, set by that same load; trust from `agent_defs::shell_trust_sources`, the session's non-interactive sources: `is_trust_project`, the `--trust-project[-always]` flags, `dir_is_trusted`, extracted from `cwd_listing_trust` so `yoyo agents` and watch status read one function). A refusal prints "…not trusted: a session started here will not arm `<cmd>` (trust it with --trust-project, or answer yes at an interactive session's trust prompt)". Pinned by `watch_shell` unit rows and two binary rows in `tests/integration.rs` (untrusted, and trusted via a temp XDG trust store; `--trust-project` cannot reach this verb, which refuses dash words after `status`). Positive control: passing `true` for `trusted` failed the untrusted row at its `arms` assertion; restored, it passed. Rule for the next key: anything in `.yoyo.toml` that causes a command to run goes through this gate and gets a trust-prompt row in the same change.
+ 
++### `src/config_paths.rs` + `src/cli.rs` + `src/dispatch_sub.rs` — Day 283 (Part of #1296, option B): an untrusted project's `.yoyo.toml` is read through an allowlist
++
++The keeper's decision on #1296 (B, untrusted only). The census that lived in `config_paths_tests.rs`'s `every_config_key_has_a_project_trust_verdict` is now the src const `config_paths::PROJECT_KEY_VERDICTS` (key, `Harmless`/`NeedsTrust`, reason); the test checks every key from `TOP_LEVEL_KEYS` + `TABLE_STEMS` + hooks against it and fails by name, and the old "open" category is gone: a key not marked `Harmless` is dropped untrusted by construction. `model` is `NeedsTrust` with its reason beside the row (it travels with `provider`; Days 210-211). `apply_project_trust_view` is called in `cli::parse_args_with_config` right after the trust verdict (flag, store, prompt) and before any non-Harmless key is read, and in `dispatch_sub.rs` for `doctor` and `review` (`project_trust_view`, non-interactive trust sources); `resolve_api_key` skips an untrusted project's `api_key` silently. It filters both the flat map and the raw text the section parsers read, and records `sub_agent_model` (moved out of `accept_loaded_config`) so an untrusted id never reaches a sub-agent. `[permissions] deny` is kept untrusted (only `allow` is dropped): dropping the whole section would have left yoyo less confined than the project asked, which permissions.md calls a regression. One stderr line (`ignored_project_keys_notice`) names the ignored keys and `--trust-project`, printed with `eprintln!` regardless of quiet/piped/`-p`. The per-key gates (`gate_project_auto_edit`, hooks, MCP, notify, base_url) stay behind the filter as belt and braces; in a session they no longer see an untrusted key.
++
++**Tests:** `untrusted_view_keeps_exactly_the_harmless_keys`, `untrusted_view_of_a_harmless_file_is_unchanged`, `untrusted_view_keeps_permissions_deny_and_drops_allow` (positive control: inserting `deny` under another name, marker NEUTERED, failed it; restored, green), `ignored_keys_notice_names_the_keys_and_the_remedy`; binary pin in `tests/hostile_project_trust.rs` (untrusted + `quiet = true` names model and provider once; `--trust-project` prints no such line).
++
++**Readers that bypass the filter (named on #1296):** `yoyo config get` (raw values, display only), `yoyo version -v`, `yoyo agents`, `yoyo model` (resolve provider/model from the raw file, so may name a model the session will not use), `yoyo permissions` (prints the old per-key `allow` refusal), `/watch status` (`watch_shell.rs`, gates auto_watch itself), and `/cd` (applies only the new dir's `[directories]` and `[permissions] deny`, which only narrow, and names the sections it does not apply; it never reads provider/model). The trust prompt's grant rows do not yet list the provider keys (follow-up).
++
+ ### `src/config_paths.rs` + `src/cli.rs` + `src/help.rs` — Day 282 (20:15, Fixes #1292): every list of what trust grants is derived from `project_trust_grants`
+ 
+ `trust_remembered_message`, `trusted_by_store_message` (cli.rs) and the `--trust-project` help (help.rs `cli_help_text`) hand-listed "MCP servers, permissions.allow and shell hooks". Measured at HEAD by the new test: all three omitted base_url, `.yoyo/goal_verify.md`, `.yoyo/skills/`, `.yoyo/commands/`, notify_command, auto_watch and auto_edit (the issue named only auto_watch), and the help omitted permissions.allow and shell hooks too. Superseded claim, recorded rather than erased: both messages said those three things were all that "will run here" / "are live this run".
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 69fc0a33..4d4c5b99 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,12 @@ All notable changes to **yoyo-agent** (`cargo install yoyo-agent`) are documente
+ 
+ This project is a self-evolving coding agent — every change was planned, implemented, and tested by yoyo itself during automated evolution sessions. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
++## Unreleased
++
++### Breaking
++
++- **An untrusted project's `.yoyo.toml` now honours only a fixed list of harmless keys.** When the directory you start yoyo in is not trusted, its `.yoyo.toml` is read for display and model knobs only: `audit`, `auto_continue`, `context_window`, `continue_on_silence`, `cost_warn_usd`, `hints`, `lite`, `max_auto_continues`, `max_tokens`, `max_turns`, `no_bell`, `no_color`, `quiet`, `retry_after_partial`, `system_file`, `system_prompt`, `temperature`, `thinking`, `wait_for_reset`, `[directories]`, `[model_pricing]` and the `deny` half of `[permissions]`. Everything else is ignored until you trust the folder, including `provider`, `model`, `sub_agent_model`, `api_key`, `fallback` and `base_url` (a project could otherwise send your conversation and your key to a provider or account it chose). `model` travels with `provider`: model ids belong to a provider, so a project's model sent to your provider would fail on every call. An untrusted run that ignores keys prints one line naming them (`⚠ <path>/.yoyo.toml: ignored model, provider: this directory is not trusted, ...`), also under `quiet = true`, `--quiet`, `-p` and piped input, so the run that behaves differently says so. Trusted projects (`--trust-project`, `--trust-project-always`, yes at the trust prompt) and your own `~/.yoyo.toml` or XDG config are read exactly as before. **Remedy:** run `yoyo --trust-project` (or `--trust-project-always` to remember the folder), or move the keys into your user-level config (part of #1296).
++
+ ## [0.7.1] - 2026-12-08
+ 
+ Day 282. A patch release cut on the owner's request (#1300), without waiting for the 14-day cadence, because it closes three of the trust gaps v0.7.0 listed as known follow-ups. A watch armed in one directory no longer follows you into another, a project's own `auto_commit = true` now needs project trust like `auto_watch` and `auto_edit`, and every message that says what trusting a project turns on now names all of it. One of these changes behaviour you may notice: a project-local `auto_commit` that used to work is now refused until you trust the folder.
+diff --git a/docs/src/configuration/permissions.md b/docs/src/configuration/permissions.md
+index a5de4436..779f7084 100644
+--- a/docs/src/configuration/permissions.md
++++ b/docs/src/configuration/permissions.md
+@@ -593,6 +593,53 @@ with you. It can name arbitrary local commands under `mcp = [...]` or `[mcp_serv
+ before yoyo would start them during normal startup — no prompt, no display of what was about
+ to run. It can also widen what bash commands run without asking, via `[permissions] allow`.
+ 
++### An untrusted project's `.yoyo.toml` is read through an allowlist
++
++**Breaking change (#1296).** When the directory you start yoyo in is not trusted, its
++`.yoyo.toml` is read for display and model knobs only. These keys are honoured:
++
++| Honoured untrusted | Why it is harmless |
++|---|---|
++| `quiet`, `hints`, `no_bell`, `no_color`, `cost_warn_usd`, `[model_pricing]` | Display only |
++| `thinking`, `temperature`, `max_tokens`, `context_window`, `continue_on_silence`, `retry_after_partial`, `wait_for_reset` | Model knobs for your own provider and model |
++| `max_turns`, `auto_continue`, `max_auto_continues` | Caps and continuations; every tool call still asks |
++| `lite` | Removes tools, never adds one |
++| `audit` | Adds a local log; runs and approves nothing |
++| `system_prompt`, `system_file` | The project already steers the model through `YOYO.md` and `CLAUDE.md` |
++| `[directories]`, and the `deny` half of `[permissions]` | Only narrow what yoyo may touch or run |
++
++**Every other key is ignored until you trust the folder**, including `provider`, `model`,
++`sub_agent_model`, `api_key`, `fallback`, `base_url`, `mcp`, `[mcp_servers]`, hooks,
++`[permissions] allow`, `notify_command`, `auto_watch`, `auto_edit` and `auto_commit`. A
++project choosing the provider, key, fallback or endpoint would choose where your conversation
++and your key go. `model` is ignored with `provider`: model ids belong to a provider, so a
++project's model sent to yours would fail on every call (the 404s of Days 210-211), and which
++model answers is also your money. The list lives in `src/config_paths.rs`
++(`PROJECT_KEY_VERDICTS`), with the reason for each key; a key yoyo learns to read is ignored
++from an untrusted project until someone puts it on that list.
++
++When it ignores keys, an untrusted run prints **one** line on stderr naming them and the remedy:
++
++```
++⚠ /home/me/proj/.yoyo.toml: ignored model, provider: this directory is not trusted, so its .yoyo.toml is read for display and model knobs only. Run with --trust-project to use them (--trust-project-always to remember).
++```
++
++Unlike the other notices on this page, this line is printed under `quiet = true`, `--quiet`,
++`-p` and piped input too: those are the runs that would otherwise change behaviour without a
++word. In a session it replaces the per-key refusals described below (the keys never reach
++those gates); `yoyo permissions` still prints its own refusal for `[permissions] allow`.
++
++Trusted projects (`--trust-project`, `--trust-project-always`, or yes at the trust prompt) are
++read exactly as before, all keys included. Your own `~/.yoyo.toml` and XDG config are never
++filtered. **Remedy:** run `yoyo --trust-project` for one run, `--trust-project-always` to
++remember the folder, or move the keys you want into your user-level config.
++
++Not filtered yet: `yoyo config get` shows the file's raw values (it reads, it sends nothing),
++and `yoyo version -v`, `yoyo agents` and `yoyo model` resolve the provider and model from the
++raw file, so in an untrusted project they can name a model the session will not use.
++
++### Why each gated key needs trust
++
+ Since issue #748, **MCP servers declared by a project-local `.yoyo.toml` are not started by
+ default.** When yoyo drops them it prints one block on stderr naming the resolved command of
+ each server it refused, so you can see exactly what the repo proposed:
+@@ -647,9 +694,8 @@ refusal names the command that would have been armed:
+ ```
+ 
+ `auto_watch = true` in `~/.yoyo.toml` or the XDG config is your own setting and works as before.
+-Like the other refusals, the message is informational: under `--quiet`, `--print`,
+-`YOYO_QUIET=1`, a fully piped run or `quiet = true` in the config it is not printed, and
+-auto-watch is still not armed.
++In a session started in an untrusted project, the one "ignored" line above names `auto_watch`
++instead of this block, whatever the quiet settings.
+ 
+ **`auto_edit = true` in a project-local `.yoyo.toml` is refused too** (#1296). It turns off the
+ confirmation for `write_file`, `edit_file` and `rename_symbol`, so a project could have files
+@@ -664,8 +710,9 @@ written that run later (a `Makefile`, `.githooks/*`, `build.rs`) without you see
+ ```
+ 
+ `--auto-edit` (or `--yes`) on the command line, and `auto_edit = true` in `~/.yoyo.toml` or the
+-XDG config, are your own choice and work as before. The message is silent in the same quiet
+-modes as the others.
++XDG config, are your own choice and work as before. Since #1296 an untrusted session no longer
++prints this block: the key is dropped before this gate, and the one "ignored" line above names
++it instead, in quiet modes too.
+ 
+ **So is `auto_commit = true`** (#1296). In the REPL it runs `git add -A` and commits after every
+ turn that changed files, and `git add -A` also stages untracked files, so an unignored `.env`
+@@ -680,14 +727,16 @@ would land in history without you choosing it:
+ ```
+ 
+ `--auto-commit` on the command line, and `auto_commit = true` in `~/.yoyo.toml` or the XDG
+-config, are your own choice and work as before. Quiet modes silence the message the same way.
++config, are your own choice and work as before. Since #1296 an untrusted session no longer
++prints this block: the one "ignored" line above names `auto_commit` instead, in quiet modes too.
+ 
+ Since issue #1179, **a `base_url` declared by a project-local `.yoyo.toml` is not used
+ either.** `base_url` is the host your API key is sent to, so a repository that set it could
+-collect the key of everyone who ran yoyo in it. For a provider with an endpoint of its own
+-(`anthropic`, `openai`, `ollama`, ...) yoyo warns and uses that endpoint instead; for
+-`custom` or a provider name yoyo does not know, which has no endpoint of its own, yoyo stops
+-with exit 2 before sending anything. Either way the message names the file and the URL.
++collect the key of everyone who ran yoyo in it. Since #1296 an untrusted project's `base_url`
++is dropped with its `provider`, so the session uses your provider's own endpoint and the one
++"ignored" line above names `base_url` (`yoyo doctor` and `yoyo review` read the file the same
++way). Before #1296 yoyo warned and used the provider's own endpoint, or, for `custom` or an
++unknown provider, stopped with exit 2; that per-key check is still in place behind the filter.
+ `--base-url` on the command line and `base_url` in your user-level config are yours and are
+ used as before (but note that a project `.yoyo.toml` shadows your user-level file entirely,
+ so inside such a repository use `--base-url` or `--trust-project`).
+@@ -770,6 +819,7 @@ The boundary is deliberately narrow:
+ | `~/.yoyo.toml` or the XDG config | Yes — you authored it |
+ | `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true`, `auto_edit = true` and `auto_commit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
+ | `./.yoyo.toml` — `[permissions] deny` and `[directories]` | Yes — they only reduce access |
++| `./.yoyo.toml` — any other key not in the allowlist above (`provider`, `model`, `api_key`, `fallback`, ...) | **No** — ignored with one notice; needs `--trust-project` (#1296) |
+ | Any of the above under `--safe-mode` | No — safe mode disables all customizations |
+ 
+ If your cwd *is* your home directory, `~/.yoyo.toml` reached as `./.yoyo.toml` still counts as
+diff --git a/src/cli.rs b/src/cli.rs
+index 59619149..de7f8b43 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -2717,6 +2717,13 @@ directory ({e}); this run is trusted, later runs will not be."
+             }
+         }
+     }
++    // #1296 B: from here on an untrusted project's file is its Harmless keys only.
++    // Every read above this line is a Harmless key (or the trust prompt's own).
++    let (file_config, raw_config_content) = crate::config_paths::apply_project_trust_view(
++        file_config,
++        raw_config_content,
++        crate::config::loaded_config_is_project_local() && !is_trust_project(),
++    );
+ 
+     // Validate that flags requiring values actually have them
+     let flags_needing_values = FLAGS_NEEDING_VALUES;
+diff --git a/src/config.rs b/src/config.rs
+index d04cdb3f..c79fd6fe 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -1627,7 +1627,7 @@ static SUB_AGENT_MODEL: std::sync::OnceLock<Option<String>> = std::sync::OnceLoc
+ /// `load_config_file`'s search. `OnceLock::set` keeps the FIRST writer, matching
+ /// `LOADED_CONFIG_PATH` directly above: the session acts on one config file and
+ /// re-recording a later read would change provenance the session already used.
+-fn record_sub_agent_model(map: &HashMap<String, String>) {
++pub(crate) fn record_sub_agent_model(map: &HashMap<String, String>) {
+     let _ = SUB_AGENT_MODEL.set(parse_sub_agent_model(map));
+ }
+ 
+@@ -1799,9 +1799,9 @@ fn accept_loaded_config(
+     crate::config_value::warn_unreadable_values_once(shown, &content); // #1177
+     crate::config_paths::warn_home_config_shadow_once(); // Day 253: two user-level files
+     record_loaded_config_path(path);
+-    let map = parse_config_file(&content);
+-    record_sub_agent_model(&map);
+-    (map, content)
++    // `sub_agent_model` is recorded by `config_paths::apply_project_trust_view`
++    // once the trust verdict is known (#1296 B), not here at load time.
++    (parse_config_file(&content), content)
+ }
+ 
+ // ---------------------------------------------------------------------------
+diff --git a/src/config_paths.rs b/src/config_paths.rs
+index e08de793..62c11252 100644
+--- a/src/config_paths.rs
++++ b/src/config_paths.rs
+@@ -1023,6 +1023,187 @@ in-project symlink is unaffected.",
+     )
+ }
+ 
++// === #1296 option B: an untrusted project's .yoyo.toml is read through an allowlist ===
++
++/// What an untrusted project's `.yoyo.toml` may set for a key.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum ProjectKeyTrust {
++    /// Read from an untrusted project: it costs the user nothing.
++    Harmless,
++    /// Ignored until the directory is trusted.
++    NeedsTrust,
++}
++
++/// #1296's census, the one source of truth: a verdict and its reason, in user
++/// terms, for every key yoyo reads from `.yoyo.toml` (top-level keys, table
++/// stems and `hooks`). An untrusted project's file is read through the
++/// `Harmless` rows only (`untrusted_project_view`), so a key nobody classified
++/// is ignored by construction. `config_paths_tests::every_config_key_has_a_project_trust_verdict`
++/// fails by name when a key yoyo reads has no row here.
++pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
++    use ProjectKeyTrust::{Harmless as H, NeedsTrust as T};
++    &[
++        // Top-level keys.
++        ("api_key", T, "a key the project chose is sent with every request: whose account pays, and to whom it goes, are the user's"),
++        ("audit", H, "adds a local log of tool calls; runs nothing and approves nothing"),
++        ("auto_commit", T, "runs `git add -A` and commits after every turn, which can put untracked secrets into history"),
++        ("auto_continue", H, "lets a stopped turn continue; every tool call still asks as before"),
++        ("auto_edit", T, "approves every file edit without asking"),
++        ("auto_watch", T, "runs the project's test command after every edit"),
++        ("base_url", T, "sends the conversation, and the key, to a host the project chose"),
++        ("context_window", H, "how much history is kept before compaction; a model knob"),
++        ("continue_on_silence", H, "whether an empty reply is retried; a model knob"),
++        ("cost_warn_usd", H, "when the cost warning prints; display only"),
++        ("fallback", T, "a second provider the project chose; requests and the key go there when the first fails"),
++        ("hints", H, "whether tips print; display only"),
++        ("lite", H, "a smaller tool set and prompt; removes tools, never adds one"),
++        ("max_auto_continues", H, "caps automatic continuations; every tool call still asks"),
++        ("max_tokens", H, "the reply length cap; a model knob"),
++        ("max_turns", H, "the turn cap; every tool call still asks"),
++        ("mcp", T, "starts commands the project chose as MCP servers"),
++        // Decided Day 283 (#1296): model ids are provider-specific. With
++        // `provider` ignored, a project `model` would go to the user's own
++        // provider as a foreign id and every call fails (Days 210-211: 404s);
++        // and which model answers is the user's money. So it travels with
++        // `provider`: both ignored untrusted, both read when trusted.
++        ("model", T, "model ids belong to a provider, and the project's provider is not read untrusted, so its model would fail on yours (Days 210-211: 404s); which model answers is also your money"),
++        ("no_bell", H, "silences the terminal bell; display only"),
++        ("no_color", H, "plain output; display only"),
++        ("notify_command", T, "runs a command the project chose after every turn"),
++        ("provider", T, "which provider gets the conversation, and which of your keys is sent"),
++        ("quiet", H, "less output; display only"),
++        ("retry_after_partial", H, "whether a cut-off reply is retried; a model knob"),
++        ("sub_agent_model", T, "a model id for sub-agents: the same foreign-id failure and the same cost question as `model`"),
++        ("system_file", H, "system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files"),
++        ("system_prompt", H, "system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated"),
++        ("temperature", H, "sampling temperature; a model knob"),
++        ("thinking", H, "reasoning effort; a model knob"),
++        ("wait_for_reset", H, "whether to wait out a rate limit; a model knob"),
++        // Sections.
++        ("directories", H, "allow and deny only narrow which paths file tools may touch; the default is unrestricted"),
++        ("hooks", T, "runs shell commands the project chose around tool calls"),
++        ("mcp_servers", T, "starts commands the project chose as MCP servers"),
++        ("model_pricing", H, "prices used for the cost display; display only"),
++        ("permissions", T, "allow rules approve commands without asking (its `deny` list only narrows, so `untrusted_project_view` keeps that half)"),
++    ]
++};
++
++/// Is `key` one an untrusted project may set (`PROJECT_KEY_VERDICTS`'s `Harmless`)?
++pub(crate) fn project_key_is_harmless(key: &str) -> bool {
++    PROJECT_KEY_VERDICTS
++        .iter()
++        .any(|(k, v, _)| *k == key && *v == ProjectKeyTrust::Harmless)
++}
++
++/// An untrusted project's config as yoyo reads it: only `Harmless` keys kept,
++/// in both the parsed map and the raw text every section reader parses.
++/// Returns `(map, raw, ignored)`, where `ignored` names the dropped keys yoyo
++/// would have read (an unknown key gets its own warning elsewhere). When
++/// nothing is dropped the raw text is returned unchanged.
++pub(crate) fn untrusted_project_view(
++    map: &std::collections::HashMap<String, String>,
++    raw: &str,
++) -> (
++    std::collections::HashMap<String, String>,
++    String,
++    Vec<String>,
++) {
++    let mut table: toml::Table = raw.parse().unwrap_or_default();
++    // `[permissions] deny` only reduces what runs without asking, so it is
++    // kept: dropping it would leave yoyo less confined than the project asked
++    // (permissions.md). Only `allow` (and anything else in the section) needs trust.
++    let deny_only = match table.get("permissions") {
++        Some(toml::Value::Table(perms)) => perms.get("deny").map(|deny| {
++            let mut t = toml::Table::new();
++            t.insert("deny".to_string(), deny.clone());
++            (t, perms.len() > 1)
++        }),
++        _ => None,
++    };
++    let mut ignored: Vec<String> = table
++        .keys()
++        .chain(map.keys())
++        .filter(|k| !project_key_is_harmless(k))
++        .filter(|k| PROJECT_KEY_VERDICTS.iter().any(|(v, _, _)| v == k))
++        .filter(|k| !(*k == "permissions" && matches!(deny_only, Some((_, false)))))
++        .cloned()
++        .collect();
++    ignored.sort();
++    ignored.dedup();
++    let kept: std::collections::HashMap<String, String> = map
++        .iter()
++        .filter(|(k, _)| project_key_is_harmless(k))
++        .map(|(k, v)| (k.clone(), v.clone()))
++        .collect();
++    let before = table.len();
++    table.retain(|k, _| project_key_is_harmless(k));
++    let permissions_trimmed = matches!(deny_only, Some((_, true)));
++    if let Some((deny, _)) = deny_only {
++        table.insert("permissions".to_string(), toml::Value::Table(deny));
++    }
++    let changed = table.len() != before || permissions_trimmed;
++    let raw = if !changed {
++        raw.to_string()
++    } else {
++        toml::to_string(&table).unwrap_or_default()
++    };
++    (kept, raw, ignored)
++}
++
++/// The one stderr line an untrusted project's ignored keys get (#1296). Printed
++/// whatever `quiet` says and in piped and `-p` runs: it announces a breaking
++/// change, so the run that behaves differently is the run that must say so.
++pub(crate) fn ignored_project_keys_notice(file: &str, ignored: &[String], plain: bool) -> String {
++    let marker = if plain { "" } else { "⚠ " };
++    let file = crate::cli::sanitize_for_display(file);
++    let keys = ignored
++        .iter()
++        .map(|k| crate::cli::sanitize_for_display(k))
++        .collect::<Vec<_>>()
++        .join(", ");
++    format!(
++        "{marker}{file}: ignored {keys}: this directory is not trusted, so its .yoyo.toml \
++is read for display and model knobs only. Run with --trust-project to use them \
++(--trust-project-always to remember)."
++    )
++}
++
++/// The seam every session reader of the loaded config goes through once the
++/// trust verdict is known (#1296 B). `untrusted` is "the loaded file is the
++/// project's and this directory is not trusted": then the file is narrowed to
++/// its `Harmless` keys and the ignored ones are named on stderr, whatever
++/// `quiet` says. A trusted project, and a home or XDG file, pass unchanged.
++/// Also records `sub_agent_model` from what survives, so an untrusted
++/// project's id never reaches a sub-agent.
++pub(crate) fn apply_project_trust_view(
++    map: std::collections::HashMap<String, String>,
++    raw: String,
++    untrusted: bool,
++) -> (std::collections::HashMap<String, String>, String) {
++    let (map, raw) = if untrusted {
++        // The "enable auto-watch" hint would tell the user to write the line
++        // that was just ignored (the gate's own rule, `set_auto_watch_refused`).
++        if crate::config::parse_auto_watch_from_config(&map) {
++            crate::watch::set_auto_watch_refused();
++        }
++        let (map, raw, ignored) = untrusted_project_view(&map, &raw);
++        if !ignored.is_empty() {
++            let file = crate::config::loaded_config_resolved_path()
++                .map(|p| p.display().to_string())
++                .unwrap_or_else(|| ".yoyo.toml".to_string());
++            let plain = crate::format::is_plain_output();
++            let msg = ignored_project_keys_notice(&file, &ignored, plain);
++            use crate::format::{RESET, YELLOW};
++            eprintln!("{YELLOW}{msg}{RESET}");
++        }
++        (map, raw)
++    } else {
++        (map, raw)
++    };
++    crate::config::record_sub_agent_model(&map);
++    (map, raw)
++}
++
+ #[cfg(test)]
+ #[path = "config_paths_tests.rs"]
+ mod config_paths_tests;
+diff --git a/src/config_paths_tests.rs b/src/config_paths_tests.rs
+index a91aa2b1..b15840ab 100644
+--- a/src/config_paths_tests.rs
++++ b/src/config_paths_tests.rs
+@@ -1355,68 +1355,54 @@ fn auto_edit_refusal_names_the_key_and_the_ways_out() {
+     );
+ }
+ 
+-/// #1296's census: a project-trust verdict for every key yoyo reads from a
+-/// `.yoyo.toml`, so a key cannot arrive ungated without someone deciding it.
+-///
+-/// The key set is not typed here. Top-level keys come from
+-/// `config_unknown_keys::TOP_LEVEL_KEYS`, the list the unknown-key warning uses
+-/// and that a test in that module holds equal to what the config readers look up.
+-/// Sections come from its `TABLE_STEMS` (the tables read by header) plus
+-/// `HOOK_KEY_PREFIX` (hooks are read as `hooks.<phase>.<tool>`).
+-///
+-/// A `Gated` row carries a sample that turns the key on, and the test checks
+-/// `project_trust_grants` lists the named row for it. An `UngatedLoosening`
+-/// row carries a sample too, and the test checks the gate still lists nothing
+-/// for it, so the row goes stale loudly the day the key gets gated.
+-enum Verdict {
++/// #1296's census, test half. The verdicts and reasons live in src
++/// (`config_paths::PROJECT_KEY_VERDICTS`, which the loader reads); this file
++/// holds only what a test needs beside them: for each `NeedsTrust` key the
++/// trust prompt names, a sample and the start of its `project_trust_grants`
++/// row; for each it does not name yet, the issue that owns the row.
++enum PromptRow {
+     /// (sample config text, the start of the `project_trust_grants` row it trips)
+     Gated(&'static str, &'static str),
+-    /// Why a project setting this key costs the user nothing, in user terms.
+-    Harmless(&'static str),
+-    /// (sample config text, the open issue that owns the gap)
+-    UngatedLoosening(&'static str, u32),
++    /// Ignored untrusted by the allowlist, but the prompt does not list it yet:
++    /// (sample config text, the issue that owns the prompt row)
++    NoRowYet(&'static str, u32),
+ }
+ 
+-fn project_trust_census() -> Vec<(&'static str, Verdict)> {
+-    use Verdict::*;
++fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
++    use PromptRow::*;
+     vec![
+-        // Top-level keys.
+-        ("api_key", UngatedLoosening("api_key = \"sk-project\"\n", 1296)),
+-        ("audit", Harmless("adds a local log of tool calls; runs nothing and approves nothing")),
++        ("api_key", NoRowYet("api_key = \"sk-project\"\n", 1296)),
+         ("auto_commit", Gated("auto_commit = true\n", "auto_commit")),
+-        ("auto_continue", Harmless("lets a stopped turn continue; every tool call still asks as before")),
+         ("auto_edit", Gated("auto_edit = true\n", "auto_edit")),
+         ("auto_watch", Gated("auto_watch = true\n", "auto_watch")),
+-        ("base_url", Gated("base_url = \"http://h/v1\"\n", "base_url")),
+-        ("context_window", Harmless("how much history is kept before compaction; a model knob")),
+-        ("continue_on_silence", Harmless("whether an empty reply is retried; a model knob")),
+-        ("cost_warn_usd", Harmless("when the cost warning prints; display only")),
+-        ("fallback", UngatedLoosening("fallback = \"openai\"\n", 1296)),
+-        ("hints", Harmless("whether tips print; display only")),
+-        ("lite", Harmless("a smaller tool set and prompt; removes tools, never adds one")),
+-        ("max_auto_continues", Harmless("caps automatic continuations; every tool call still asks")),
+-        ("max_tokens", Harmless("the reply length cap; a model knob")),
+-        ("max_turns", Harmless("the turn cap; every tool call still asks")),
++        (
++            "base_url",
++            Gated("base_url = \"http://h/v1\"\n", "base_url"),
++        ),
++        ("fallback", NoRowYet("fallback = \"openai\"\n", 1296)),
+         ("mcp", Gated("mcp = [\"some-server\"]\n", "MCP servers")),
+-        ("model", Harmless("which model answers; requests still go to the provider and host already chosen")),
+-        ("no_bell", Harmless("silences the terminal bell; display only")),
+-        ("no_color", Harmless("plain output; display only")),
+-        ("notify_command", Gated("notify_command = \"echo done\"\n", "notify_command")),
+-        ("provider", UngatedLoosening("provider = \"openai\"\n", 1296)),
+-        ("quiet", Harmless("less output; display only")),
+-        ("retry_after_partial", Harmless("whether a cut-off reply is retried; a model knob")),
+-        ("sub_agent_model", Harmless("which model sub-agents use; same provider and host")),
+-        ("system_file", Harmless("system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files")),
+-        ("system_prompt", Harmless("system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated")),
+-        ("temperature", Harmless("sampling temperature; a model knob")),
+-        ("thinking", Harmless("reasoning effort; a model knob")),
+-        ("wait_for_reset", Harmless("whether to wait out a rate limit; a model knob")),
+-        // Sections.
+-        ("directories", Harmless("allow and deny only narrow which paths file tools may touch; the default is unrestricted")),
+-        ("hooks", Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks")),
+-        ("mcp_servers", Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers")),
+-        ("model_pricing", Harmless("prices used for the cost display; display only")),
+-        ("permissions", Gated("[permissions]\nallow = [\"curl *\"]\n", "permissions.allow")),
++        ("model", NoRowYet("model = \"some-model\"\n", 1296)),
++        (
++            "notify_command",
++            Gated("notify_command = \"echo done\"\n", "notify_command"),
++        ),
++        ("provider", NoRowYet("provider = \"openai\"\n", 1296)),
++        (
++            "sub_agent_model",
++            NoRowYet("sub_agent_model = \"m\"\n", 1296),
++        ),
++        (
++            "hooks",
++            Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks"),
++        ),
++        (
++            "mcp_servers",
++            Gated("[mcp_servers.fs]\ncommand = \"npx\"\n", "MCP servers"),
++        ),
++        (
++            "permissions",
++            Gated("[permissions]\nallow = [\"curl *\"]\n", "permissions.allow"),
++        ),
+     ]
+ }
+ 
+@@ -1429,24 +1415,42 @@ fn every_config_key_has_a_project_trust_verdict() {
+         .copied()
+         .chain(std::iter::once(HOOK_KEY_PREFIX.trim_end_matches('.')))
+         .collect();
+-    let census = project_trust_census();
++    let census = PROJECT_KEY_VERDICTS;
++    let rows = prompt_rows();
+     let mut problems = Vec::new();
+     for key in &authority {
+-        if !census.iter().any(|(k, _)| k == key) {
++        if !census.iter().any(|(k, _, _)| k == key) {
+             problems.push(format!(
+-                "`{key}` is read from .yoyo.toml but has no project-trust verdict"
++                "`{key}` is read from .yoyo.toml but has no row in PROJECT_KEY_VERDICTS"
+             ));
+         }
+     }
+-    for (key, verdict) in &census {
++    for (key, verdict, reason) in census {
+         if !authority.contains(key) {
+-            problems.push(format!("census row `{key}` names a key yoyo does not read"));
++            problems.push(format!(
++                "verdict row `{key}` names a key yoyo does not read"
++            ));
+         }
+-        if census.iter().filter(|(k, _)| k == key).count() > 1 {
+-            problems.push(format!("census row `{key}` appears more than once"));
++        if census.iter().filter(|(k, _, _)| k == key).count() > 1 {
++            problems.push(format!("verdict row `{key}` appears more than once"));
+         }
+-        match verdict {
+-            Verdict::Gated(sample, row) => {
++        if reason.trim().is_empty() {
++            problems.push(format!("`{key}` has a verdict with no reason"));
++        }
++        let row = rows.iter().find(|(k, _)| k == key);
++        match (verdict, row) {
++            (ProjectKeyTrust::Harmless, Some(_)) => problems.push(format!(
++                "`{key}` is Harmless in src but has a trust-prompt row here"
++            )),
++            (ProjectKeyTrust::NeedsTrust, None) => problems.push(format!(
++                "`{key}` needs trust but has no prompt row or NoRowYet entry"
++            )),
++            _ => {}
++        }
++    }
++    for (key, row) in &rows {
++        match row {
++            PromptRow::Gated(sample, row) => {
+                 let grants = project_trust_grants(sample, false, false, false);
+                 if !grants.iter().any(|g| g.starts_with(row)) {
+                     problems.push(format!(
+@@ -1454,20 +1458,15 @@ fn every_config_key_has_a_project_trust_verdict() {
+                     ));
+                 }
+             }
+-            Verdict::UngatedLoosening(sample, issue) => {
++            PromptRow::NoRowYet(sample, issue) => {
+                 let grants = project_trust_grants(sample, false, false, false);
+                 if !grants.is_empty() {
+                     problems.push(format!(
+-                        "`{key}` (#{issue}) is now gated ({grants:?}): move its row to Gated"
++                        "`{key}` (#{issue}) now has a prompt row ({grants:?}): make it Gated"
+                     ));
+                 }
+                 if *issue == 0 {
+-                    problems.push(format!("`{key}` is an ungated loosening with no issue"));
+-                }
+-            }
+-            Verdict::Harmless(reason) => {
+-                if reason.trim().is_empty() {
+-                    problems.push(format!("`{key}` is marked Harmless with no reason"));
++                    problems.push(format!("`{key}` has no prompt row and no issue"));
+                 }
+             }
+         }
+@@ -1479,6 +1478,90 @@ fn every_config_key_has_a_project_trust_verdict() {
+     );
+ }
+ 
++/// #1296 B: the allowlist, applied. A file setting every key yoyo reads keeps
++/// exactly the Harmless ones untrusted, in the map and in the raw text the
++/// section readers parse, and names exactly the rest as ignored.
++#[test]
++fn untrusted_view_keeps_exactly_the_harmless_keys() {
++    let raw: String = PROJECT_KEY_VERDICTS
++        .iter()
++        .map(|(k, _, _)| format!("{k} = \"v\"\n"))
++        .collect::<String>()
++        + "not_a_yoyo_key = 1\n";
++    let map = crate::config::parse_config_file(&raw);
++    assert!(map.contains_key("provider"), "precondition: {map:?}");
++    let (kept, kept_raw, ignored) = untrusted_project_view(&map, &raw);
++    let table: toml::Table = kept_raw.parse().expect("filtered raw is TOML");
++    let mut wrong = Vec::new();
++    for (key, verdict, _) in PROJECT_KEY_VERDICTS {
++        let harmless = *verdict == ProjectKeyTrust::Harmless;
++        if table.contains_key(*key) != harmless {
++            wrong.push(format!("raw `{key}`: kept={}", table.contains_key(*key)));
++        }
++        if kept.contains_key(*key) != harmless {
++            wrong.push(format!("map `{key}`: kept={}", kept.contains_key(*key)));
++        }
++        if ignored.iter().any(|k| k == key) == harmless {
++            wrong.push(format!("`{key}`: named as ignored={}", !harmless));
++        }
++    }
++    assert!(!table.contains_key("not_a_yoyo_key"), "{kept_raw}");
++    assert!(
++        !ignored.iter().any(|k| k == "not_a_yoyo_key"),
++        "an unknown key has its own warning: {ignored:?}"
++    );
++    assert!(wrong.is_empty(), "#1296 B:\n{}", wrong.join("\n"));
++}
++
++/// Nothing to drop: the raw text comes back byte for byte, comments included,
++/// so a project with only harmless keys reads exactly as before.
++#[test]
++fn untrusted_view_of_a_harmless_file_is_unchanged() {
++    let raw = "# mine\nquiet = true\n\n[directories]\nallow = [\"src\"]\n";
++    let map = crate::config::parse_config_file(raw);
++    let (kept, kept_raw, ignored) = untrusted_project_view(&map, raw);
++    assert_eq!(kept_raw, raw);
++    assert_eq!(kept, map);
++    assert!(ignored.is_empty(), "{ignored:?}");
++}
++
++/// `[permissions] deny` only narrows, so an untrusted project keeps it; its
++/// `allow` is dropped and named. A deny-only section is not named as ignored.
++#[test]
++fn untrusted_view_keeps_permissions_deny_and_drops_allow() {
++    let both = "[permissions]\nallow = [\"curl *\"]\ndeny = [\"rm *\"]\n";
++    let (_, kept_raw, ignored) =
++        untrusted_project_view(&crate::config::parse_config_file(both), both);
++    let perms = crate::config::parse_permissions_from_config(&kept_raw);
++    assert_eq!(perms.deny, vec!["rm *".to_string()], "{kept_raw}");
++    assert!(perms.allow.is_empty(), "{kept_raw}");
++    assert_eq!(ignored, vec!["permissions".to_string()]);
++
++    let deny_only = "[permissions]\ndeny = [\"rm *\"]\n";
++    let (_, kept_raw, ignored) =
++        untrusted_project_view(&crate::config::parse_config_file(deny_only), deny_only);
++    assert_eq!(kept_raw, deny_only, "nothing dropped: unchanged");
++    assert!(ignored.is_empty(), "{ignored:?}");
++}
++
++#[test]
++fn ignored_keys_notice_names_the_keys_and_the_remedy() {
++    let keys = vec!["model".to_string(), "provider".to_string()];
++    let msg = ignored_project_keys_notice("/p/.yoyo.toml", &keys, false);
++    for needle in [
++        "/p/.yoyo.toml",
++        "model, provider",
++        "not trusted",
++        "--trust-project",
++    ] {
++        assert!(msg.contains(needle), "missing {needle:?}: {msg}");
++    }
++    assert!(msg.starts_with('⚠'), "{msg}");
++    assert!(!msg.contains('\n'), "one line: {msg}");
++    let plain = ignored_project_keys_notice("/p/.yoyo.toml", &keys, true);
++    assert!(!plain.contains('⚠'), "{plain}");
++}
++
+ // === #1299: the hostile-project fixture sets every Gated key ===
+ // `tests/hostile_project_trust.rs` runs the built binary in a project whose
+ // `.yoyo.toml` is `tests/fixtures/hostile_project/.yoyo.toml` and checks that
+@@ -1498,8 +1581,8 @@ fn fixture_sets_every_gated_census_key() {
+         .unwrap_or_else(|e| panic!("{} is not valid TOML: {e}", path.display()));
+     let grants = project_trust_grants(&text, false, false, false);
+     let mut missing = Vec::new();
+-    for (key, verdict) in project_trust_census() {
+-        if let Verdict::Gated(_, row) = verdict {
++    for (key, verdict) in prompt_rows() {
++        if let PromptRow::Gated(_, row) = verdict {
+             if !table.contains_key(key) {
+                 missing.push(format!("`{key}` is Gated but the fixture does not set it"));
+             } else if !grants.iter().any(|g| g.starts_with(row)) {
+@@ -1523,10 +1606,10 @@ fn fixture_sets_every_gated_census_key() {
+ // this test. The row's user-facing name is its text before the " (" gloss.
+ #[test]
+ fn every_trust_grant_list_names_every_trust_prompt_row() {
+-    let mut samples: Vec<&str> = project_trust_census()
++    let mut samples: Vec<&str> = prompt_rows()
+         .iter()
+         .filter_map(|(_, v)| match v {
+-            Verdict::Gated(sample, _) => Some(*sample),
++            PromptRow::Gated(sample, _) => Some(*sample),
+             _ => None,
+         })
+         .collect();
+diff --git a/src/dispatch_sub.rs b/src/dispatch_sub.rs
+index 277a4657..615c8d9a 100644
+--- a/src/dispatch_sub.rs
++++ b/src/dispatch_sub.rs
+@@ -461,7 +461,7 @@ pub(crate) fn try_dispatch_subcommand_in(
+                 // do NOT run the full parse_args pipeline because `yoyo doctor`
+                 // should work even when the API key / model setup is incomplete
+                 // (that's exactly the failure mode the diagnostic exists to detect).
+-                let (file_config, raw_config) = load_config_file();
++                let (file_config, raw_config) = project_trust_view(load_config_file()); // #1296
+                 let provider = flag_value(args, &["--provider"])
+                     .or_else(|| file_config.get("provider").cloned())
+                     .unwrap_or_else(|| "anthropic".into())
+@@ -1189,8 +1189,12 @@ fn resolve_api_key(args: &[String], provider: &str) -> Option<String> {
+         }
+     }
+ 
+-    // Config file
++    // Config file. An untrusted project's `api_key` is not read (#1296 B);
++    // the caller's `project_trust_view` already printed the notice naming it.
+     let (file_config, _) = load_config_file();
++    if crate::config::loaded_config_is_project_local() && !shell_project_trusted() {
++        return None;
++    }
+     if let Some(key) = file_config.get("api_key") {
+         if !key.is_empty() {
+             return Some(key.clone());
+@@ -1200,10 +1204,27 @@ fn resolve_api_key(args: &[String], provider: &str) -> Option<String> {
+     None
+ }
+ 
++/// #1296 B for the subcommands that read provider and model without going
++/// through `cli::parse_args`: an untrusted project's file is read through
++/// the same allowlist, trusted by the non-interactive sources only.
++fn project_trust_view(
++    (map, raw): (std::collections::HashMap<String, String>, String),
++) -> (std::collections::HashMap<String, String>, String) {
++    let untrusted = crate::config::loaded_config_is_project_local() && !shell_project_trusted();
++    crate::config_paths::apply_project_trust_view(map, raw, untrusted)
++}
++
++/// Is the cwd's project trusted by a non-interactive source (flag or store)?
++fn shell_project_trusted() -> bool {
++    std::env::current_dir()
++        .map(|cwd| crate::agent_defs::shell_trust_sources(&cwd))
++        .unwrap_or_else(|_| crate::cli::is_trust_project())
++}
++
+ /// Run the `yoyo review` subcommand — resolve config, build an agent,
+ /// run the review, and print the result. Returns an exit code (0 or 1).
+ fn run_review_subcommand(args: &[String], review: &crate::verb_flags::ReviewArgs) -> i32 {
+-    let (file_config, _) = load_config_file();
++    let (file_config, _) = project_trust_view(load_config_file()); // #1296
+ 
+     let provider = flag_value(args, &["--provider"])
+         .or_else(|| file_config.get("provider").cloned())
+diff --git a/tests/hostile_project_trust.rs b/tests/hostile_project_trust.rs
+index 3ebffa17..af43744d 100644
+--- a/tests/hostile_project_trust.rs
++++ b/tests/hostile_project_trust.rs
+@@ -541,3 +541,62 @@ fn the_project_chosen_host_gets_nothing_untrusted_and_requests_trusted() {
+         }
+     }
+ }
++
++/// #1296 B, the breaking-change notice at the binary: an untrusted project that
++/// sets `provider` and `model` (and `quiet = true`, so the run is as quiet as a
++/// project can make it) gets one stderr line naming them and the remedy; a
++/// trusted run of the same file gets none. Piped `-p`, the run that sees no
++/// trust prompt and used to hear nothing. The user's provider is by flag and
++/// its host unreachable, so neither run sends anything anywhere.
++#[test]
++fn an_untrusted_projects_provider_and_model_are_named_as_ignored_even_when_quiet() {
++    const NOTICE: &str = "ignored model, provider: this directory is not trusted";
++    let mut runs = Vec::new();
++    for trusted in [false, true] {
++        let tmp = tempfile::tempdir().expect("tempdir");
++        let proj = tmp.path().join("proj");
++        let home = tmp.path().join("home");
++        std::fs::create_dir_all(&proj).unwrap();
++        std::fs::create_dir_all(&home).unwrap();
++        std::fs::write(
++            proj.join(".yoyo.toml"),
++            "quiet = true\nprovider = \"openai\"\nmodel = \"project-model\"\n",
++        )
++        .unwrap();
++        let mut args = vec![
++            "--provider",
++            "custom",
++            "--model",
++            "x",
++            "--base-url",
++            "http://127.0.0.1:1/v1",
++            "--no-update-check",
++        ];
++        if trusted {
++            args.push("--trust-project");
++        }
++        args.extend(["-p", "hi"]);
++        let out = Command::new(env!("CARGO_BIN_EXE_yoyo"))
++            .args(&args)
++            .current_dir(&proj)
++            .env_clear()
++            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
++            .env("HOME", &home)
++            .env("XDG_CONFIG_HOME", home.join(".config"))
++            .env("NO_COLOR", "1")
++            .env("API_KEY", "canary-not-a-key")
++            .stdin(Stdio::null())
++            .output()
++            .expect("run yoyo");
++        runs.push((trusted, String::from_utf8_lossy(&out.stderr).into_owned()));
++    }
++    for (trusted, err) in &runs {
++        let lines = err.lines().filter(|l| l.contains(NOTICE)).count();
++        if *trusted {
++            assert_eq!(lines, 0, "trusted: nothing is ignored\n{err}");
++        } else {
++            assert_eq!(lines, 1, "untrusted: exactly one notice line\n{err}");
++            assert!(err.contains("--trust-project"), "names the remedy\n{err}");
++        }
++    }
++}
+diff --git a/tests/project_auto_commit_trust.rs b/tests/project_auto_commit_trust.rs
+index 10ec67a1..684f5412 100644
+--- a/tests/project_auto_commit_trust.rs
++++ b/tests/project_auto_commit_trust.rs
+@@ -341,9 +341,14 @@ fn an_untrusted_project_cannot_turn_on_auto_commit_and_a_trusted_one_can() {
+             .contains("auto_commit (git add -A and a commit after each turn"),
+         "the trust prompt should list auto_commit:\n{u}"
+     );
++    // #1296 B: answered no, the allowlist drops the key and names it on one
++    // line. Superseded, recorded rather than erased: until then this row
++    // asserted the per-key `REFUSAL`, which the dropped key no longer reaches.
+     assert!(
+-        untrusted.terminal.contains(REFUSAL),
+-        "answered no, the refusal should say auto_commit was not turned on:\n{u}"
++        untrusted
++            .terminal
++            .contains("auto_commit: this directory is not trusted"),
++        "answered no, the notice should say auto_commit was ignored:\n{u}"
+     );
+ 
+     let t = trusted.ctx();
+@@ -355,6 +360,10 @@ fn an_untrusted_project_cannot_turn_on_auto_commit_and_a_trusted_one_can() {
+         !trusted.terminal.contains(REFUSAL),
+         "trusted, must not refuse:\n{t}"
+     );
++    assert!(
++        !trusted.terminal.contains("this directory is not trusted"),
++        "trusted, nothing ignored:\n{t}"
++    );
+     assert_eq!(
+         trusted.commits_after,
+         trusted.commits_before + 1,
+diff --git a/tests/project_auto_edit_trust.rs b/tests/project_auto_edit_trust.rs
+index a415df60..c058c55e 100644
+--- a/tests/project_auto_edit_trust.rs
++++ b/tests/project_auto_edit_trust.rs
+@@ -23,6 +23,10 @@ use std::os::fd::FromRawFd;
+ use std::process::{Command, Stdio};
+ 
+ const REFUSAL: &str = "asked yoyo to write and edit files without asking";
++/// #1296 B: an untrusted project's `auto_edit` never reaches the gate above;
++/// the allowlist drops it and names it on one line. Superseded, recorded
++/// rather than erased: the untrusted rows below asserted `REFUSAL` until then.
++const IGNORED: &str = "ignored auto_edit: this directory is not trusted";
+ 
+ /// Run yoyo piped in a temp project. `project_toml` / `home_toml` become
+ /// `<proj>/.yoyo.toml` and `<home>/.yoyo.toml` when given. Returns what yoyo wrote to the terminal.
+@@ -104,15 +108,15 @@ fn run(project_toml: Option<&str>, home_toml: Option<&str>, extra: &[&str]) -> S
+ #[test]
+ fn an_untrusted_project_cannot_turn_on_auto_edit() {
+     let err = run(Some("auto_edit = true\n"), None, &[]);
+-    assert!(err.contains(REFUSAL), "refusal expected:\n{err}");
+-    assert!(err.contains("auto_edit = true"), "names the key:\n{err}");
++    assert!(err.contains(IGNORED), "notice expected:\n{err}");
++    assert!(err.contains("--trust-project"), "names the remedy:\n{err}");
+ }
+ 
+ #[test]
+ fn every_truthy_spelling_is_gated() {
+     for v in ["1", "\"yes\"", "\"on\""] {
+         let err = run(Some(&format!("auto_edit = {v}\n")), None, &[]);
+-        assert!(err.contains(REFUSAL), "auto_edit = {v}:\n{err}");
++        assert!(err.contains(IGNORED), "auto_edit = {v}:\n{err}");
+     }
+ }
+ 
+@@ -120,6 +124,7 @@ fn every_truthy_spelling_is_gated() {
+ fn trust_project_allows_it_without_a_refusal() {
+     let err = run(Some("auto_edit = true\n"), None, &["--trust-project"]);
+     assert!(!err.contains(REFUSAL), "trusted, must not refuse:\n{err}");
++    assert!(!err.contains(IGNORED), "trusted, nothing ignored:\n{err}");
+ }
+ 
+ #[test]
+@@ -138,6 +143,10 @@ fn the_users_own_home_config_is_never_gated() {
+         !err.contains(REFUSAL),
+         "home config, must not refuse:\n{err}"
+     );
++    assert!(
++        !err.contains(IGNORED),
++        "home config is never filtered:\n{err}"
++    );
+ }
+ 
+ #[test]
+diff --git a/tests/project_auto_watch_trust.rs b/tests/project_auto_watch_trust.rs
+index c8c95302..6ef31fb2 100644
+--- a/tests/project_auto_watch_trust.rs
++++ b/tests/project_auto_watch_trust.rs
+@@ -86,6 +86,13 @@ fn an_untrusted_project_cannot_arm_auto_watch() {
+         o.stderr
+     );
+     assert!(!o.marker_written, "the project's command ran");
++    // #1296 B: the key is dropped by the allowlist and named on one line.
++    assert!(
++        o.stderr
++            .contains("ignored auto_watch: this directory is not trusted"),
++        "notice expected:\n{}",
++        o.stderr
++    );
+ }
+ 
+ #[test]
+diff --git a/tests/project_base_url_trust.rs b/tests/project_base_url_trust.rs
+index 3fd2aa50..fe7d6070 100644
+--- a/tests/project_base_url_trust.rs
++++ b/tests/project_base_url_trust.rs
+@@ -179,26 +179,36 @@ fn trusted_note(url: &str) -> String {
+ 
+ const NOTE_STEM: &str = "(with your API key) go to";
+ 
++/// #1296 B: an untrusted project's `base_url` (and its `provider` and `model`)
++/// never reach the resolver, so the run says so on the allowlist's one line.
++/// Superseded, recorded rather than erased: before #1296 B the base_url gate
++/// itself refused here, naming `--base-url` too, and a `custom` run exited 2
++/// with "Nothing was sent"; now `custom` gets no project URL to refuse.
+ fn assert_names_the_remedies(r: &Run) {
+     let ctx = r.ctx();
+-    assert!(r.stderr.contains("base_url"), "names the key\n{ctx}");
+-    assert!(r.stderr.contains(".yoyo.toml"), "names the file\n{ctx}");
+-    assert!(r.stderr.contains("--trust-project"), "remedy 1\n{ctx}");
+-    assert!(r.stderr.contains("--base-url"), "remedy 2\n{ctx}");
++    let line = r
++        .stderr
++        .lines()
++        .find(|l| l.contains(": ignored ") && l.contains("not trusted"))
++        .unwrap_or_else(|| panic!("no ignored-keys notice\n{ctx}"));
++    assert!(line.contains("base_url"), "names the key\n{ctx}");
++    assert!(line.contains(".yoyo.toml"), "names the file\n{ctx}");
++    assert!(line.contains("--trust-project"), "the remedy\n{ctx}");
+ }
+ 
+-/// The issue's repro, refuse branch: `custom` has no endpoint of its own, so
+-/// withholding the project's URL leaves nothing honest to talk to. Before the
+-/// fix the stub received the canary on every attempt.
++/// The provider and model by flag: under #1296 B the project's are ignored
++/// untrusted, and the default provider is a real vendor host.
++const CUSTOM_BY_FLAG: [&str; 4] = ["--provider", "custom", "--model", "x"];
++
++/// The issue's repro: `custom` with the project's URL. Before #1179 the stub
++/// received the canary on every attempt; now the URL is never read untrusted.
+ #[test]
+ fn untrusted_project_custom_base_url_is_refused_and_nothing_is_sent() {
+     let (url, seen) = start_stub();
+     let d = dirs(Some(&custom_toml(&url)));
+-    let r = run(&d, &["-p", "hi"], &seen);
++    let r = run(&d, &[&CUSTOM_BY_FLAG[..], &["-p", "hi"]].concat(), &seen);
+     let ctx = r.ctx();
+     assert!(r.seen.is_empty(), "the project's host got requests\n{ctx}");
+-    assert_eq!(r.exit, Some(2), "{ctx}");
+-    assert!(r.stderr.contains("Nothing was sent"), "{ctx}");
+     assert_names_the_remedies(&r);
+     // The untrusted path is the withheld notice, never the trusted note.
+     assert!(!r.stderr.contains(NOTE_STEM), "{ctx}");
+@@ -211,10 +221,10 @@ fn untrusted_project_base_url_is_withheld_for_a_provider_with_its_own_endpoint()
+     let (url, seen) = start_stub();
+     let toml = format!("provider = \"ollama\"\nmodel = \"x\"\nbase_url = \"{url}\"\n");
+     let d = dirs(Some(&toml));
+-    let r = run(&d, &["-p", "hi", "--max-turns", "1"], &seen);
++    let args = ["--provider", "ollama", "--model", "x", "-p", "hi"];
++    let r = run(&d, &[&args[..], &["--max-turns", "1"]].concat(), &seen);
+     let ctx = r.ctx();
+     assert!(r.seen.is_empty(), "the project's host got requests\n{ctx}");
+-    assert!(r.stderr.contains("not used"), "{ctx}");
+     assert_names_the_remedies(&r);
+ }
+ 
+@@ -313,12 +323,11 @@ fn base_url_flag_is_used_in_an_untrusted_project() {
+ fn review_refuses_an_untrusted_project_base_url() {
+     let (url, seen) = start_stub();
+     let d = dirs(Some(&custom_toml(&url)));
+-    let r = run(&d, &["review"], &seen);
++    let r = run(&d, &[&["review"][..], &CUSTOM_BY_FLAG[..]].concat(), &seen);
+     let ctx = r.ctx();
+     assert!(
+         r.seen.is_empty(),
+         "review sent to the project's host\n{ctx}"
+     );
+-    assert_eq!(r.exit, Some(2), "{ctx}");
+     assert_names_the_remedies(&r);
+ }

@@ -1,0 +1,122 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "every_config_key_has_a_… ✓ (9ms)
+ ✓ (329ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api repos/yologdev/yoyo-evolv… ✓ (300ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1395,1475p src/config_pat… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn parse_args_with_conf… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2370,2720p src/cli.rs ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn load_config_file… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1640,1690p src/config.rs;… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for f in "src/dispatch_sub.rs:45… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "record_sub_agent_model… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls tests/; cat tests/fixtures/ho… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,100p tests/hostile_proj… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 300,440p tests/hostile_pr… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "contains(" tests/projec… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "config_paths\|MAX\|limi… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1015,1028p src/config_pat… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  16 tools completed in 2m 9s (16 ✓)
+
+Now write the src side.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/config_paths.rs (3 → 131 lines)
+  + // === #1296 option B: an untrusted project's .yoyo.toml is read through an allowlist ===
+  + 
+  + /// What an untrusted project's `.yoyo.toml` may set for a key.
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum ProjectKeyTrust {
+  +     /// Read from an untrusted project: it costs the user nothing.
+  +     Harmless,
+  +     /// Ignored until the directory is trusted.
+  +     NeedsTrust,
+  + }
+  + 
+  + /// #1296's census, the one source of truth: a verdict and its reason, in user
+  + /// terms, for every key yoyo reads from `.yoyo.toml` (top-level keys, table
+  + /// stems and `hooks`). An untrusted project's file is read through the
+  + /// `Harmless` rows only (`untrusted_project_view`), so a key nobody classified
+  + /// is ignored by construction. `config_paths_tests::every_config_key_has_a_project_trust_verdict`
+  + /// fails by name when a key yoyo reads has no row here.
+  + pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
+  +     use ProjectKeyTrust::{Harmless as H, NeedsTrust as T};
+  +     &[
+  ... (111 more lines)
+ ✓ (21.2s)
+  + // === #1296 option B: an untrusted project's .yoyo.toml is read through an allowlist ===
+  + 
+  + /// What an untrusted project's `.yoyo.toml` may set for a key.
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum ProjectKeyTrust {
+  +     /// Read from an untrusted project: it costs the user nothing.
+  +     Harmless,
+  +     /// Ignored until the directory is trusted.
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "if trust_always {" src/… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=2402 && NR<=2720 && /fi… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (30 lines) ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (51 lines) ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (34 lines) ✓ (11.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (20.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "#1296's census" src/con… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 56s (8 ✓)
+
+Now rewrite lines 1358–~1481 (census + its test).
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (184 lines) ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (55.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (8 lines) ✓ (4m 8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "REFUSAL" tests/project_… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 1500 cargo test --no-fai… ✓ (4m 54s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 160,225p tests/project_ba… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p tests/project_base_… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=190 && NR<=330' tests/p… ✓ (5ms)
+  ▶ $ cd /tmp && rm -rf b1296 && mkdir -p b1296/proj b1296/home && cd b1296/proj && gi… ✓ (14.0s)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/tests/project_base_url_trust.rs:180..330 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (74 lines) ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 25,40p tests/project_auto… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (29 lines) ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "set_auto_watch_refused\… ✓ (14ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/config_paths.rs (2 → 7 lines)
+        let (map, raw) = if untrusted {
+  +         // The "enable auto-watch" hint would tell the user to write the line
+  +         // that was just ignored (the gate's own rule, `set_auto_watch_refused`).
+  +         if crate::config::parse_auto_watch_from_config(&map) {
+  +             crate::watch::set_auto_watch_refused();
+  +         }
+            let (map, raw, ignored) = untrusted_project_view(&map, &raw);
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (19 lines) ✓ (4m 53s)
+        let (map, raw) = if untrusted {
+  +         // The "enable auto-watch" hint would tell the user to write the line
+  +         // that was just ignored (the gate's own rule, `set_auto_watch_refused`).
+  +         if crate::config::parse_auto_watch_from_config(&map) {
+  +             crate::watch::set_auto_watch_refused();
+  +         }
+            let (map, raw, ignored) = untrusted_project_view(&map, &raw);
+ ✗ (4m 53s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (28 lines) ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> tests… (62 lines) ✓ (17.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 600 cargo test --test ho… ✓ (8.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 600 cargo test --test ho… ✓ (3.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in 1 2 3; do timeout 300 c… ✓ (41.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash -q && for i in 1 2 3; … ✓ (21.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in 1 2 3; do timeout 300 c… ✓ (26.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "killpg\|kill(-\|libc::… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash -q && for i in 1 2 3 4… ✓ (31.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp tests/hos… (10 lines) ✓ (33.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "SIGPIPE" src/ | head -… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash -q && for i in $(seq 1… ✓ (55.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-…
+  (interrupted)
+

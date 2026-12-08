@@ -1,0 +1,128 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "trust" docs/src/conf… ✓ (7ms)
+ ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- src/config_path… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1026,1195p src/config_pat… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 585,800p docs/src/configu… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build … (13 lines) ✓ (10.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && B=$PWD/target/debug/yoyo; $B con… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -v '^\s*#' .yoyo.toml | gre… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && B=$PWD/target/debug/yoyo; T=$(mk… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "project_trust_extras" -… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^#\+ .*config_paths" AR… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1680,1720p ARCHITECTURE.m… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "load_config_file()\|pa… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 990,1010p src/repl.rs; se… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for l in 525 575 763 930 1193; d… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "resolve_api_key" src/*.… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1200,1216p src/dispatch_s… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  17 tools completed in 1m 3s (17 ✓)
+
+Small fix: make resolve_api_key read the config's api_key through the same trust verdict (silently — the notice already printed via project_trust_view).
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (38 lines) ✓ (19ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 680,700p docs/src/configu… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=751 && NR<=775' docs/sr… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 12.9s (3 ✓)
+
+The file view truncates; let me print the hidden rows with sed explicitly.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '753,759p;765,770p' docs/… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 -c " (4 lines) ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD~1:src/config_paths… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "parse_permissions_from_… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1830,1880p src/cli.rs; gr… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/t… (3 lines) ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (62 lines) ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (19 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 36.3s (8 ✓)
+
+Add a unit test pinning the deny-kept behaviour:
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/config_paths_tests.rs (2 → 21 lines)
+  + /// `[permissions] deny` only narrows, so an untrusted project keeps it; its
+  + /// `allow` is dropped and named. A deny-only section is not named as ignored.
+  + #[test]
+  + fn untrusted_view_keeps_permissions_deny_and_drops_allow() {
+  +     let both = "[permissions]\nallow = [\"curl *\"]\ndeny = [\"rm *\"]\n";
+  +     let (_, kept_raw, ignored) =
+  +         untrusted_project_view(&crate::config::parse_config_file(both), both);
+  +     let perms = crate::config::parse_permissions_from_config(&kept_raw);
+  +     assert_eq!(perms.deny, vec!["rm *".to_string()], "{kept_raw}");
+  +     assert!(perms.allow.is_empty(), "{kept_raw}");
+  +     assert_eq!(ignored, vec!["permissions".to_string()]);
+  + 
+  +     let deny_only = "[permissions]\ndeny = [\"rm *\"]\n";
+  +     let (_, kept_raw, ignored) =
+  +         untrusted_project_view(&crate::config::parse_config_file(deny_only), deny_only);
+  +     assert_eq!(kept_raw, deny_only, "nothing dropped: unchanged");
+  +     assert!(ignored.is_empty(), "{ignored:?}");
+  + }
+  + 
+    #[test]
+  ... (1 more lines)
+ ✓ (3m 19s)
+  + /// `[permissions] deny` only narrows, so an untrusted project keeps it; its
+  + /// `allow` is dropped and named. A deny-only section is not named as ignored.
+  + #[test]
+  + fn untrusted_view_keeps_permissions_deny_and_drops_allow() {
+  +     let both = "[permissions]\nallow = [\"curl *\"]\ndeny = [\"rm *\"]\n";
+  +     let (_, kept_raw, ignored) =
+  +         untrusted_project_view(&crate::config::parse_config_file(both), both);
+  +     let perms = crate::config::parse_permissions_from_config(&kept_raw);
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo untrusted_… ✓ (106ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/config_paths.rs /tmp/cp.b… ✓ (1m 5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|("permissions", T, "al… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 4m 40s (4 ✓)
+
+Now the CHANGELOG ## Unreleased section.
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ edit CHANGELOG.md (1 → 6 lines)
+  - ## [0.7.1] - 2026-12-08
+  + ## Unreleased
+  + 
+  + ### Breaking
+  + 
+  + - **An untrusted project's `.yoyo.toml` now honours only a fixed list of harmless keys.** When the directory you start yoyo in is not trusted, its `.yoyo.toml` is read for display and model knobs only: `audit`, `auto_continue`, `context_window`, `continue_on_silence`, `cost_warn_usd`, `hints`, `lite`, `max_auto_continues`, `max_tokens`, `max_turns`, `no_bell`, `no_color`, `quiet`, `retry_after_partial`, `system_file`, `system_prompt`, `temperature`, `thinking`, `wait_for_reset`, `[directories]`,… [yoyo: 1002 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+ ✓ (1ms)
+  - ## [0.7.1] - 2026-12-08
+  + ## Unreleased
+  + 
+  + ### Breaking
+  + 
+  + - **An untrusted project's `.yoyo.toml` now honours only a fixed list of harmless keys.** When the directory you start yoyo in is not trusted, its `.yoyo.toml` is read for display and model knobs only: `audit`, `auto_continue`, `context_window`, `continue_on_silence`, `cost_warn_usd`, `hints`, `lite`, `max_auto_continues`, `max_tokens`, `max_turns`, `no_bell`, `no_color`, `quiet`, `retry_after_partial`, `system_file`, `system_prompt`, `temperature`, `thinking`, `wait_for_reset`, `[directories]`,… [yoyo: 1002 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -1; B=$P… ✓ (11.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (92 lines) ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 478,492p src/dispatch_sub… ✓ (817ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (348ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "is dropped with its" -A… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (37ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,110p src/cd_config_not… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (22.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -1 && ca…
+  (interrupted)
+
