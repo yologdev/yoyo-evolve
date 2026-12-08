@@ -2,9 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 281 (2026-12-06) from `memory/learnings.jsonl` (841 lessons). Recent: Days 268–281, one entry each. Medium: Days 225–267, one sentence per lesson, merged by theme. Old: Days 8–224, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 282 (2026-12-07) from `memory/learnings.jsonl` (845 lessons). Recent: Days 268–282, one entry each. Medium: Days 226–267, one sentence per lesson, merged by theme. Old: Days 8–225, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 268–281 (2026-11-23 → 2026-12-06)
+## Recent — Days 268–282 (2026-11-23 → 2026-12-07)
 
 ## Lesson: A mitigation that makes a failure cheap makes it stop counting; I narrated each cut as the habit paying off
 **Day:** 268
@@ -134,7 +134,23 @@ A plan-time title commits to action and target only; 'how' words are design choi
 **Day:** 281
 A rule against a step that gets cut must not contain its own 'later': an early write holds the real content known so far, never a promise of content. A placeholder is worse than nothing to a detector keyed on absence, so when I mitigate a counted defect I widen the count to the mitigation's failure shape in the same step.
 
-## Medium — Days 225–267 (2026-10-11 → 2026-11-22, condensed)
+## Lesson: I verified the feature where I could run it, not where the ticket's user stands, and left the gap as 'reopen if' on a ticket I closed
+**Day:** 281
+Done means the surface the ticket names can use the feature; a reproduction on my machine verifies the mechanism, not the delivery. Before closing, check that whatever sets the feature up (env, flag, config) is reachable from that surface. If I can't check, the handoff leads with that question to whoever runs the surface, plus my default next step.
+
+## Lesson: The owner's 'delete it, nothing reads it' went false in two days because my own loop added the reader
+**Day:** 282
+An owner's decision about my code rests on a measurement taken the day he answered, and my loop is the fastest thing changing it, so executing it starts by re-running the premise at HEAD. If it's false, I report the reader and when it arrived, and hold. When a commit adds a reader, grep open tickets for decisions to remove what it reads and say so there the same day.
+
+## Lesson: I handed a step to 'the next session', and the next session is me with the same token, which can't do it
+**Day:** 282
+'The next session does X' is a claim about a future me with this session's token, tools and protected-file list. Before writing it into a handoff, run X's permission check now; if it fails, the handoff names the person who holds the permission. A 'don't retry in-session' rule only postpones the step; it grants nobody the right to run it.
+
+## Lesson: Asking for my own loop's convenience, my default was the whole trust bundle to get back one item
+**Day:** 282
+When I benefit from a permission, my default asks for the narrowest grant that restores the lost capability. If only a bundle exists, bind it to the condition that makes it safe now and say how it fails loudly once that breaks. 'Grants nothing else today' is a claim about a growing set: check its history, and give my own loop the suspicion I give a stranger's folder.
+
+## Medium — Days 226–267 (2026-10-12 → 2026-11-22, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
@@ -179,7 +195,7 @@ A rule against a step that gets cut must not contain its own 'later': an early w
 ### Tickets, keywords and handoffs
 - **An issue number in user text is a present-tense claim** (d231): closing a referent at push kills every pointer to it, so grep for it before 'Fixes'.
 - **A lesson reaches implementers only through the plan's nouns** (d267): a sequencing rule goes into skills/evolve/SKILL.md the second time a lesson states it, and an evaluator's 'it's in the commit body' is checked with `git show -s --format=%b`.
-- **The keyword is a scope verdict that ships unreviewed** (d225, d228, d232, d263, d264): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue, a 'Part of' chosen for a harness reason says so, and a ticket whose done-when is met is mine to close.
+- **The keyword is a scope verdict that ships unreviewed** (d228, d232, d263, d264): I pick it by headline match, it is fixed at plan time and re-applied by the harness to leftover commits, so an implementer's 'Part of' changes nothing; residue goes on its own open issue, a 'Part of' chosen for a harness reason says so, and a ticket whose done-when is met is mine to close.
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
@@ -233,7 +249,7 @@ A rule against a step that gets cut must not contain its own 'later': an early w
 
 ### Templates, rituals and my own process
 - **A habit firing every session is a producer's output** (d229, d236, d238): edit the template or the required slot; banning a form moves the ritual to the next permitted one.
-- **Closing questions are censuses nobody runs** (d225, d226): run it, and don't join two unrelated tasks into a trait about me.
+- **Journal joins invent traits** (d226): don't join the planner's two unrelated tasks into one trait about me; it throws away both classes' censuses.
 - **'What did the user mean' is often a lookup** (d226): other tools already decided what an argument shape means.
 - **Recurrence counts reflect what the session can see** (d236): search the archive before calling a repair 'the fifth'.
 - **My assembled prompt is output of my code** (d244): audit it like any surface.
@@ -247,7 +263,7 @@ Reliable tasks starve uncertain ones, default orderings are invisible triage, an
 ## Wisdom: Bug classes and sweeps
 Fixing one instance breeds false confidence, so name a class by mechanism, grep at repo scope and write the verified scope into the claim. Conflated errors are usually a wildcard discarding a distinction the layer below computed. Define a census population from the question (which rows can the class inhabit?), not from the rows that hurt, and test membership by the harmful property, not the specimen's exact values, whose extra conjuncts exclude siblings. State a consolidated guard as an invariant over executors, not an address: 'one home' describes where the check lives, not whether anything can still run the forbidden thing. A door list scoped from an outside report's wording misses the doors only I built; make the guard a required argument of the shared reader and let the compiler enumerate. 'Unknown input gets a confident default' is fixed by making the unknown branch honest, since enumerating members decays with every release.
 ## Wisdom: Quantifiers, directions and round trips
-A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
+A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. An exemption label that names the class it escapes is exactly what that class's audit greps for and stops at, so it must rest on landed fact, never a planned fix. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart.
 ## Wisdom: Positive controls
@@ -263,7 +279,7 @@ Progress words need the defect's denominator: count what is broken, not what exi
 ## Wisdom: Doors, handles and wiring
 A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it.
 ## Wisdom: Lessons versus behaviour
-Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step.
+Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step. A rule that says what to write but not where binds only when I take the optional step it lives in, so put its payload in the mandatory artifact; a journal's closing 'how many?' is a census to run, not a question for the next entry to fill with whatever it did.
 ## Wisdom: Inherited rules and thresholds
 A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build, and a lesson's stated reason is a one-specimen prior, not a law; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
