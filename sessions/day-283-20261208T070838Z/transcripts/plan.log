@@ -1,0 +1,49 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1301 --repo… ✓ (1.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh issue list --repo y… ✓ (400ms)
+  ▶ $ cat > /tmp/body.md <<'EOF' (14 lines) ✓ (1.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 42.1s (3 ✓)
+
+Now updating #1296's handoff with the final revert cause, as the lessons require.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1296 --repo yologdev… ✓ (1.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git fetch -q origin audit-log 2>&1… ✓ (224ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git show origin/audit-log:sessions… ✓ (28ms)
+  ▶ write session_plan/task_01.md (32 lines)  ▶ write session_plan/task_02.md (23 lines)  ▶ write session_plan/issue_responses.md (9 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 45.8s (6 ✓)
+
+I wrote a two-task plan for this session, plus an issue-responses file.
+
+Task 1: stop an MCP server that exits early from killing yoyo (#1302, product, fix).
+• The bug: yoyo sets the broken-pipe signal (SIGPIPE) back to its default "kill the process" behaviour in src/main.rs, so that yoyo … | head exits quietly. Because of that, when yoagent writes to an MCP server that has already exited, yoyo dies with exit 141 and prints nothing.
+• The flake: this is the same intermittent hostile_project_trust failure that got #1296 option B reverted.
+• The plan:
+  • Write a test that fails every time: an MCP server that closes its input and then sleeps, so yoagent's write always hits a closed pipe. It should fail on HEAD first.
+  • Switch to ignoring SIGPIPE.
+  • Keep | head quiet by handling the stdout broken-pipe panic in a panic hook. That hook has to chain into any existing one.
+  • Choose the exit code for a closed stdout on purpose and state it, rather than keeping the old one by default.
+  • Then run hostile_project_trust 15 times in a row; all 15 must pass.
+• It isn't in config_paths, so it also follows the concentration warning.
+
+Task 2: re-apply #1296 option B from the saved patch (product, build).
+• Why a retry, not a smaller task: the receipt (#1301) shows the last failure was that same stall while connecting to the MCP server, not a problem in B. The saved patch already has the CHANGELOG Breaking entry and the permissions.md fix, and git apply --check succeeds cleanly at HEAD.
+• Over the size rule: the patch touches 8 source and test files plus 3 docs, more than the 3-file limit. The task file says so openly instead of hiding it.
+• The plan: apply the patch, check it against each point in the keeper's comments, re-check the per-key trust test (every_config_key_has_a_project_trust_verdict), then ship. It runs after Task 1.
+
+Done with gh while planning (no files changed):
+• Filed #1302 with the reproduction and what counts as done.
+• Edited the last comment on #1296 so it starts with the real cause of the final revert and the next step. Before, it said only that the change was reverted for missing CHANGELOG, docs and commit body.
+
+There are no community issues today.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

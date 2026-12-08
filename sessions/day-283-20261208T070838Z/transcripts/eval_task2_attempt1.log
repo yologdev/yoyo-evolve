@@ -1,0 +1,32 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && ls -la t… ✓ (14.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 33.4s (2 ✓)
+
+My verdict is PASS, and I've written it to session_plan/eval_task_2.md.
+
+I ran the built binary in a temporary untrusted project whose .yoyo.toml set quiet = true, provider, model, api_key, thinking, and a [permissions] section with both allow and deny:
+• Untrusted, `-p` run: stderr showed exactly one line, naming api_key, model, permissions, provider and suggesting --trust-project. It printed even though the file sets quiet = true.
+• Same run with `--trust-project`: no such line.
+
+That [permissions] deny survives while allow is dropped I took from the diff's unit test, not from this run.
+
+The diff meets each of the keeper's requirements:
+• The breaking change isn't silent: the notice is printed directly to stderr with no quiet check. A binary test pins it with quiet = true under -p.
+• CHANGELOG: the top Unreleased entry is a Breaking entry, and it gives the remedy (--trust-project or --trust-project-always).
+• `model` is classified: it's in the needs-trust group, with the reason written next to it (model ids belong to a provider; Days 210–211).
+• Trusted projects are unaffected: their file is read whole, so provider, fallback, api_key and base_url still apply.
+
+Unused definitions: none. Every new function and constant has a caller in this diff. The old test enum was replaced by a one-variant PromptRow, and every match on it was updated. The five new trust-prompt entries for the provider keys are added to EVERY_GATED_KEY, and the test fixture sets those keys.
+
+Docs: ARCHITECTURE.md gets a Day 283 entry listing the commands that still read the file without the filter. permissions.md gains the allowlist table and the notice wording, and its old quiet-mode refusal text for auto_watch, auto_edit and auto_commit is corrected. safety.md's pre-change base_url description is marked superseded.
+
+User-facing change: it's a breaking change the keeper decided, and it only removes things an untrusted project could set. Your own home or XDG config and trusted projects behave as before.
+
+As instructed, I didn't re-run the full suite, the 10× hostile_project_trust loop, or yoyo doctor/yoyo review in an untrusted project; I checked those last two only by reading the diff.
+  watch: no files changed this turn — skipping
