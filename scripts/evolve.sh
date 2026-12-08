@@ -51,12 +51,18 @@ source "$SCRIPT_DIR/common.sh"
 # next to `provider`, so the two cannot drift apart); MODEL overrides one run.
 CONFIG_MODEL=$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
 MODEL="${MODEL:-$CONFIG_MODEL}"
-# Provider: read from the same place and passed as --provider on every call.
-# Without --trust-project yoyo ignores a project file's provider and model
-# (#1296), so a call that passed only --model would send this model id to
-# yoyo's default provider. PROVIDER overrides one run, like MODEL.
+# Provider: read from the same place and passed as --provider on every agent call.
+# Unless the directory is trusted (--trust-project, or remembered) yoyo ignores
+# a project file's provider and model (#1296), so a call that passed only
+# --model would send this model id to yoyo's default provider. PROVIDER
+# overrides one run, like MODEL. Unreadable is fatal, as it is for the model:
+# a run without --provider is the failure this exists to prevent.
 CONFIG_PROVIDER=$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
 PROVIDER="${PROVIDER:-$CONFIG_PROVIDER}"
+if [ -z "$PROVIDER" ]; then
+    echo "FATAL: no provider. Set provider in .yoyo.toml as a top-level, double-quoted key above any [section] (or PROVIDER for one run)." >&2
+    exit 1
+fi
 if [ -z "$MODEL" ]; then
     echo "FATAL: no model. Set model in .yoyo.toml (or MODEL for one run)." >&2
     exit 1
@@ -653,11 +659,12 @@ fi
 # Keep core skills in ./skills, but allow the harness to fetch reusable external
 # skill packages at runtime without vendoring them into this repo.
 YOYO_SKILL_FLAGS=(--skills ./skills)
-# Every yoyo call in this script takes these flags, so the provider rides here:
-# it then reaches yoyo whether or not --trust-project is passed below.
-if [ -n "$PROVIDER" ]; then
-    YOYO_SKILL_FLAGS=(--provider "$PROVIDER" "${YOYO_SKILL_FLAGS[@]}")
-fi
+# Every agent call in this script (each --model "$MODEL" invocation) takes
+# these flags, so the provider rides here: it reaches yoyo whether or not
+# --trust-project is passed below. The commitment scanner is the one model
+# call that does not take them; scan_commitments.py reads provider and model
+# from .yoyo.toml itself.
+YOYO_SKILL_FLAGS=(--provider "$PROVIDER" "${YOYO_SKILL_FLAGS[@]}")
 
 # ── Project trust, for auto_watch only ──
 # This checkout is the project itself. Its .yoyo.toml sets auto_watch, which
@@ -670,7 +677,7 @@ fi
 # exist here today, and neither .yoyo.toml nor .yoyo/ is a protected path, so
 # the flag is passed only while that stays true. If any of them appears, the
 # session runs untrusted (no auto-watch) and says so; the keeper decides.
-# provider and model are not in the list: this file sets both on purpose, and
+# provider and model are not in the list: .yoyo.toml sets both on purpose, and
 # both are passed as flags (--provider, --model), so an untrusted session
 # still runs on them.
 # The match on .yoyo.toml is a plain word search, comments included, so it can

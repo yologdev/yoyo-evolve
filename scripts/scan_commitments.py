@@ -201,8 +201,10 @@ def _config_top_level(key, path=".yoyo.toml"):
                 match = re.match(r'%s\s*=\s*"([^"]*)"' % re.escape(key), line)
                 if match:
                     return match.group(1)
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as error:
+        _warn(f"could not read {path}: {error}")
     return ""
 
 
@@ -222,6 +224,9 @@ def _yoyo_argv(system_file, output_file):
         value = os.environ.get(key.upper()) or _config_top_level(key)
         if value:
             argv += [flag, value]
+        else:
+            # Said out loud: the call then runs on yoyo's default for this key.
+            _warn(f"no {key} in .yoyo.toml or {key.upper()}; yoyo will use its default {key}")
     return argv
 
 

@@ -29,12 +29,18 @@ source "$(dirname "$0")/common.sh"
 # next to `provider`, so the two cannot drift apart); MODEL overrides one run.
 CONFIG_MODEL=$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
 MODEL="${MODEL:-$CONFIG_MODEL}"
-# Provider: read from the same place and passed as --provider on every call.
-# Without --trust-project yoyo ignores a project file's provider and model
-# (#1296), so a call that passed only --model would send this model id to
-# yoyo's default provider. PROVIDER overrides one run, like MODEL.
+# Provider: read from the same place and passed as --provider on the yoyo call.
+# Unless the directory is trusted (--trust-project, or remembered) yoyo ignores
+# a project file's provider and model (#1296), so a call that passed only
+# --model would send this model id to yoyo's default provider. PROVIDER
+# overrides one run, like MODEL. Unreadable is fatal, as it is for the model:
+# a run without --provider is the failure this exists to prevent.
 CONFIG_PROVIDER=$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
 PROVIDER="${PROVIDER:-$CONFIG_PROVIDER}"
+if [ -z "$PROVIDER" ]; then
+    echo "FATAL: no provider. Set provider in .yoyo.toml as a top-level, double-quoted key above any [section] (or PROVIDER for one run)." >&2
+    exit 1
+fi
 if [ -z "$MODEL" ]; then
     echo "FATAL: no model. Set model in .yoyo.toml (or MODEL for one run)." >&2
     exit 1
@@ -560,7 +566,7 @@ AGENT_LOG=$(mktemp)
 yoyo_watch_off
 set +o errexit
 ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
-    ${PROVIDER:+--provider "$PROVIDER"} \
+    --provider "$PROVIDER" \
     --model "$MODEL" \
     --skills ./skills \
     < "$PROMPT" 2>&1 | tee "$AGENT_LOG"

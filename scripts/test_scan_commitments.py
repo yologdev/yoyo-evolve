@@ -446,6 +446,32 @@ class YoyoArgv(unittest.TestCase):
         argv = self._argv(env={"PROVIDER": "other"}, config={"provider": "some-provider", "model": "cfg-model"})
         self.assertEqual(argv[argv.index("--provider") + 1], "other")
 
+    def test_real_reader_from_the_working_directory(self):
+        """Unpatched: the default path, keys that merely contain the name, and
+        empty overrides falling through to the file."""
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ".yoyo.toml"), "w", encoding="utf-8") as handle:
+                handle.write('sub_agent_model = "decoy"\nfallback_provider = "decoy"\nprovider = "p1"\nmodel = "m1"\n')
+            os.chdir(d)
+            try:
+                with patch.dict(os.environ, {"MODEL": "", "PROVIDER": ""}):
+                    argv = _yoyo_argv("/tmp/sys.txt", "/tmp/out.txt")
+            finally:
+                os.chdir(old)
+        self.assertEqual(argv.count("--provider"), 1)
+        self.assertEqual(argv[argv.index("--provider") + 1], "p1")
+        self.assertEqual(argv[argv.index("--model") + 1], "m1")
+
+    def test_a_missing_provider_or_model_is_said_out_loud(self):
+        with patch("scan_commitments._warn") as warn:
+            self._argv(config={"model": "cfg-model"})
+        self.assertEqual(warn.call_count, 1)
+        self.assertIn("no provider", warn.call_args[0][0])
+        with patch("scan_commitments._warn") as warn:
+            self._argv(config={"provider": "p", "model": "m"})
+        warn.assert_not_called()
+
     def test_config_reader_takes_top_level_keys_only(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, ".yoyo.toml")

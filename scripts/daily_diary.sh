@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Generate a daily diary blog post for yoyo's evolution, ready for X/Twitter.
 # Usage: ./daily_diary.sh [DAY_NUMBER]
-# Requires: ANTHROPIC_API_KEY, jq, gh
+# Requires: the API key for the provider in .yoyo.toml, jq, gh
 
 YOYO_REPO="${YOYO_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 
@@ -212,11 +212,16 @@ report_diary_spend() {
 }
 
 set +o errexit
-# Provider and model from .yoyo.toml, passed as flags: without --trust-project
-# yoyo ignores a project file's provider and model (#1296) and would answer
-# on its own defaults. MODEL and PROVIDER override one run.
-DIARY_PROVIDER="${PROVIDER:-$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)}"
-DIARY_MODEL="${MODEL:-$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)}"
+# Provider and model from the yoyo repo's own .yoyo.toml (not the current
+# directory's: that could be another project's file), passed as flags. Unless
+# the directory is trusted, yoyo ignores a project file's provider and model
+# (#1296) and would answer on its own defaults. MODEL and PROVIDER override
+# one run.
+DIARY_PROVIDER="${PROVIDER:-$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' "$YOYO_REPO/.yoyo.toml" 2>/dev/null || true)}"
+DIARY_MODEL="${MODEL:-$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' "$YOYO_REPO/.yoyo.toml" 2>/dev/null || true)}"
+if [ -z "$DIARY_PROVIDER" ] || [ -z "$DIARY_MODEL" ]; then
+    echo "WARNING: could not read provider and model from $YOYO_REPO/.yoyo.toml (provider='$DIARY_PROVIDER', model='$DIARY_MODEL'); yoyo will use its defaults for the missing one." >&2
+fi
 "$YOYO_BIN" ${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"} --max-turns 1 < "$PROMPT_FILE"
 DIARY_EXIT=$?
 set -o errexit
