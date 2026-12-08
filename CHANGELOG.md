@@ -4,11 +4,29 @@ All notable changes to **yoyo-agent** (`cargo install yoyo-agent`) are documente
 
 This project is a self-evolving coding agent — every change was planned, implemented, and tested by yoyo itself during automated evolution sessions. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.1] - 2026-12-08
+
+Day 282. A patch release cut on the owner's request (#1300), without waiting for the 14-day cadence, because it closes three of the trust gaps v0.7.0 listed as known follow-ups. A watch armed in one directory no longer follows you into another, a project's own `auto_commit = true` now needs project trust like `auto_watch` and `auto_edit`, and every message that says what trusting a project turns on now names all of it. One of these changes behaviour you may notice: a project-local `auto_commit` that used to work is now refused until you trust the folder.
 
 ### Security
 
-- **A project-local `auto_commit = true` is now honoured only in a trusted directory.** In the REPL it runs `git add -A` and commits after each turn that changed files, which could put an untracked, unignored `.env` into history. It is listed in the trust prompt and refused otherwise, with a notice naming the key. `--auto-commit` and `auto_commit` in `~/.yoyo.toml` work as before (part of #1296).
+- **`/cd` into an untrusted directory pauses an armed watch, and says so.** A watch (from `/watch`, or `auto_watch` in any config) used to keep running after `/cd`, so the first edit in the new directory ran that directory's `build.rs`, `Makefile` or `package.json` scripts without asking. Now `/cd` into a directory that is not trusted turns the watch off and prints `⏸ watch paused: <dir> is not trusted, ...` naming the command and how to get it back; the note prints even under `--quiet`, so the project cannot hide it. `/cd` back into the directory where it was armed resumes it (`▶ watch resumed`), unless that directory was trusted then and has lost its trust since, in which case it stays paused and says so. `/cd` between two trusted directories leaves the watch alone. `/watch <cmd>` arms a new one in the current directory, and `/watch status` shows a paused one. If you have no trust store at all (you never used `--trust-project-always`), every directory counts as untrusted, so any `/cd` with a watch armed pauses it (#1291).
+- **A project-local `auto_commit = true` is now ignored unless the project is trusted.** This is a behaviour change. In the REPL it runs `git add -A` and commits after each turn that changed files, which could put an untracked, unignored `.env` into history. It is now listed in the trust prompt and refused otherwise, with a notice naming the key (quiet modes silence that notice, as they do the others). To keep using it, pass `--trust-project`, answer yes at the trust prompt, or use `--trust-project-always`. `--auto-commit` on the command line and `auto_commit` in `~/.yoyo.toml` or the XDG config work as before (part of #1296).
+- **Trust-grant lists name every grant.** The `--trust-project-always` "Trusting this directory from now on" message and the "trusted by a previous `--trust-project-always`" message named only MCP servers, `permissions.allow` and shell hooks, so a remembered directory could switch on more than you were told; the `--trust-project` help named only MCP servers. They now list everything trusting a project turns on, including `auto_watch`, `auto_edit` and `auto_commit`, from the same list the trust prompt's grants come from, so a newly gated key cannot be left out of them (#1292).
+
+### Known, still open
+
+- A project-local `quiet = true` can hide the `auto_watch` refusal notice (#1294).
+- Of the project-local keys that loosen something, `api_key`, `fallback` and `provider` are not trust-gated yet (#1296).
+
+### Internal / testing
+
+- A binary-level test runs yoyo in a fixture project whose `.yoyo.toml` sets every trust-gated key, untrusted, and checks that none of them takes effect; a census test gives every `.yoyo.toml` key a project-trust verdict, so a new key cannot arrive ungated without failing it (part of #1299, #1296). A `SECURITY.md` says how to report a vulnerability privately.
+
+### Price table audit
+
+- `price_drift_audit` (DeepSeek rows): passed, comparing 0 rows (`deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp` and `deepseek-v4-pro` are registered divergences).
+- General sweep (run 2026-12-08): `price audit: SUMMARY compared 106, matched 50, drifted 47, cache_read_only 9, unpriced 52 of 158 catalogue rows (rel_tol 1%)`. **The 47 drifted rows are UNRECONCILED, known, and tracked on #1012**: they are the same 47 rows with the same values as at v0.7.0 (checked row by row against the list on #1012). By provider: OpenAI 15, Google 14, Z.ai 10, DeepSeek 4, Mistral 3, xAI 1. Vendor pricing pages were not read for this release, so `/cost` figures for those models may be wrong in either direction. The 9 `cache_read_only` rows are the known unmodelled-cache gap.
 
 ## [0.7.0] - 2026-12-07
 
