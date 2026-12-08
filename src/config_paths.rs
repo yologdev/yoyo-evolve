@@ -633,6 +633,13 @@ pub(crate) fn project_trust_grants(
         grants.push("auto_edit (write_file, edit_file and rename_symbol run without asking)");
     }
 
+    // `auto_commit = true` makes the REPL run `git add -A` and commit after each
+    // turn that changed files (`repl.rs`), which can put an unignored `.env` into
+    // history. Same reader as `gate_project_auto_commit`'s caller, #1296.
+    if crate::config::parse_auto_commit_from_config(&parsed) {
+        grants.push("auto_commit (git add -A and a commit after each turn that changed files)");
+    }
+
     grants
 }
 
@@ -641,7 +648,7 @@ pub(crate) fn project_trust_grants(
 /// `every_trust_grant_list_names_every_trust_prompt_row`, whose own fixture comes from
 /// the per-key trust census: a newly gated key missing here fails that test by name.
 const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
-notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nhooks.pre.bash = \"x\"\n\
+notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nauto_commit = true\nhooks.pre.bash = \"x\"\n\
 [permissions]\nallow = [\"x\"]\n";
 
 /// What trusting a project turns on, as one comma list (#1292): each
@@ -659,8 +666,9 @@ pub(crate) fn trust_grant_list() -> String {
     format!("{} and {last}", names.join(", "))
 }
 
-/// Outcome of the project-local `auto_edit` trust gate (#1296).
-pub(crate) struct AutoEditGateOutcome {
+/// Outcome of a project-local boolean grant's trust gate: `auto_edit` and
+/// `auto_commit` (#1296).
+pub(crate) struct ProjectFlagGateOutcome {
     pub enabled: bool,
     pub refused: bool,
 }
@@ -675,9 +683,9 @@ pub(crate) fn gate_project_auto_edit(
     from_cli: bool,
     project_local: bool,
     trusted: bool,
-) -> AutoEditGateOutcome {
+) -> ProjectFlagGateOutcome {
     let refused = from_config && !from_cli && project_local && !trusted;
-    AutoEditGateOutcome {
+    ProjectFlagGateOutcome {
         enabled: from_cli || (from_config && !refused),
         refused,
     }
@@ -692,6 +700,32 @@ pub(crate) fn project_auto_edit_refusal_message(plain: bool) -> String {
 yoyo did not turn it on:\n    auto_edit = true\n  This config came with the project, not from you. \
 In an interactive session file writes ask first, as usual.\n  Re-run with --trust-project to allow it this \
 session, pass --auto-edit yourself, or use\n  --safe-mode to disable all project customizations."
+    )
+}
+
+/// Gate `auto_commit = true` from a config file (#1296), the same shape as
+/// [`gate_project_auto_edit`]. `from_cli` is `--auto-commit`, the user's own
+/// word and never refused; a home/XDG config is the user's own file. Refused
+/// only when the value came from a project-local `.yoyo.toml` in an untrusted
+/// directory. `false` is never "refused".
+pub(crate) fn gate_project_auto_commit(
+    from_config: bool,
+    from_cli: bool,
+    project_local: bool,
+    trusted: bool,
+) -> ProjectFlagGateOutcome {
+    gate_project_auto_edit(from_config, from_cli, project_local, trusted)
+}
+
+/// The stderr block shown when a project-local config's `auto_commit` is refused.
+/// The caller prints it only when not quiet; `plain` drops the glyph.
+pub(crate) fn project_auto_commit_refusal_message(plain: bool) -> String {
+    let marker = if plain { "" } else { "⚠ " };
+    format!(
+        "{marker}A project-local .yoyo.toml asked yoyo to commit every change it makes with git add -A. \
+yoyo did not turn it on:\n    auto_commit = true\n  This config came with the project, not from you, and \
+git add -A would also commit untracked files such as an unignored .env.\n  Re-run with --trust-project to \
+allow it this session, pass --auto-commit yourself, or use\n  --safe-mode to disable all project customizations."
     )
 }
 

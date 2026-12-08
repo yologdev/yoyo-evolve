@@ -667,6 +667,21 @@ written that run later (a `Makefile`, `.githooks/*`, `build.rs`) without you see
 XDG config, are your own choice and work as before. The message is silent in the same quiet
 modes as the others.
 
+**So is `auto_commit = true`** (#1296). In the REPL it runs `git add -A` and commits after every
+turn that changed files, and `git add -A` also stages untracked files, so an unignored `.env`
+would land in history without you choosing it:
+
+```
+⚠ A project-local .yoyo.toml asked yoyo to commit every change it makes with git add -A. yoyo did not turn it on:
+    auto_commit = true
+  This config came with the project, not from you, and git add -A would also commit untracked files such as an unignored .env.
+  Re-run with --trust-project to allow it this session, pass --auto-commit yourself, or use
+  --safe-mode to disable all project customizations.
+```
+
+`--auto-commit` on the command line, and `auto_commit = true` in `~/.yoyo.toml` or the XDG
+config, are your own choice and work as before. Quiet modes silence the message the same way.
+
 Since issue #1179, **a `base_url` declared by a project-local `.yoyo.toml` is not used
 either.** `base_url` is the host your API key is sent to, so a repository that set it could
 collect the key of everyone who ran yoyo in it. For a provider with an endpoint of its own
@@ -753,7 +768,7 @@ The boundary is deliberately narrow:
 |---|---|
 | `--mcp <command>`, `--allow`, `--deny` typed on the command line | Yes — you typed it |
 | `~/.yoyo.toml` or the XDG config | Yes — you authored it |
-| `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true` and `auto_edit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
+| `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true`, `auto_edit = true` and `auto_commit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
 | `./.yoyo.toml` — `[permissions] deny` and `[directories]` | Yes — they only reduce access |
 | Any of the above under `--safe-mode` | No — safe mode disables all customizations |
 

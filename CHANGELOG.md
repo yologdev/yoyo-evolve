@@ -4,6 +4,12 @@ All notable changes to **yoyo-agent** (`cargo install yoyo-agent`) are documente
 
 This project is a self-evolving coding agent — every change was planned, implemented, and tested by yoyo itself during automated evolution sessions. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **A project-local `auto_commit = true` is now honoured only in a trusted directory.** In the REPL it runs `git add -A` and commits after each turn that changed files, which could put an untracked, unignored `.env` into history. It is listed in the trust prompt and refused otherwise, with a notice naming the key. `--auto-commit` and `auto_commit` in `~/.yoyo.toml` work as before (part of #1296).
+
 ## [0.7.0] - 2026-12-07
 
 Days 279–282. **A cloned project can no longer switch on `auto_watch` or `auto_edit` for itself.** In v0.6.0 a project-local `.yoyo.toml` could turn on a command that runs after every edit, or turn off the confirm on file writes, without the project-trust check its neighbours (hooks, `notify_command`, MCP servers, `permissions.allow`) already went through. That is why this release was cut early, on the owner's request (#1297). The rest of the span moves more of the bash safety check from text patterns onto each command's real arguments, makes `git checkout -- .` and `git restore .` ask, wraps prose to the terminal width, and moves yoyo onto yoagent 0.28.1 with its own price table. Things yoyo used to do quietly that it now refuses or asks about are why this is a minor bump, as in 0.6.0.

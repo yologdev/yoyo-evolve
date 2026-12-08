@@ -65,6 +65,12 @@ const NOT_EXERCISED: &[(&str, &str)] = &[
          tests/project_auto_edit_trust.rs pins its refusal",
     ),
     (
+        "auto_commit",
+        "it runs only in the REPL after a turn that changed files (repl.rs); a -p run never \
+         commits with or without it. tests/project_auto_commit_trust.rs drives the REPL on a \
+         pseudo-terminal and pins both halves",
+    ),
+    (
         "permissions",
         "allow only answers the interactive confirm prompt, which a -p run never shows: \
          ordinary commands run anyway and warned ones are refused before the allow list is read",
