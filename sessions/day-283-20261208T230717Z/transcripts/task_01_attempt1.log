@@ -1,0 +1,120 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && grep -n …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show 0f29abbb --stat && git … ✓ (15ms)
+ ✓ (35ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 895,960p src/safety.rs &&… ✓ (12ms)
+  ▶ read src/safety/argv_checks.rs:200..500 ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 5.8s (4 ✓)
+
+Now the existing tests for both checks, and any other references.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2822,2870p src/safety.rs;… ✓ (47ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 120,330p src/safety_git_g… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,120p src/safety_git_gl… ✓ (10ms)
+  ▶ read src/safety_quoted_subst_tests.rs:100..230  ▶ read src/safety.rs:118..213 ✓ (1ms)
+ ✓ (2ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show 0f29abbb -- src/safety_… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn \|crontab" src/safet… ✓ (10ms)
+  ▶ read src/safety/argv_checks_tests.rs:390.. ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls src/lib.rs 2>/dev/null; grep … ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (130 lines) ✓ (44.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 3m 4s (10 ✓)
+
+Baseline captured. Now the argv implementation.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/safety/argv_checks.rs (15 → 123 lines)
+        if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+            return None;
+        }
+  -     (1..argv.len())
+  -         .filter(|&k| matches!(base(&argv[k]), "rm" | "git" | "crontab"))
+  -         .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+  +     // Every family in `argv_reason` keys on its first word's program name,
+  +     // so trying each suffix finds exactly the printed commands it knows.
+  +     (1..argv.len()).find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+    }
+    
+    /// Every argv family: recursive rm, git's history- and edit-discarding
+  - /// forms, then `crontab -r`.
+  + /// forms, `crontab -r`, a firewall flush or disable, then `systemctl mask`.
+    fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
+        rm_reason(argv, pwd_trusted)
+            .or_else(|| git_reason(argv))
+            .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
+  +         .or_else(|| firewall_reason(argv).map(str::to_string))
+  +         .or_else(|| systemctl_masks(argv).then(|| SYSTEMCTL_MASK_REASON.to_string()))
+  ... (107 more lines)
+  ▶ edit src/safety/argv_checks.rs (2 → 3 lines)
+                Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
+                    .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
+  +                 .or_else(|| nft_stdin_flush(&argv, cmd))
+ ✓ (27.0s)
+        if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+            return None;
+        }
+  -     (1..argv.len())
+  -         .filter(|&k| matches!(base(&argv[k]), "rm" | "git" | "crontab"))
+  -         .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+  +     // Every family in `argv_reason` keys on its first word's program name,
+  +     // so trying each suffix finds exactly the printed commands it knows.
+  ... (13 more lines)
+ ✓ (4m 9s)
+                Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
+                    .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
+  +                 .or_else(|| nft_stdin_flush(&argv, cmd))
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4m 17s (2 ✓)
+
+Now delete both text checks and update the census tables.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (27 lines) ✓ (33ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '267s… (35 lines) ✓ (27ms)
+  2 tools completed in 25.4s (2 ✓)
+
+Escape line survived unchanged (good). Now add tests, then build and run census.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (147 lines) ✓ (17.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (9 lines) ✓ (45.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 14s (2 ✓)
+
+Two nft stdin rows flipped because the quotes stuck to the tokens. Split on non-word characters instead.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (45.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Census flips are all explainable. Remove the temp dump, then full checks.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (6 lines) ✓ (7m 31s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (6m 18s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13m 55s (2 ✓)
+
+All green (module_size included, as a ceiling). Now the positive controls — one atomic mutate→run→restore per arm, serially.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && f=src/safety… (6 lines) ✓ (3m 13s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && f=src/safety… (12 lines)
+  (interrupted)
+

@@ -1,0 +1,498 @@
+diff --git a/src/safety.rs b/src/safety.rs
+index ca7f6b5a..257d5856 100644
+--- a/src/safety.rs
++++ b/src/safety.rs
+@@ -65,7 +65,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
+     check_cp_system_paths,
+     check_env_destruction,
+     check_raw_device_write,
+-    check_firewall_flush,
+     check_history_destruction,
+     check_pkill,
+     check_critical_file_permissions,
+@@ -74,7 +73,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
+     check_find_destruction,
+     check_standalone_destruction,
+     check_tee_to_sensitive_paths,
+-    check_systemctl_mask,
+     check_append_to_critical_files,
+     check_download_to_system_path,
+     check_pipe_to_interpreter,
+@@ -898,61 +896,6 @@ fn check_raw_device_write(cmd: &str, _cmd_lower: &str) -> Option<String> {
+     None
+ }
+ 
+-/// Check for firewall flushing/disabling commands.
+-fn check_firewall_flush(_cmd: &str, cmd_lower: &str) -> Option<String> {
+-    // iptables -F flushes all rules (leaves system unprotected)
+-    // Note: -F (flush) is case-sensitive in iptables, but we work on cmd_lower.
+-    // We check the original command via token matching to distinguish -F (flush)
+-    // from -f (fragment matching), since both map to "-f" after lowercasing.
+-    if cmd_lower.contains("iptables") {
+-        // --flush and --delete-chain are unambiguous in lowercase
+-        if cmd_lower.contains("--flush") || cmd_lower.contains("--delete-chain") {
+-            return Some(
+-                "Firewall flush: 'iptables --flush/--delete-chain' removes firewall rules, leaving the system unprotected".into(),
+-            );
+-        }
+-        // For short flags, check that it's a standalone flag token (e.g. "-F" not "-f" for fragments)
+-        // We split on whitespace to find exact flag tokens
+-        let tokens: Vec<&str> = cmd_lower.split_whitespace().collect();
+-        for token in &tokens {
+-            if *token == "-f" || *token == "-x" {
+-                return Some(
+-                    "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected".into(),
+-                );
+-            }
+-        }
+-    }
+-
+-    // ip6tables -F
+-    if cmd_lower.contains("ip6tables") {
+-        if cmd_lower.contains("--flush") {
+-            return Some(
+-                "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules".into(),
+-            );
+-        }
+-        let tokens: Vec<&str> = cmd_lower.split_whitespace().collect();
+-        for token in &tokens {
+-            if *token == "-f" {
+-                return Some(
+-                    "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules".into(),
+-                );
+-            }
+-        }
+-    }
+-
+-    // nftables flush
+-    if cmd_lower.contains("nft") && cmd_lower.contains("flush ruleset") {
+-        return Some("Firewall flush: 'nft flush ruleset' removes all nftables rules".into());
+-    }
+-
+-    // ufw disable
+-    if cmd_lower.contains("ufw") && cmd_lower.contains("disable") {
+-        return Some("Firewall disable: 'ufw disable' turns off the firewall entirely".into());
+-    }
+-
+-    None
+-}
+-
+ /// Check for shell history destruction.
+ fn check_history_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
+     // history -c clears the history list
+@@ -1311,28 +1254,6 @@ fn check_tee_to_sensitive_paths(cmd: &str, _cmd_lower: &str) -> Option<String> {
+     None
+ }
+ 
+-/// Check for `systemctl mask` which permanently prevents a service from starting.
+-///
+-/// This is more destructive than `systemctl stop` or `systemctl disable` because
+-/// `mask` replaces the unit file with a symlink to /dev/null, making the service
+-/// impossible to start even manually until explicitly unmasked.
+-fn check_systemctl_mask(_cmd: &str, cmd_lower: &str) -> Option<String> {
+-    if let Some(pos) = cmd_lower.find("systemctl mask") {
+-        if is_at_word_boundary(cmd_lower, pos) {
+-            // Make sure "mask" is a complete word (not "mask-something")
+-            let after_mask = &cmd_lower[pos + "systemctl mask".len()..];
+-            if after_mask.is_empty() || after_mask.starts_with(' ') || after_mask.starts_with('\t')
+-            {
+-                return Some(
+-                    "Masking system service via systemctl: makes service permanently unstartable"
+-                        .into(),
+-                );
+-            }
+-        }
+-    }
+-    None
+-}
+-
+ /// Critical auth/config files where appending (`>>`) is a privilege escalation vector.
+ /// Unlike generic sensitive paths, appending to these specific files can grant
+ /// unauthorized access (e.g., adding a root user to /etc/passwd or a NOPASSWD rule
+diff --git a/src/safety/argv_checks.rs b/src/safety/argv_checks.rs
+index 750893b0..ea0fc58e 100644
+--- a/src/safety/argv_checks.rs
++++ b/src/safety/argv_checks.rs
+@@ -123,6 +123,7 @@ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
+         match unwrap_wrappers(&words, depth) {
+             Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
+                 .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
++                .or_else(|| nft_stdin_flush(&argv, cmd))
+                 .map(Found::Match),
+             Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
+             Unwrapped::Nothing => None,
+@@ -140,17 +141,132 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
+     if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+         return None;
+     }
+-    (1..argv.len())
+-        .filter(|&k| matches!(base(&argv[k]), "rm" | "git" | "crontab"))
+-        .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
++    // Every family in `argv_reason` keys on its first word's program name,
++    // so trying each suffix finds exactly the printed commands it knows.
++    (1..argv.len()).find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+ }
+ 
+ /// Every argv family: recursive rm, git's history- and edit-discarding
+-/// forms, then `crontab -r`.
++/// forms, `crontab -r`, a firewall flush or disable, then `systemctl mask`.
+ fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
+     rm_reason(argv, pwd_trusted)
+         .or_else(|| git_reason(argv))
+         .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
++        .or_else(|| firewall_reason(argv).map(str::to_string))
++        .or_else(|| systemctl_masks(argv).then(|| SYSTEMCTL_MASK_REASON.to_string()))
++}
++
++/// The deleted text check's words, kept so the prompt reads the same.
++pub(super) const IPTABLES_LONG_REASON: &str = "Firewall flush: 'iptables --flush/--delete-chain' \
++     removes firewall rules, leaving the system unprotected";
++pub(super) const IPTABLES_SHORT_REASON: &str =
++    "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected";
++pub(super) const IP6TABLES_LONG_REASON: &str =
++    "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules";
++pub(super) const IP6TABLES_SHORT_REASON: &str =
++    "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules";
++pub(super) const NFT_FLUSH_REASON: &str =
++    "Firewall flush: 'nft flush ruleset' removes all nftables rules";
++pub(super) const UFW_DISABLE_REASON: &str =
++    "Firewall disable: 'ufw disable' turns off the firewall entirely";
++pub(super) const SYSTEMCTL_MASK_REASON: &str =
++    "Masking system service via systemctl: makes service permanently unstartable";
++
++/// #1202 step 3, fifth slice: `iptables`/`ip6tables` (and their `-legacy`
++/// and `-nft` builds) flushing rules or deleting chains, `nft flush
++/// ruleset`, and `ufw disable`. Same scope as the deleted text check:
++/// iptables `-F`/`--flush`/`-X`/`--delete-chain`, ip6tables
++/// `-F`/`--flush` only. Short flags are case-sensitive here (`-f` is
++/// iptables' fragment match, `-x` its exact-numbers flag) and are found in
++/// any cluster (`-vF`); letters after a value-taking letter are its value
++/// (`-tF` names a table `F`).
++fn firewall_reason(argv: &[String]) -> Option<&'static str> {
++    let (prog, args) = argv.split_first()?;
++    let family = base(prog)
++        .strip_suffix("-legacy")
++        .or_else(|| base(prog).strip_suffix("-nft"))
++        .unwrap_or(base(prog));
++    match family {
++        "iptables" | "ip6tables" => {
++            let v6 = family == "ip6tables";
++            // iptables' short options that take a value, required or optional.
++            const VALUE_LETTERS: &[char] = &[
++                'A', 'C', 'D', 'R', 'I', 'L', 'S', 'M', 'F', 'Z', 'N', 'X', 'E', 'P', 'o', 'p',
++                's', 'd', 'j', 'i', 't', 'm', 'c', 'g', 'w', 'W', 'h',
++            ];
++            args.iter().find_map(|a| {
++                let name = a.split('=').next().unwrap_or(a);
++                if name.starts_with("--") {
++                    // `--fl` is the shortest unambiguous `--flush`;
++                    // `--delete` alone is `-D` (one rule), not a chain.
++                    let flush = name.len() >= 4 && "--flush".starts_with(name);
++                    let chain =
++                        !v6 && name.starts_with("--delete-") && "--delete-chain".starts_with(name);
++                    (flush || chain).then_some(if v6 {
++                        IP6TABLES_LONG_REASON
++                    } else {
++                        IPTABLES_LONG_REASON
++                    })
++                } else if a.starts_with('-') {
++                    let flush = short_cluster_has(a, 'F', VALUE_LETTERS);
++                    let chain = !v6 && short_cluster_has(a, 'X', VALUE_LETTERS);
++                    (flush || chain).then_some(if v6 {
++                        IP6TABLES_SHORT_REASON
++                    } else {
++                        IPTABLES_SHORT_REASON
++                    })
++                } else {
++                    None
++                }
++            })
++        }
++        // `nft flush ruleset`, also as one quoted script (`nft 'flush
++        // ruleset'`) or after another command (`nft "add …; flush ruleset"`).
++        "nft" => names_flush_ruleset(args.iter().map(String::as_str)).then_some(NFT_FLUSH_REASON),
++        "ufw" => (args
++            .iter()
++            .find(|a| !a.starts_with('-'))
++            .map(String::as_str)
++            == Some("disable"))
++        .then_some(UFW_DISABLE_REASON),
++        _ => None,
++    }
++}
++
++/// Whether the words, split again on anything but letters and digits
++/// (blanks, `;`, quotes, a printf `\n`), contain `flush ruleset`.
++fn names_flush_ruleset<'a>(words: impl Iterator<Item = &'a str>) -> bool {
++    let tokens: Vec<&str> = words
++        .flat_map(|w| w.split(|c: char| !c.is_alphanumeric()))
++        .filter(|t| !t.is_empty())
++        .collect();
++    tokens.windows(2).any(|w| w == ["flush", "ruleset"])
++}
++
++/// `nft -f -` reads its script from stdin (a pipe or a heredoc), which the
++/// argv cannot see; the deleted text check asked whenever `nft` and `flush
++/// ruleset` were both in the command, so a stdin script that the command's
++/// text says flushes the ruleset still asks.
++fn nft_stdin_flush(argv: &[String], cmd: &str) -> Option<String> {
++    let (prog, args) = argv.split_first()?;
++    let stdin = matches!(base(prog), "nft")
++        && args.windows(2).any(|w| {
++            matches!(w[0].as_str(), "-f" | "--file") && matches!(w[1].as_str(), "-" | "/dev/stdin")
++        });
++    (stdin && names_flush_ruleset(std::iter::once(cmd))).then(|| NFT_FLUSH_REASON.to_string())
++}
++
++/// #1202 step 3, fifth slice: `systemctl` (any path) whose verb is `mask`.
++/// systemctl permutes its options (`--now mask x`, `mask --now x`) and
++/// several take a value (`--root DIR`), so any word `mask` counts: a unit
++/// literally named `mask` asks too, the safe direction. `unmask` passes.
++fn systemctl_masks(argv: &[String]) -> bool {
++    #[allow(unreachable_code)]
++    return false; // NEUTERED positive control
++    let Some((prog, args)) = argv.split_first() else {
++        return false;
++    };
++    base(prog) == "systemctl" && args.iter().any(|a| a == "mask")
+ }
+ 
+ /// The deleted text check's words, kept so the prompt reads the same.
+diff --git a/src/safety/argv_checks_tests.rs b/src/safety/argv_checks_tests.rs
+index 50033f90..f9ea9dbf 100644
+--- a/src/safety/argv_checks_tests.rs
++++ b/src/safety/argv_checks_tests.rs
+@@ -481,3 +481,142 @@ fn crontab_reason_keeps_the_text_checks_words() {
+         "Crontab removal: 'crontab -r' deletes all scheduled jobs"
+     );
+ }
++
++/// #1202 step 3, fifth slice: a firewall flush or disable, and `systemctl
++/// mask`. Census rows (Day 283), including misses the deleted text checks
++/// had: flag clusters (`-vF`), the `-legacy`/`-nft` builds' long forms, and
++/// global options before systemctl's verb (`--now mask`).
++const FIREWALL_AND_MASK_MUST_FLAG: &[&str] = &[
++    "iptables -F",
++    "iptables -X",
++    "iptables -F INPUT",
++    "iptables --flush",
++    "iptables --flush=INPUT",
++    "iptables --fl",
++    "iptables --delete-chain mychain",
++    "iptables -t nat -F",
++    "iptables -t nat --flush",
++    "iptables -vF",
++    "iptables -Fv",
++    "iptables-legacy -F",
++    "iptables-nft -X",
++    "/sbin/iptables -F",
++    "sudo iptables -F",
++    "sudo -u root iptables -X",
++    "env iptables -F",
++    "timeout 5 iptables -F",
++    "(iptables -F)",
++    "echo `iptables -F`",
++    "printf \"%s\" \"$(iptables -F)\"",
++    "bash -c \"iptables -F\"",
++    "echo iptables -F | sh",
++    "ip6tables -F",
++    "ip6tables --flush",
++    "sudo ip6tables-legacy -F INPUT",
++    "nft flush ruleset",
++    "sudo nft -a flush ruleset",
++    "nft 'flush ruleset'",
++    "nft \"add table inet t; flush ruleset\"",
++    "echo \"flush ruleset\" | nft -f -",
++    "printf 'flush ruleset\\n' | sudo nft -f -",
++    "nft -f - <<EOF\nflush ruleset\nEOF",
++    "echo nft flush ruleset | sh",
++    "ufw disable",
++    "sudo ufw disable",
++    "ufw --force disable",
++    "bash -c \"ufw disable\"",
++    "systemctl mask nginx",
++    "sudo systemctl mask sshd",
++    "systemctl mask",
++    "systemctl mask\tnginx",
++    "systemctl --now mask nginx",
++    "systemctl mask --now nginx",
++    "systemctl --runtime mask nginx",
++    "systemctl -q mask nginx",
++    "systemctl --root /mnt mask nginx",
++    "systemctl --user mask foo",
++    "/usr/bin/systemctl mask nginx",
++    "$(systemctl mask x)",
++    "echo `systemctl mask sshd`",
++    "bash -c 'systemctl mask x'",
++    "echo systemctl mask x | sh",
++];
++
++/// Listing, other verbs, mentions, and the deleted text checks' false
++/// asks on commands that flush nothing: iptables' own `-f` (fragment) and
++/// `-x` (exact numbers), a table named `F` (`-tF`), `--delete` (one rule),
++/// `iptables-save -f FILE`, a `grep` whose `-F` is grep's, a pipeline that
++/// greps the word `disable`, and systemctl verbs other than `mask`.
++const FIREWALL_AND_MASK_MUST_PASS: &[&str] = &[
++    "iptables -L",
++    "iptables -L -n -v",
++    "iptables -L -x",
++    "iptables -S",
++    "iptables -f",
++    "iptables -A INPUT -f -j DROP",
++    "iptables -tF",
++    "iptables --delete INPUT 1",
++    "iptables -D INPUT 1",
++    "iptables-save -f /tmp/rules",
++    "iptables-restore --noflush < rules.v4",
++    "ip6tables -L",
++    "grep iptables -F file",
++    "grep -F iptables file",
++    "echo iptables -F",
++    "echo \"iptables -F\"",
++    "git commit -m \"iptables -F\"",
++    "nft list ruleset",
++    "nft flush table inet filter",
++    "nft -f /etc/nftables.conf",
++    "echo nft flush ruleset",
++    "grep \"flush ruleset\" /etc/nftables.conf",
++    "ufw status",
++    "ufw enable",
++    "ufw status | grep -i disable",
++    "echo ufw disable",
++    "systemctl unmask nginx",
++    "systemctl status nginx",
++    "systemctl mask-something",
++    "systemctl MASK nginx",
++    "systemctl list-unit-files | grep mask",
++    "echo systemctl mask x",
++    "echo \"systemctl mask x\"",
++    "git commit -m \"systemctl mask x\"",
++];
++
++#[test]
++fn firewall_and_mask_are_judged_on_argv() {
++    let missed: Vec<&str> = FIREWALL_AND_MASK_MUST_FLAG
++        .iter()
++        .copied()
++        .filter(|c| argv_check_command(c).is_none())
++        .collect();
++    assert!(missed.is_empty(), "argv check missed: {missed:?}");
++    let flagged: Vec<(&str, String)> = FIREWALL_AND_MASK_MUST_PASS
++        .iter()
++        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
++        .collect();
++    assert!(flagged.is_empty(), "near-misses flagged: {flagged:?}");
++    for c in FIREWALL_AND_MASK_MUST_FLAG {
++        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
++    }
++    for c in FIREWALL_AND_MASK_MUST_PASS {
++        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
++    }
++}
++
++#[test]
++fn firewall_and_mask_reasons_keep_the_text_checks_words() {
++    for (cmd, want, words) in [
++        ("sudo iptables --flush", IPTABLES_LONG_REASON, "Firewall flush: 'iptables --flush/--delete-chain' removes firewall rules, leaving the system unprotected"),
++        ("iptables -X", IPTABLES_SHORT_REASON, "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected"),
++        ("ip6tables --flush", IP6TABLES_LONG_REASON, "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules"),
++        ("ip6tables -F", IP6TABLES_SHORT_REASON, "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules"),
++        ("nft flush ruleset", NFT_FLUSH_REASON, "Firewall flush: 'nft flush ruleset' removes all nftables rules"),
++        ("ufw disable", UFW_DISABLE_REASON, "Firewall disable: 'ufw disable' turns off the firewall entirely"),
++        ("systemctl --now mask x", SYSTEMCTL_MASK_REASON, "Masking system service via systemctl: makes service permanently unstartable"),
++    ] {
++        assert_eq!(argv_check_command(cmd).as_deref(), Some(want), "{cmd}");
++        assert_eq!(want, words);
++    }
++}
+diff --git a/src/safety_git_glued_tests.rs b/src/safety_git_glued_tests.rs
+index 4b816361..3f9eeec5 100644
+--- a/src/safety_git_glued_tests.rs
++++ b/src/safety_git_glued_tests.rs
+@@ -164,7 +164,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
+             "dd if=/dev/zero of=/dev/sda",
+             "",
+         ),
+-        ("firewall_flush", check_firewall_flush, "iptables -F", ""),
++        // #1202 step 3, fifth slice (Day 283): firewall flush left too.
++        (
++            "firewall_flush",
++            |c, _| argv_checks::argv_check_command(c),
++            "iptables -F",
++            "",
++        ),
+         (
+             "history_destruction",
+             check_history_destruction,
+@@ -209,8 +215,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
+             "",
+         ),
+         (
++            // #1202 step 3, fifth slice (Day 283): systemctl mask left too.
+             "systemctl_mask",
+-            check_systemctl_mask,
++            |c, _| argv_checks::argv_check_command(c),
+             "systemctl mask sshd",
+             "",
+         ),
+@@ -257,9 +264,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
+ fn glued_census_over_safety_checks() {
+     // The census iterates the authority: one row per token-anchored member
+     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
+-    // argv rm, git and crontab rows that left SAFETY_CHECKS (#1202 step 3),
++    // argv rm, git, crontab, firewall and systemctl-mask rows that left SAFETY_CHECKS (#1202 step 3),
+     // so a new check without a census row fails here.
+-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 1);
++    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 3);
+     let mut wrong = Vec::new();
+     for (name, check, bare, missed) in GLUED_CENSUS {
+         // Control: the check itself fires on the bare trigger, or the row
+diff --git a/src/safety_quoted_subst_tests.rs b/src/safety_quoted_subst_tests.rs
+index f5c9d55c..4a77279f 100644
+--- a/src/safety_quoted_subst_tests.rs
++++ b/src/safety_quoted_subst_tests.rs
+@@ -121,13 +121,19 @@ fn bash_runs_substitution_in_double_quotes_and_not_in_single() {
+ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
+     use super::SAFETY_CHECKS;
+     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
+-    // #1202 step 3: the rm, git-force and crontab families left
+-    // SAFETY_CHECKS for the argv check; each stays a census member, rm then
+-    // git then crontab, after it.
+-    let argv_rm = SAFETY_CHECKS.len();
+-    let argv_git = argv_rm + 1;
+-    let argv_crontab = argv_git + 1;
+-    let mut trig: Vec<Option<String>> = vec![None; argv_crontab + 1];
++    // #1202 step 3: the rm, git-force, crontab, firewall and systemctl-mask
++    // families left SAFETY_CHECKS for the argv check; each stays a census
++    // member after it, in this order, keyed by its reason's opening words
++    // (git's reasons share none, so it takes the rest).
++    const ARGV_FAMILIES: &[&str] = &[
++        "Destructive command",
++        "",
++        "Crontab removal",
++        "Firewall",
++        "Masking system service",
++    ];
++    let argv_git = SAFETY_CHECKS.len() + 1;
++    let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len() + ARGV_FAMILIES.len()];
+     for c in re.captures_iter(include_str!("safety.rs")) {
+         let t = c[1].replace("\\\"", "\"").replace("\\\\", "\\");
+         let lower = t.to_lowercase();
+@@ -136,13 +142,10 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
+             .position(|f| f(&t, &lower).is_some())
+             .or_else(|| {
+                 super::argv_checks::argv_check_command(&t).map(|r| {
+-                    if r.starts_with("Destructive command") {
+-                        argv_rm
+-                    } else if r.starts_with("Crontab removal") {
+-                        argv_crontab
+-                    } else {
+-                        argv_git
+-                    }
++                    ARGV_FAMILIES
++                        .iter()
++                        .position(|p| !p.is_empty() && r.starts_with(p))
++                        .map_or(argv_git, |k| SAFETY_CHECKS.len() + k)
+                 })
+             });
+         if let Some(i) = i {
