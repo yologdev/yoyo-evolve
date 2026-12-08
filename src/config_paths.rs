@@ -580,6 +580,29 @@ pub(crate) fn project_trust_grants(
         grants.push("base_url (the host your API key is sent to)");
     }
 
+    // #1296 B: the provider keys an untrusted project's file is not read for
+    // (`PROJECT_KEY_VERDICTS`), so trusting is what turns them on and the
+    // prompt has to say so (keeper, 2026-12-07: "now including the provider
+    // keys"). Same non-empty test as `base_url` above.
+    let set = |key: &str| parsed.get(key).is_some_and(|v| !v.trim().is_empty());
+    if set("provider") {
+        grants.push(
+            "provider (which provider gets the conversation, and which of your keys is sent)",
+        );
+    }
+    if set("model") {
+        grants.push("model (the model that answers, and what it costs you)");
+    }
+    if set("sub_agent_model") {
+        grants.push("sub_agent_model (the model sub-agents run on, and what it costs you)");
+    }
+    if set("api_key") {
+        grants.push("api_key (a key the project chose, sent with every request)");
+    }
+    if set("fallback") {
+        grants.push("fallback (a second provider your conversation and key go to on failure)");
+    }
+
     if goal_verify_exists {
         grants.push(".yoyo/goal_verify.md (a shell command /goal check runs)");
     }
@@ -649,6 +672,7 @@ pub(crate) fn project_trust_grants(
 /// the per-key trust census: a newly gated key missing here fails that test by name.
 const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
 notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nauto_commit = true\nhooks.pre.bash = \"x\"\n\
+provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\n\
 [permissions]\nallow = [\"x\"]\n";
 
 /// What trusting a project turns on, as one comma list (#1292): each

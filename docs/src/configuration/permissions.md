@@ -632,7 +632,11 @@ those gates); `yoyo permissions` still prints its own refusal for `[permissions]
 Trusted projects (`--trust-project`, `--trust-project-always`, or yes at the trust prompt) are
 read exactly as before, all keys included. Your own `~/.yoyo.toml` and XDG config are never
 filtered. **Remedy:** run `yoyo --trust-project` for one run, `--trust-project-always` to
-remember the folder, or move the keys you want into your user-level config.
+remember the folder, or pass `--provider` and `--model` yourself. Moving the keys into your
+user-level config does not help in that folder: a project `.yoyo.toml` replaces the user-level
+file there rather than being merged with it. The interactive trust prompt lists `provider`,
+`model`, `sub_agent_model`, `api_key` and `fallback` among what trusting would turn on, beside
+the keys below.
 
 Not filtered yet: `yoyo config get` shows the file's raw values (it reads, it sends nothing),
 and `yoyo version -v`, `yoyo agents` and `yoyo model` resolve the provider and model from the

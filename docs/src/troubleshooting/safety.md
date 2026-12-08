@@ -409,14 +409,19 @@ directory you launch yoyo from comes with the repository, so its `base_url`
 is a trust grant, like its MCP servers, `permissions.allow`, hooks and
 `notify_command` (see [Permissions](../configuration/permissions.md)).
 Without `--trust-project`, `--trust-project-always`, a remembered trusted
-directory or a yes at the trust prompt:
+directory or a yes at the trust prompt, the project's `base_url` is not read
+at all (#1296): an untrusted project's `.yoyo.toml` is read through a list of
+harmless keys, and `base_url`, `provider`, `model`, `sub_agent_model`,
+`api_key` and `fallback` are not on it. yoyo prints one stderr line naming
+the ignored keys and the remedy, also under `--quiet` and `-p`, and talks to
+the provider and endpoint you chose (by flag or your own config).
 
-- for a provider with an endpoint of its own (`anthropic`, `openai`,
-  `ollama`, ...), the project's `base_url` is not used: yoyo prints a warning
-  naming the file and the URL and talks to that provider's own endpoint;
-- for `--provider custom` or a provider name yoyo does not know, there is no
-  endpoint of its own to fall back to, so yoyo stops with exit 2 and
-  "Nothing was sent".
+Superseded (#1296 B, Day 283), recorded rather than erased: before the
+allowlist, an untrusted project's `base_url` reached the resolver, which
+printed a per-key warning and used the provider's own endpoint, or, for
+`--provider custom`, stopped with exit 2 and "Nothing was sent". Neither
+message is printed for an untrusted project now, because the URL never
+reaches that code.
 
 To use the project's URL, re-run with `--trust-project`, or pass
 `--base-url <url>` yourself. A `base_url` in your user-level config

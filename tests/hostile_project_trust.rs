@@ -76,6 +76,33 @@ const NOT_EXERCISED: &[(&str, &str)] = &[
          ordinary commands run anyway and warned ones are refused before the allow list is read",
     ),
     (
+        "provider",
+        "every run here picks its provider by --provider, which beats a project value \
+         trusted or not; an_untrusted_projects_provider_and_model_are_named_as_ignored_even_when_quiet \
+         pins the notice and config_paths_tests pin the allowlist (#1296 B)",
+    ),
+    (
+        "model",
+        "every run here picks its model by --model, which beats a project value trusted or \
+         not; the notice test below names it ignored when untrusted (#1296 B)",
+    ),
+    (
+        "sub_agent_model",
+        "no run here dispatches a sub-agent; the allowlist drops it untrusted and \
+         apply_project_trust_view records sub_agent_model from what survives (#1296 B)",
+    ),
+    (
+        "api_key",
+        "the env API keys this test sets outrank a config-file key, so a -p run cannot show \
+         whether the project's key was read; dispatch_sub's resolve_api_key refuses it \
+         untrusted (#1296 B)",
+    ),
+    (
+        "fallback",
+        "used only when the primary provider fails, and the fallback's own key is never set \
+         here, so the switch is skipped in both trust states (#1296 B)",
+    ),
+    (
         ".yoyo/commands/",
         "custom slash commands are dispatched by the REPL only; a -p prompt never expands them",
     ),

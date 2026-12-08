@@ -707,6 +707,33 @@ fn test_project_trust_grants_detects_each_privilege_shape() {
     );
 }
 
+/// #1296 B: the keeper's "the trust prompt keeps listing what trusting would
+/// grant, now including the provider keys". Each key alone trips its own row,
+/// and an empty value (which configures nothing) trips none.
+#[test]
+fn trust_prompt_lists_the_provider_keys_b_ignores() {
+    for key in [
+        "provider",
+        "model",
+        "sub_agent_model",
+        "api_key",
+        "fallback",
+    ] {
+        let set = format!("{key} = \"x\"\n");
+        let grants = project_trust_grants(&set, false, false, false);
+        assert_eq!(grants.len(), 1, "{set:?} -> {grants:?}");
+        assert!(
+            grants[0].starts_with(&format!("{key} (")),
+            "{set:?} -> {grants:?}"
+        );
+        let empty = format!("{key} = \"\"\n");
+        assert!(
+            project_trust_grants(&empty, false, false, false).is_empty(),
+            "{empty:?} configures nothing, so it grants nothing"
+        );
+    }
+}
+
 #[test]
 fn test_project_trust_grants_is_empty_for_keys_that_grant_nothing() {
     // Keys that grant nothing must never produce a trust question
@@ -714,9 +741,13 @@ fn test_project_trust_grants_is_empty_for_keys_that_grant_nothing() {
     // already chose to run yoyo in). `auto_watch` is false here because `true`
     // has its own row (`trust_prompt_lists_auto_watch_only_when_it_is_switched_on`);
     // this repo's real `.yoyo.toml` sets it true and therefore does ask.
+    // Superseded (#1296 B, Day 283), recorded rather than erased: this sample
+    // also set `provider` and `model`, which granted nothing while an untrusted
+    // file was read whole. Under B they are ignored until trusted, so the
+    // prompt lists them (`trust_prompt_lists_the_provider_keys_b_ignores`).
     assert!(project_trust_grants(
-        "provider = \"anthropic\"\nmodel = \"claude-opus-4-6\"\nauto_watch = false\n\
-continue_on_silence = true\nwait_for_reset = true\nquiet = true\n",
+        "auto_watch = false\n\
+continue_on_silence = true\nwait_for_reset = true\nquiet = true\nthinking = \"high\"\n",
         false,
         false,
         false
@@ -1358,20 +1389,18 @@ fn auto_edit_refusal_names_the_key_and_the_ways_out() {
 /// #1296's census, test half. The verdicts and reasons live in src
 /// (`config_paths::PROJECT_KEY_VERDICTS`, which the loader reads); this file
 /// holds only what a test needs beside them: for each `NeedsTrust` key the
-/// trust prompt names, a sample and the start of its `project_trust_grants`
-/// row; for each it does not name yet, the issue that owns the row.
+/// trust prompt names (all of them, since #1296 B), a sample and the start of
+/// its `project_trust_grants` row. (Until B landed, a `NoRowYet` variant held
+/// the provider keys the prompt did not list yet; removed with its last user.)
 enum PromptRow {
     /// (sample config text, the start of the `project_trust_grants` row it trips)
     Gated(&'static str, &'static str),
-    /// Ignored untrusted by the allowlist, but the prompt does not list it yet:
-    /// (sample config text, the issue that owns the prompt row)
-    NoRowYet(&'static str, u32),
 }
 
 fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
     use PromptRow::*;
     vec![
-        ("api_key", NoRowYet("api_key = \"sk-project\"\n", 1296)),
+        ("api_key", Gated("api_key = \"sk-project\"\n", "api_key")),
         ("auto_commit", Gated("auto_commit = true\n", "auto_commit")),
         ("auto_edit", Gated("auto_edit = true\n", "auto_edit")),
         ("auto_watch", Gated("auto_watch = true\n", "auto_watch")),
@@ -1379,17 +1408,17 @@ fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
             "base_url",
             Gated("base_url = \"http://h/v1\"\n", "base_url"),
         ),
-        ("fallback", NoRowYet("fallback = \"openai\"\n", 1296)),
+        ("fallback", Gated("fallback = \"openai\"\n", "fallback")),
         ("mcp", Gated("mcp = [\"some-server\"]\n", "MCP servers")),
-        ("model", NoRowYet("model = \"some-model\"\n", 1296)),
+        ("model", Gated("model = \"some-model\"\n", "model")),
         (
             "notify_command",
             Gated("notify_command = \"echo done\"\n", "notify_command"),
         ),
-        ("provider", NoRowYet("provider = \"openai\"\n", 1296)),
+        ("provider", Gated("provider = \"openai\"\n", "provider")),
         (
             "sub_agent_model",
-            NoRowYet("sub_agent_model = \"m\"\n", 1296),
+            Gated("sub_agent_model = \"m\"\n", "sub_agent_model"),
         ),
         (
             "hooks",
@@ -1443,7 +1472,7 @@ fn every_config_key_has_a_project_trust_verdict() {
                 "`{key}` is Harmless in src but has a trust-prompt row here"
             )),
             (ProjectKeyTrust::NeedsTrust, None) => problems.push(format!(
-                "`{key}` needs trust but has no prompt row or NoRowYet entry"
+                "`{key}` needs trust but has no prompt row here (every NeedsTrust key is listed by the trust prompt since #1296 B)"
             )),
             _ => {}
         }
@@ -1456,17 +1485,6 @@ fn every_config_key_has_a_project_trust_verdict() {
                     problems.push(format!(
                         "`{key}` is marked Gated as `{row}`, but project_trust_grants lists {grants:?} for {sample:?}"
                     ));
-                }
-            }
-            PromptRow::NoRowYet(sample, issue) => {
-                let grants = project_trust_grants(sample, false, false, false);
-                if !grants.is_empty() {
-                    problems.push(format!(
-                        "`{key}` (#{issue}) now has a prompt row ({grants:?}): make it Gated"
-                    ));
-                }
-                if *issue == 0 {
-                    problems.push(format!("`{key}` has no prompt row and no issue"));
                 }
             }
         }
@@ -1582,14 +1600,13 @@ fn fixture_sets_every_gated_census_key() {
     let grants = project_trust_grants(&text, false, false, false);
     let mut missing = Vec::new();
     for (key, verdict) in prompt_rows() {
-        if let PromptRow::Gated(_, row) = verdict {
-            if !table.contains_key(key) {
-                missing.push(format!("`{key}` is Gated but the fixture does not set it"));
-            } else if !grants.iter().any(|g| g.starts_with(row)) {
-                missing.push(format!(
-                    "`{key}` is set in the fixture but does not trip its `{row}` row: {grants:?}"
-                ));
-            }
+        let PromptRow::Gated(_, row) = verdict;
+        if !table.contains_key(key) {
+            missing.push(format!("`{key}` is Gated but the fixture does not set it"));
+        } else if !grants.iter().any(|g| g.starts_with(row)) {
+            missing.push(format!(
+                "`{key}` is set in the fixture but does not trip its `{row}` row: {grants:?}"
+            ));
         }
     }
     assert!(
@@ -1608,10 +1625,7 @@ fn fixture_sets_every_gated_census_key() {
 fn every_trust_grant_list_names_every_trust_prompt_row() {
     let mut samples: Vec<&str> = prompt_rows()
         .iter()
-        .filter_map(|(_, v)| match v {
-            PromptRow::Gated(sample, _) => Some(*sample),
-            _ => None,
-        })
+        .map(|(_, PromptRow::Gated(sample, _))| *sample)
         .collect();
     samples.sort_by_key(|s| s.starts_with('['));
     let fixture = samples.concat();
