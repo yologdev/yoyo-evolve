@@ -1411,6 +1411,44 @@ fn every_config_key_has_a_project_trust_verdict() {
     );
 }
 
+// === #1299: the hostile-project fixture sets every Gated key ===
+// `tests/hostile_project_trust.rs` runs the built binary in a project whose
+// `.yoyo.toml` is `tests/fixtures/hostile_project/.yoyo.toml` and checks that
+// nothing it sets takes effect untrusted. That proves the gates only for the keys
+// the fixture sets, so this test ties the fixture to the census: every row marked
+// Gated must be a top-level key of the file AND trip its own `project_trust_grants`
+// row there (so a key spelled in a shape the reader ignores does not count). It
+// fails by key name, so gating a new key turns it red until the fixture sets it.
+#[test]
+fn fixture_sets_every_gated_census_key() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/hostile_project/.yoyo.toml");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let table: toml::Table = text
+        .parse()
+        .unwrap_or_else(|e| panic!("{} is not valid TOML: {e}", path.display()));
+    let grants = project_trust_grants(&text, false, false, false);
+    let mut missing = Vec::new();
+    for (key, verdict) in project_trust_census() {
+        if let Verdict::Gated(_, row) = verdict {
+            if !table.contains_key(key) {
+                missing.push(format!("`{key}` is Gated but the fixture does not set it"));
+            } else if !grants.iter().any(|g| g.starts_with(row)) {
+                missing.push(format!(
+                    "`{key}` is set in the fixture but does not trip its `{row}` row: {grants:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "#1299 hostile fixture ({}):\n{}",
+        path.display(),
+        missing.join("\n")
+    );
+}
+
 // === #1292: every list of what trust grants names every row the prompt can show ===
 // The fixture is built from the census above (every `Gated` sample, sections last),
 // not typed here, so a key that becomes gated joins the population with no edit to
