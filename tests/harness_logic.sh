@@ -709,6 +709,25 @@ for _s in evolve.sh social.sh skill_evolve.sh dream.sh; do
     check "model guard: $_s resolves MODEL from .yoyo.toml" \
         "$(grep -c '^MODEL="${MODEL:-$CONFIG_MODEL}"$' "$ROOT/scripts/$_s")" "1"
 done
+# ...and passes the provider beside it. Without --trust-project yoyo ignores a
+# project file's provider and model (#1296), so a call with --model alone sends
+# the configured model id to yoyo's default provider (the Days 210-211 shape).
+for _s in evolve.sh social.sh skill_evolve.sh dream.sh; do
+    check "model guard: $_s resolves PROVIDER from .yoyo.toml" \
+        "$(grep -c '^PROVIDER="${PROVIDER:-$CONFIG_PROVIDER}"$' "$ROOT/scripts/$_s")" "1"
+done
+for _s in social.sh skill_evolve.sh dream.sh; do
+    check "model guard: $_s passes --provider on its yoyo call" \
+        "$(grep -c '^    ${PROVIDER:+--provider "$PROVIDER"} \\$' "$ROOT/scripts/$_s")" "1"
+done
+check "model guard: evolve.sh puts --provider in the flags every yoyo call takes" \
+    "$(grep -c '^    YOYO_SKILL_FLAGS=(--provider "$PROVIDER" "${YOYO_SKILL_FLAGS\[@\]}")$' "$ROOT/scripts/evolve.sh")" "1"
+check "model guard: evolve.sh has no yoyo call with --model that lacks the shared flags" \
+    "$(grep -c -- '--model "$MODEL"' "$ROOT/scripts/evolve.sh")" "$(grep -c '^ *"${YOYO_SKILL_FLAGS\[@\]}" \\$' "$ROOT/scripts/evolve.sh")"
+check "model guard: daily_diary.sh passes --provider and --model" \
+    "$(grep -c '${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"}' "$ROOT/scripts/daily_diary.sh")" "1"
+check "trust guard: evolve.sh withholds trust for every gated key but provider and model" \
+    "$(grep -c "'hooks|mcp|notify_command|base_url|auto_edit|auto_commit|api_key|fallback|sub_agent_model|permissions'" "$ROOT/scripts/evolve.sh")" "1"
 
 # ── skill-evolve counter: a concurrent bump must not commit conflict markers ─
 # bb2c6101 (2026-09-28) committed "<<<<<<< 7 ======= 0 >>>>>>>" because the

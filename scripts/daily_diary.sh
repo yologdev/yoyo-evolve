@@ -212,7 +212,12 @@ report_diary_spend() {
 }
 
 set +o errexit
-"$YOYO_BIN" ${MODEL:+--model "$MODEL"} --max-turns 1 < "$PROMPT_FILE"
+# Provider and model from .yoyo.toml, passed as flags: without --trust-project
+# yoyo ignores a project file's provider and model (#1296) and would answer
+# on its own defaults. MODEL and PROVIDER override one run.
+DIARY_PROVIDER="${PROVIDER:-$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)}"
+DIARY_MODEL="${MODEL:-$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)}"
+"$YOYO_BIN" ${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"} --max-turns 1 < "$PROMPT_FILE"
 DIARY_EXIT=$?
 set -o errexit
 report_diary_spend || true

@@ -50,6 +50,12 @@ GASP_OUTCOME=""
 # next to `provider`, so the two cannot drift apart); MODEL overrides one run.
 CONFIG_MODEL=$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
 MODEL="${MODEL:-$CONFIG_MODEL}"
+# Provider: read from the same place and passed as --provider on every call.
+# Without --trust-project yoyo ignores a project file's provider and model
+# (#1296), so a call that passed only --model would send this model id to
+# yoyo's default provider. PROVIDER overrides one run, like MODEL.
+CONFIG_PROVIDER=$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml 2>/dev/null || true)
+PROVIDER="${PROVIDER:-$CONFIG_PROVIDER}"
 if [ -z "$MODEL" ]; then
     echo "FATAL: no model. Set model in .yoyo.toml (or MODEL for one run)." >&2
     exit 1
@@ -366,6 +372,7 @@ fallback_flag=""
 exit_code=0
 # shellcheck disable=SC2086
 ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
+    ${PROVIDER:+--provider "$PROVIDER"} \
     --model "$MODEL" \
     --skills ./skills \
     $fallback_flag \

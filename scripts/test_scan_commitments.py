@@ -21,6 +21,7 @@ from scan_commitments import (  # noqa: E402
     _build_payload,
     _call_yoyo,
     _classify_failure,
+    _config_top_level,
     _parse_assistant_json,
     _yoyo_argv,
     scan,
@@ -404,13 +405,21 @@ class PaginationLimitation(unittest.TestCase):
 
 
 class YoyoArgv(unittest.TestCase):
-    """The call is one chat-only turn that reads provider and model from
-    .yoyo.toml, like every other loop call."""
+    """The call is one chat-only turn on the provider and model .yoyo.toml
+    names, like every other loop call. They are passed as flags because yoyo
+    ignores an untrusted project file's provider and model (#1296)."""
+
+    def _argv(self, env=None, config=None):
+        config = config or {}
+        with patch.dict(os.environ, env or {}, clear=False), \
+                patch("scan_commitments._config_top_level", side_effect=lambda key, path=".yoyo.toml": config.get(key, "")):
+            for name in ("MODEL", "PROVIDER"):
+                if name not in (env or {}):
+                    os.environ.pop(name, None)
+            return _yoyo_argv("/tmp/sys.txt", "/tmp/out.txt")
 
     def test_one_bare_turn(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("MODEL", None)
-            argv = _yoyo_argv("/tmp/sys.txt", "/tmp/out.txt")
+        argv = self._argv()
         for flag in ("--safe-mode", "--no-tools"):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index("-o") + 1], "/tmp/out.txt")
@@ -418,14 +427,34 @@ class YoyoArgv(unittest.TestCase):
         self.assertNotIn("--print", argv)
         self.assertEqual(argv[argv.index("--max-turns") + 1], "1")
         self.assertEqual(argv[argv.index("--system-file") + 1], "/tmp/sys.txt")
-        # No model, provider or key of its own: yoyo resolves them.
+        # With no config and no override it names nothing, and never a key.
         for flag in ("--model", "--provider", "--api-key"):
             self.assertNotIn(flag, argv)
 
+    def test_provider_and_model_come_from_the_config_as_flags(self):
+        argv = self._argv(config={"provider": "some-provider", "model": "cfg-model"})
+        self.assertEqual(argv[argv.index("--provider") + 1], "some-provider")
+        self.assertEqual(argv[argv.index("--model") + 1], "cfg-model")
+        self.assertNotIn("--api-key", argv)
+
     def test_model_env_overrides_one_run(self):
-        with patch.dict(os.environ, {"MODEL": "some-model"}):
-            argv = _yoyo_argv("/tmp/sys.txt", "/tmp/out.txt")
+        argv = self._argv(env={"MODEL": "some-model"}, config={"provider": "some-provider", "model": "cfg-model"})
         self.assertEqual(argv[argv.index("--model") + 1], "some-model")
+        self.assertEqual(argv[argv.index("--provider") + 1], "some-provider")
+
+    def test_provider_env_overrides_one_run(self):
+        argv = self._argv(env={"PROVIDER": "other"}, config={"provider": "some-provider", "model": "cfg-model"})
+        self.assertEqual(argv[argv.index("--provider") + 1], "other")
+
+    def test_config_reader_takes_top_level_keys_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".yoyo.toml")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write('# a comment\nprovider = "p1"\nmodel="m1"\n[section]\nprovider = "inner"\nthinking = "x"\n')
+            self.assertEqual(_config_top_level("provider", path), "p1")
+            self.assertEqual(_config_top_level("model", path), "m1")
+            self.assertEqual(_config_top_level("thinking", path), "")
+            self.assertEqual(_config_top_level("model", os.path.join(d, "missing.toml")), "")
 
 
 class FailureClassification(unittest.TestCase):

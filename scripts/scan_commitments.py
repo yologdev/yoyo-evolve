@@ -190,18 +190,38 @@ def _yoyo_bin():
     return local if os.path.exists(local) else "yoyo"
 
 
+def _config_top_level(key, path=".yoyo.toml"):
+    """A top-level `key = "value"` from .yoyo.toml, or "". Reading stops at the
+    first [section], as the harness scripts' awk does."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("["):
+                    break
+                match = re.match(r'%s\s*=\s*"([^"]*)"' % re.escape(key), line)
+                if match:
+                    return match.group(1)
+    except OSError:
+        pass
+    return ""
+
+
 def _yoyo_argv(system_file, output_file):
     """One chat-only turn: no tools, no project context/skills/MCP (--safe-mode).
     The answer is read from `-o`, which holds the final response text exactly
     once; stdout is not used because `--print` emits it twice (streamed, then
     again at the end). Provider and model come from .yoyo.toml like every
-    other loop call; MODEL overrides one run, as in the harness scripts."""
+    other loop call, and are passed as flags: this call is untrusted, and
+    yoyo ignores an untrusted project file's provider and model (#1296).
+    MODEL and PROVIDER override one run, as in the harness scripts."""
     argv = [
         _yoyo_bin(), "--safe-mode", "--no-tools", "--max-turns", "1",
         "--system-file", system_file, "-o", output_file, "--no-update-check",
     ]
-    if os.environ.get("MODEL"):
-        argv += ["--model", os.environ["MODEL"]]
+    for key, flag in (("provider", "--provider"), ("model", "--model")):
+        value = os.environ.get(key.upper()) or _config_top_level(key)
+        if value:
+            argv += [flag, value]
     return argv
 
 
