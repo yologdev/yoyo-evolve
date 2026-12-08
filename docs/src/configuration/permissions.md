@@ -638,9 +638,14 @@ file there rather than being merged with it. The interactive trust prompt lists 
 `model`, `sub_agent_model`, `api_key` and `fallback` among what trusting would turn on, beside
 the keys below.
 
-Not filtered yet: `yoyo config get` shows the file's raw values (it reads, it sends nothing),
-and `yoyo version -v`, `yoyo agents` and `yoyo model` resolve the provider and model from the
-raw file, so in an untrusted project they can name a model the session will not use.
+`yoyo config get` and `yoyo config show` (and `/config get`, `/config show`) read the file the
+same way: a key the run ignores is shown as ignored, with what the run uses instead, for example
+`model = claude-opus-5-5  (default; .yoyo.toml sets claude-haiku-4-5, ignored: this directory is
+not trusted; --trust-project to use it)` (#1306). Superseded, recorded rather than erased: until
+Day 283 they printed the file's raw values as if they were in force.
+
+Not filtered yet: `yoyo version -v`, `yoyo agents` and `yoyo model` resolve the provider and
+model from the raw file, so in an untrusted project they can name a model the session will not use.
 
 ### Why each gated key needs trust
 

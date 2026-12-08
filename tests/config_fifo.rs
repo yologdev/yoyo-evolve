@@ -156,16 +156,18 @@ fn fifo_project_config_falls_through_to_user_config() {
 
 /// Near-miss for the `config get` row: a regular `.yoyo.toml` is still read,
 /// and the value and its source are printed exactly (`key = value  (source)`). Without this, the FIFO test below could
-/// pass against a `config get` that never opens the file.
+/// pass against a `config get` that never opens the file. The key is a
+/// Harmless one (`audit`): an untrusted project's `model` is ignored by the run,
+/// and `config get` says so instead of printing it as the value (#1306).
 #[test]
 fn config_get_reads_a_regular_project_config() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    std::fs::write(proj.path().join(".yoyo.toml"), "model = \"m\"\n").unwrap();
-    let out = run_yoyo(&["config", "get", "model"], proj.path(), home.path());
+    std::fs::write(proj.path().join(".yoyo.toml"), "audit = \"true\"\n").unwrap();
+    let out = run_yoyo(&["config", "get", "audit"], proj.path(), home.path());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        "model = m  (.yoyo.toml)",
+        "audit = true  (.yoyo.toml)",
         "stderr={:?}",
         String::from_utf8_lossy(&out.stderr)
     );

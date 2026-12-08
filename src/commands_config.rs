@@ -5,7 +5,6 @@
 
 use crate::cli::{is_verbose, AUTO_COMPACT_THRESHOLD};
 use crate::commands::thinking_level_name;
-use crate::commands_config_get::config_get_report;
 use crate::commands_config_mcp::mcp_list_text;
 use crate::config_paths::{
     demoted_config_file, demoted_write_warning, detect_loaded_config_path, existing_config_paths,
@@ -366,8 +365,20 @@ use crate::config_secret::is_masked_key;
 /// and easy to diff across sessions. An empty HashMap with no path
 /// is the "no config loaded, running on defaults" case and produces
 /// a friendly one-liner rather than an empty block.
+#[cfg(test)] // the session reads `format_config_output_for_run` (#1306)
 pub fn format_config_output(
     config: &std::collections::HashMap<String, String>,
+    path: Option<&std::path::Path>,
+) -> String {
+    format_config_output_for_run(config, config, path)
+}
+
+/// [`format_config_output`] with the run's view of the file (#1306): a key in
+/// `config` that `run` dropped is marked ignored, and readings use the
+/// provider the run uses. `run == config` is byte-identical to the old output.
+fn format_config_output_for_run(
+    config: &std::collections::HashMap<String, String>,
+    run: &std::collections::HashMap<String, String>,
     path: Option<&std::path::Path>,
 ) -> String {
     let mut out = String::new();
@@ -397,7 +408,7 @@ pub fn format_config_output(
     // pathological key doesn't throw off everything else.
     let max_key_len = config.keys().map(|k| k.len()).max().unwrap_or(0).min(24);
 
-    let run_provider = crate::commands_config_get::run_provider(config);
+    let run_provider = crate::commands_config_get::run_provider(run);
     let mut keys: Vec<&String> = config.keys().collect();
     keys.sort();
 
@@ -409,14 +420,21 @@ pub fn format_config_output(
         } else {
             value.to_string()
         };
+        let note = match crate::commands_config_get::ignored_key_note(key, config, run) {
+            ignored if !ignored.is_empty() => ignored,
+            _ => crate::commands_config_get::unset_reading_note(key, value, &run_provider),
+        };
         out.push_str(&format!(
             "  {:<width$}  = {}{}\n",
             key,
             display_value,
-            crate::commands_config_get::unset_reading_note(key, value, &run_provider),
+            note,
             width = max_key_len
         ));
     }
+    out.push_str(&crate::commands_config_get::ignored_keys_footer(
+        config, run,
+    ));
     out
 }
 
@@ -466,13 +484,26 @@ so nothing in the file(s) above takes effect.\n",
 /// and it is where the tests assert. `format_config_output` is deliberately
 /// left byte-identical for its other callers; the ladder question is composed
 /// on top of it rather than threaded through it.
+#[cfg(test)] // the handler reads `config_show_output_for_run` (#1306)
 pub fn config_show_output(
     config: &std::collections::HashMap<String, String>,
     loaded: Option<&std::path::Path>,
     chain: &[std::path::PathBuf],
     plain: bool,
 ) -> String {
-    let mut out = format_config_output(config, loaded);
+    config_show_output_for_run(config, config, loaded, chain, plain)
+}
+
+/// [`config_show_output`] over the run's view (`run`, from
+/// `commands_config_get::run_view`): ignored keys are labelled (#1306).
+fn config_show_output_for_run(
+    config: &std::collections::HashMap<String, String>,
+    run: &std::collections::HashMap<String, String>,
+    loaded: Option<&std::path::Path>,
+    chain: &[std::path::PathBuf],
+    plain: bool,
+) -> String {
+    let mut out = format_config_output_for_run(config, run, loaded);
     if let Some(loaded) = loaded {
         let skipped = skipped_config_sources(chain, Some(loaded));
         if let Some(note) = skipped_sources_note(&skipped, loaded, plain) {
@@ -493,16 +524,19 @@ pub fn config_show_output(
 /// of the `/config` family uses.
 /// Returns `false` when the config file exists but cannot be read (#982), so
 /// the shell `config show` can exit 1; the REPL ignores the value.
-pub fn handle_config_show() -> bool {
+/// `project_trusted` is the caller's trust verdict for this directory (#1306).
+pub fn handle_config_show(project_trusted: bool) -> bool {
     // One filesystem scan, one statement of the ladder: the loaded file is the
     // head of the chain by definition (`detect_loaded_config_path` is exactly
     // `existing_config_paths().into_iter().next()`), so taking the head here
     // cannot disagree with a second scan.
     let chain = existing_config_paths();
     let path = chain.first().cloned();
+    let mut raw = String::new();
     let config = match path.as_ref() {
         Some(p) => match crate::non_regular_read::read_regular_to_string(p) {
             Ok(content) => {
+                raw = content.clone();
                 // #1184: a file that is not TOML is refused, not shown as guesses.
                 if let Some(msg) =
                     crate::config::toml_parse_error(&p.display().to_string(), &content)
@@ -526,8 +560,10 @@ pub fn handle_config_show() -> bool {
         },
         None => std::collections::HashMap::new(),
     };
-    let output = config_show_output(
+    let run = crate::commands_config_get::run_view(&config, &raw, path.as_deref(), project_trusted);
+    let output = config_show_output_for_run(
         &config,
+        &run,
         path.as_deref(),
         &chain,
         crate::format::is_plain_output(),
@@ -855,14 +891,20 @@ fn apply_config_to_runtime(
 /// Shows the current runtime value for a single config key. REPL caller: the
 /// exit code is the shell's business only (#982).
 pub fn handle_config_get(input: &str) {
-    let _ = handle_config_get_status(input, crate::commands_dev::DoctorSurface::Repl);
+    // The REPL session's own trust decision, the one `parse_args` applied (#1306).
+    let trusted = crate::cli::is_trust_project();
+    let _ = handle_config_get_status(input, crate::commands_dev::DoctorSurface::Repl, trusted);
 }
 
 /// [`handle_config_get`] plus the shell exit code (#982): 2 for a key that is
 /// neither settable nor in the file (misuse, like `yoyo model <bad>`), or for
 /// no key at all (#1154, like `yoyo skill show`), else 0. `surface` spells
 /// the usage line, so the shell never reads `/config get` (#1155).
-pub fn handle_config_get_status(input: &str, surface: crate::commands_dev::DoctorSurface) -> i32 {
+pub fn handle_config_get_status(
+    input: &str,
+    surface: crate::commands_dev::DoctorSurface,
+    project_trusted: bool,
+) -> i32 {
     let key = input
         .strip_prefix("/config get ")
         .or_else(|| input.strip_prefix("/config get"))
@@ -876,9 +918,11 @@ pub fn handle_config_get_status(input: &str, surface: crate::commands_dev::Docto
 
     // Read from the detected config file
     let path = detect_loaded_config_path();
+    let mut raw = String::new();
     let config = match path.as_ref() {
         Some(p) => match crate::non_regular_read::read_config_or_warn(p) {
             Some(content) => {
+                raw = content.clone();
                 // #1184: a file that is not TOML is refused, not read as guesses.
                 if let Some(msg) =
                     crate::config::toml_parse_error(&p.display().to_string(), &content)
@@ -900,7 +944,9 @@ pub fn handle_config_get_status(input: &str, surface: crate::commands_dev::Docto
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "defaults".to_string());
-    let (code, text) = config_get_report(key, &config, &source);
+    let run = crate::commands_config_get::run_view(&config, &raw, path.as_deref(), project_trusted);
+    let (code, text) =
+        crate::commands_config_get::config_get_report_for_run(key, &config, &run, &source);
     print!("{text}");
     if code == 0 {
         print!(

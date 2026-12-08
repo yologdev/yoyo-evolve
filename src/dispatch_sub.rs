@@ -898,7 +898,10 @@ pub(crate) fn try_dispatch_subcommand_in(
                 let sub2 = args.get(2).map(|s| s.as_str());
                 match sub2 {
                     None | Some("show") => {
-                        exit_if_nonzero(i32::from(!crate::commands_config::handle_config_show()));
+                        let trusted = shell_project_trusted(); // #1306: the run's trust verdict
+                        exit_if_nonzero(i32::from(!crate::commands_config::handle_config_show(
+                            trusted,
+                        )));
                     }
                     Some("get") => {
                         // Reconstruct as /config get <key>
@@ -907,6 +910,7 @@ pub(crate) fn try_dispatch_subcommand_in(
                         exit_if_nonzero(crate::commands_config::handle_config_get_status(
                             &input,
                             crate::commands_dev::DoctorSurface::Shell,
+                            shell_project_trusted(), // #1306
                         ));
                     }
                     Some(other) => {

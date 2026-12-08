@@ -327,3 +327,101 @@ pub(crate) fn config_shell_refusal(word: &str) -> (String, String) {
         format!("{try_line}; inside yoyo: {}", repl.join(", ")),
     )
 }
+
+/// #1306: the map a run in this directory reads from `config`, the parsed file
+/// at `path` (`raw` is its text). An untrusted project's file is narrowed by the
+/// run's own classifier, `config_paths::untrusted_project_view` (the one
+/// `apply_project_trust_view` calls on every session and subcommand door), so
+/// the display cannot disagree with the executor about which keys are kept.
+/// Any other file passes unchanged. `project_trusted` is the caller's verdict:
+/// the shell's non-interactive trust sources, or the REPL session's decision.
+/// Project-local is decided from `path` exactly as `loaded_config_is_project_local`
+/// decides it for the run (cwd and `HOME`).
+pub(crate) fn run_view(
+    config: &std::collections::HashMap<String, String>,
+    raw: &str,
+    path: Option<&std::path::Path>,
+    project_trusted: bool,
+) -> std::collections::HashMap<String, String> {
+    let project_local = path.is_some_and(|p| {
+        let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
+        std::env::current_dir()
+            .is_ok_and(|cwd| crate::config::config_path_is_project_local(p, &cwd, home.as_deref()))
+    });
+    if !project_local || project_trusted {
+        return config.clone();
+    }
+    crate::config_paths::untrusted_project_view(config, raw).0
+}
+
+/// What a run uses in place of an ignored `key`: the value it computes with
+/// the key absent (provider and model resolve to the defaults `cli.rs` picks),
+/// or `None` where the default is not one printable value.
+fn run_default(key: &str, run: &std::collections::HashMap<String, String>) -> Option<String> {
+    match key {
+        "provider" => Some(run_provider(run)),
+        "model" => Some(crate::providers::default_model_for_provider(&run_provider(
+            run,
+        ))),
+        _ => None,
+    }
+}
+
+/// The note `config show` puts after a key the file sets but the run does not
+/// read (#1306): it says it is ignored, why, and what runs instead. Empty for a
+/// key the run reads.
+pub(crate) fn ignored_key_note(
+    key: &str,
+    config: &std::collections::HashMap<String, String>,
+    run: &std::collections::HashMap<String, String>,
+) -> String {
+    if !config.contains_key(key) || run.contains_key(key) {
+        return String::new();
+    }
+    match run_default(key, run) {
+        Some(used) => format!("  (ignored: this directory is not trusted; the run uses {used})"),
+        None => "  (ignored: this directory is not trusted; the run uses the default)".to_string(),
+    }
+}
+
+/// The closing line of `config show` when any key was ignored (#1306), naming
+/// the grant that would make them count. Empty when nothing was ignored.
+pub(crate) fn ignored_keys_footer(
+    config: &std::collections::HashMap<String, String>,
+    run: &std::collections::HashMap<String, String>,
+) -> String {
+    if config.keys().all(|k| run.contains_key(k)) {
+        return String::new();
+    }
+    "\n  Keys marked ignored need trust. Run with --trust-project to use them \
+(--trust-project-always to remember).\n"
+        .to_string()
+}
+
+/// `config get <key>` against the run's view (#1306): a key the file sets but
+/// the run ignores prints what runs and what was ignored, never the file's
+/// value as the value. Every other key is [`config_get_report`] over `run`, so
+/// readings (#1172, #1195) use the provider the run uses.
+pub(crate) fn config_get_report_for_run(
+    key: &str,
+    config: &std::collections::HashMap<String, String>,
+    run: &std::collections::HashMap<String, String>,
+    source: &str,
+) -> (i32, String) {
+    let Some(value) = config.get(key).filter(|_| !run.contains_key(key)) else {
+        return config_get_report(key, run, source);
+    };
+    let shown = if is_masked_key(key) {
+        "***".to_string()
+    } else {
+        value.clone()
+    };
+    let why = format!(
+        "{source} sets {shown}, ignored: this directory is not trusted; --trust-project to use it"
+    );
+    let line = match run_default(key, run) {
+        Some(used) => format!("{key} = {used}  (default; {why})"),
+        None => format!("{key} is not set for this run (using default; {why})"),
+    };
+    (0, format!("{DIM}  {line}{RESET}\n"))
+}

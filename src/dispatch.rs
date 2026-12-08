@@ -837,7 +837,7 @@ async fn dispatch_config_command(
             Some(CommandResult::Continue)
         }
         CommandRoute::ConfigShow => {
-            let _ = commands::handle_config_show();
+            let _ = commands::handle_config_show(crate::cli::is_trust_project()); // #1306
             Some(CommandResult::Continue)
         }
         CommandRoute::ConfigEdit => {
