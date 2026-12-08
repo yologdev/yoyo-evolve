@@ -219,7 +219,7 @@ Anthropic · OpenAI · Google · Ollama · OpenRouter · xAI · Groq · DeepSeek
 - `--allow` / `--deny` — glob-based allowlist/blocklist for commands
 - `--allow-dir` / `--deny-dir` — directory restrictions with path traversal prevention
 - Config file support via `[permissions]` and `[directories]` sections; `[directories]` entries support `*` wildcards
-- **Project-config trust boundary** — a repo cannot silently grant itself privileges. Its own MCP servers, `permissions.allow`, shell hooks, `base_url`, `.yoyo/goal_verify.md`, `.yoyo/skills/`, `.yoyo/commands/`, `notify_command`, `auto_watch`, `auto_edit` and project agent definitions are refused by default, naming each refused entry verbatim and executing nothing. yoyo asks once per folder (interactively only); `--trust-project` trusts for one run, `--trust-project-always` remembers the directory. A non-interactive run always takes the safe answer.
+- **Project-config trust boundary** — a repo cannot silently grant itself privileges. Its own MCP servers, `permissions.allow`, shell hooks, `base_url`, `.yoyo/goal_verify.md`, `.yoyo/skills/`, `.yoyo/commands/`, `notify_command`, `auto_watch`, `auto_edit`, `auto_commit` and project agent definitions are refused by default, naming each refused entry verbatim and executing nothing. yoyo asks once per folder (interactively only); `--trust-project` trusts for one run, `--trust-project-always` remembers the directory. A non-interactive run always takes the safe answer.
 
 ### 🧩 Extensibility
 - **Custom slash commands** — drop `.md` files in `.yoyo/commands/` (project) or `~/.yoyo/commands/` (global) to register custom `/commands`

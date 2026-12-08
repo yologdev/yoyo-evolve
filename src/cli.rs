@@ -1407,8 +1407,9 @@ fn parse_output_flags(args: &[String], file_config: &HashMap<String, String>) ->
     // --print implies auto-approve, but not explicit_yes (warned_policy.rs, #1231)
     let auto_approve = auto_approve || print_mode;
 
-    let auto_commit = has_option(args, &["--auto-commit"])
-        || crate::config::parse_auto_commit_from_config(file_config);
+    // `--auto-commit` only: `auto_commit = true` in .yoyo.toml is ORed in by
+    // parse_args, through the trust gate (#1296).
+    let auto_commit = has_option(args, &["--auto-commit"]);
 
     let no_update_check = has_option(args, &["--no-update-check"])
         || std::env::var("YOYO_NO_UPDATE_CHECK")
@@ -3063,6 +3064,20 @@ directory ({e}); this run is trusted, later runs will not be."
         eprintln!("{YELLOW}{msg}{RESET}");
     }
 
+    // #1296: a project-local `auto_commit = true` runs `git add -A` and commits
+    // after each turn that changed files (repl.rs); same gate.
+    let gated_commit = crate::config_paths::gate_project_auto_commit(
+        crate::config::parse_auto_commit_from_config(&file_config),
+        of.auto_commit,
+        crate::config::loaded_config_is_project_local(),
+        is_trust_project(),
+    );
+    if gated_commit.refused && !is_quiet() {
+        let plain = crate::format::is_plain_output();
+        let msg = crate::config_paths::project_auto_commit_refusal_message(plain);
+        eprintln!("{YELLOW}{msg}{RESET}");
+    }
+
     let mut result = Some(Config {
         model: mc.model,
         api_key: mc.api_key,
@@ -3088,7 +3103,7 @@ directory ({e}); this run is trusted, later runs will not be."
         auto_approve: of.auto_approve,
         explicit_yes: of.explicit_yes,
         auto_edit: gated_edit.enabled,
-        auto_commit: of.auto_commit,
+        auto_commit: gated_commit.enabled,
         permissions,
         dir_restrictions,
         context_strategy,
@@ -5482,8 +5497,17 @@ command = "server-two"
         let mut file_config = std::collections::HashMap::new();
         file_config.insert("auto_commit".to_string(), "true".to_string());
         let of = parse_output_flags(&args, &file_config);
-        assert!(
+        // #1296: the config value is no longer ORed in here; parse_args passes
+        // it through the trust gate, which a home/XDG config always passes.
+        assert!(!of.auto_commit, "the flag field is --auto-commit only");
+        let gated = crate::config_paths::gate_project_auto_commit(
+            crate::config::parse_auto_commit_from_config(&file_config),
             of.auto_commit,
+            false,
+            false,
+        );
+        assert!(
+            gated.enabled,
             "auto_commit should be true when config has auto_commit = true"
         );
     }

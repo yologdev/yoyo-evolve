@@ -1272,6 +1272,74 @@ fn gate_project_auto_edit_table() {
     }
 }
 
+const AUTO_COMMIT_ROW: &str =
+    "auto_commit (git add -A and a commit after each turn that changed files)";
+
+#[test]
+fn trust_prompt_lists_auto_commit_only_when_it_is_switched_on() {
+    for text in [
+        "auto_commit = true\n",
+        "\"auto_commit\" = true\n",
+        "auto_commit = 1\n",
+        "auto_commit = \"yes\"\n",
+    ] {
+        assert_eq!(grants_of(text), vec![AUTO_COMMIT_ROW], "{text:?}");
+    }
+    for text in [
+        "auto_commit = false\n",
+        "# auto_commit = true\n",
+        "[tools]\nauto_commit = true\n",
+    ] {
+        assert!(!grants_of(text).contains(&AUTO_COMMIT_ROW), "{text:?}");
+    }
+}
+
+#[test]
+fn gate_project_auto_commit_table() {
+    // (from_config, from_cli, project_local, trusted) -> (enabled, refused)
+    let cases = [
+        // The one refusing combination: the repo switched it on, the user did
+        // not type --auto-commit, and has not vouched for this directory.
+        (true, false, true, false, false, true),
+        (true, false, true, true, true, false),
+        // Home/XDG config: the user's own file, never gated.
+        (true, false, false, false, true, false),
+        (true, false, false, true, true, false),
+        // --auto-commit on the command line is the user's own word.
+        (true, true, true, false, true, false),
+        (false, true, true, false, true, false),
+        (false, true, false, false, true, false),
+        (true, true, true, true, true, false),
+        // Off is off everywhere, and is never reported as a refusal.
+        (false, false, true, false, false, false),
+        (false, false, true, true, false, false),
+        (false, false, false, false, false, false),
+    ];
+    for (cfg, cli, project_local, trusted, enabled, refused) in cases {
+        let out = gate_project_auto_commit(cfg, cli, project_local, trusted);
+        assert_eq!(
+            (out.enabled, out.refused),
+            (enabled, refused),
+            "config={cfg} cli={cli} project_local={project_local} trusted={trusted}"
+        );
+    }
+}
+
+#[test]
+fn auto_commit_refusal_names_the_key_and_the_ways_out() {
+    let msg = project_auto_commit_refusal_message(false);
+    assert!(msg.contains("auto_commit = true"), "{msg}");
+    assert!(msg.contains("--trust-project"), "{msg}");
+    assert!(msg.contains("--auto-commit"), "{msg}");
+    assert!(msg.contains("--safe-mode"), "{msg}");
+    assert!(msg.starts_with('⚠'), "{msg}");
+    let plain = project_auto_commit_refusal_message(true);
+    assert!(
+        !plain.contains('⚠'),
+        "plain output carries no glyph: {plain}"
+    );
+}
+
 #[test]
 fn auto_edit_refusal_names_the_key_and_the_ways_out() {
     let msg = project_auto_edit_refusal_message(false);
@@ -1315,7 +1383,7 @@ fn project_trust_census() -> Vec<(&'static str, Verdict)> {
         // Top-level keys.
         ("api_key", UngatedLoosening("api_key = \"sk-project\"\n", 1296)),
         ("audit", Harmless("adds a local log of tool calls; runs nothing and approves nothing")),
-        ("auto_commit", UngatedLoosening("auto_commit = true\n", 1296)),
+        ("auto_commit", Gated("auto_commit = true\n", "auto_commit")),
         ("auto_continue", Harmless("lets a stopped turn continue; every tool call still asks as before")),
         ("auto_edit", Gated("auto_edit = true\n", "auto_edit")),
         ("auto_watch", Gated("auto_watch = true\n", "auto_watch")),
