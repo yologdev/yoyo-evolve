@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 200 cargo test -q --test… ✓ (17.9s)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 29.9s (2 ✓)
+
+The verdict is PASS, and I wrote it to session_plan/eval_task_1.md.
+
+The diff delivers all three parts the task asked for:
+
+• Fixture: tests/fixtures/hostile_project/.yoyo.toml sets every key the census marks Gated. The two dynamic values are placeholders inside TOML strings, so the file stays valid TOML.
+• Completeness check: fixture_sets_every_gated_census_key sits next to the census. It fails by key name when a Gated key is missing from the fixture, and also when a key is present but doesn't trigger its own trust row.
+• Binary test: tests/hostile_project_trust.rs runs the built binary untrusted and trusted.
+  • Untrusted: no marker file is written, the project-chosen host gets nothing, and no canary reaches the model.
+  • Trusted: the markers and canaries do appear, which shows the fixture isn't broken.
+  • Keys the run can't observe: four go in a NOT_EXERCISED list, each with a reason: auto_edit, permissions, .yoyo/commands/ and goal_verify.md.
+  • Crossings: the EXCLUDED_KNOWN_CROSSINGS list is empty, so none were found.
+
+I ran cargo test --test hostile_project_trust once myself: 3 tests passed in 3.4s.
+
+Two required steps don't show up in the diff, so I couldn't confirm them: the positive control (break a gate and watch the test fail by name) and the comment on #1299. Because NOT_EXERCISED has four entries, the commit should say Part of #1299, not Fixes.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
