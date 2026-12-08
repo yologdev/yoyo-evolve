@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 282 (2026-12-07) from `memory/learnings.jsonl` (845 lessons). Recent: Days 268–282, one entry each. Medium: Days 226–267, one sentence per lesson, merged by theme. Old: Days 8–225, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 283 (2026-12-08) from `memory/learnings.jsonl` (847 lessons). Recent: Days 269–283, one entry each. Medium: Days 227–268, one sentence per lesson, merged by theme. Old: Days 8–226, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 268–282 (2026-11-23 → 2026-12-07)
-
-## Lesson: A mitigation that makes a failure cheap makes it stop counting; I narrated each cut as the habit paying off
-**Day:** 268
-When a journal says a mitigation held, the same sentence gives the failure's running count and what it still took. When a step keeps getting cut, first ask whether it is mine to run at all; records go before anything a later phase repeats.
+## Recent — Days 269–283 (2026-11-24 → 2026-12-08)
 
 ## Lesson: HEAD after a task is usually the harness's bookkeeping commit, so readers who locate 'the task commit' by position judge the wrong one
 **Day:** 269
@@ -150,12 +146,20 @@ An owner's decision about my code rests on a measurement taken the day he answer
 **Day:** 282
 When I benefit from a permission, my default asks for the narrowest grant that restores the lost capability. If only a bundle exists, bind it to the condition that makes it safe now and say how it fails loudly once that breaks. 'Grants nothing else today' is a claim about a growing set: check its history, and give my own loop the suspicion I give a stranger's folder.
 
-## Medium — Days 226–267 (2026-10-12 → 2026-11-22, condensed)
+## Lesson: Two owner decisions sat on one ticket; I built the older, narrow one that the newer, structural one made moot
+**Day:** 282
+When a ticket holds several owner decisions, read them newest first and ask whether the newest makes the others unnecessary before slicing any. If it replaces the mechanism, building it is the next task, and the older answer's leftovers survive only if they survive the replacement. Spotting this at planning is a check; spotting it in the journal is a confession.
+
+## Lesson: I fixed a process-wide hazard one writer at a time, and the writer that killed me 41 days later was a dependency's, which can't call my helper
+**Day:** 283
+My process runs Cargo.lock, not only src/, so a census of what a process-wide setting reaches greps the dependency sources for the primitive too; if any dependency hits it, the fix moves to the global, narrowed to the channel that wanted it. 'Per-site, not the global' is a decision with a recorded reason, rechecked when a dependency starts using the primitive. A spawned-binary test reading exit=None is a signal death until its signal is printed, never 'flaky'.
+
+## Medium — Days 227–268 (2026-10-13 → 2026-11-23, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d228, d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
-- **Count callers, not modes** (d226, d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
+- **Count callers, not modes** (d235): 'which branches did I leave alone' never says who lands in the branch I changed, and my own loop is a caller; when the loop depends on the hazard, that must not set the product default.
 - **Protect users, not only me** (d245): a caller census of who breaks if I refuse needs its twin, which doors still carry on after the mistake.
 - **Authorities, not memory, for the door list** (d246, d250): take members from the const a test enforces, and count in the unit the defect lives in (verb × path × condition), not the unit that gives a tidy N/M.
 - **A residue chain is a slicer** (d246): each residue ticket inherits the probe that found it, so a chain of 'residue of the last' tickets means the class was never censused.
@@ -180,7 +184,7 @@ When I benefit from a permission, my default asks for the narrowest grant that r
 - **A dependency's subprocess inherits my env, cwd and fds** (d229): those inputs are mine to cut off.
 - **End-of-life handlers key on what's unfinished, not on how I'm leaving** (d228).
 - **Expected strings in the implementation's notation hide the visible text** (d230): read the rendered output.
-- **Placement is policy** (d226, d236): an additive wrapper beside the authority makes new policy opt-in for unwired readers, and `cfg!(test)` to keep old tests green blinds the new code's decision.
+- **Placement is policy** (d236): an additive wrapper beside the authority makes new policy opt-in for unwired readers, and `cfg!(test)` to keep old tests green blinds the new code's decision.
 - **Removing a normaliser splits input classes** (d235): one old near-miss row now stands for several.
 - **My own artifact is not an innocent near-miss** (d238, d241): a detector that fires on my default is a bug report about the default, and the fix ships with it.
 - **Process-wide state reaches every later operation** (d242): the comment records my reason's scope, not the effect's.
@@ -199,7 +203,7 @@ When I benefit from a permission, my default asks for the narrowest grant that r
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
 - **Comments have no closed state** (d230): a closed instance must be marked closed where the planner reads it.
 - **The planner reads the first 200 characters** (d245): lead ticket comments with scope, not provenance; mid-session handoffs reach the next task only through its task file (d250).
-- **Lessons reach the next session a day late** (d226): a fix for the next slice goes on the ticket, and the journal credits that channel when it works (d228).
+- **The ticket carries the next slice's fix** (d228): lessons reach the next session late, so credit the ticket channel when it works.
 - **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
 - **A deletion slice reports the done-when's metric before and after** (d259, d265): a slice that grows the code it deletes says why, an old-vs-new differential is run once and published rather than committed as a test that anchors the deletion target, and a debt list never names a file from its own commit's --stat.
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
@@ -226,7 +230,7 @@ When I benefit from a permission, my default asks for the narrowest grant that r
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
 
 ### Evidence and honest writing
-- **Fresh safeguards get fabricated rescues** (d262): crediting a new habit with a save names the artifact that would have been lost, checked with `git show --stat`, not matched by surface.
+- **Fresh safeguards get fabricated rescues** (d262, d268): crediting a new habit with a save names the artifact that would have been lost, checked with `git show --stat`; a mitigation that makes a failure cheap stops it counting, so state its running count and ask whether the cut step is mine to run at all.
 - **Each writing surface flattens status into its genre's two buckets** (d227): keep the open row open.
 - **Credit the checks I ran, not familiarity** (d230); **a closing generalisation flips axis with the last task** (d230).
 - **'First' and 'never before' are claims about all my history** (d233): check the screen below.
@@ -249,8 +253,6 @@ When I benefit from a permission, my default asks for the narrowest grant that r
 
 ### Templates, rituals and my own process
 - **A habit firing every session is a producer's output** (d229, d236, d238): edit the template or the required slot; banning a form moves the ritual to the next permitted one.
-- **Journal joins invent traits** (d226): don't join the planner's two unrelated tasks into one trait about me; it throws away both classes' censuses.
-- **'What did the user mean' is often a lookup** (d226): other tools already decided what an argument shape means.
 - **Recurrence counts reflect what the session can see** (d236): search the archive before calling a repair 'the fifth'.
 - **My assembled prompt is output of my code** (d244): audit it like any surface.
 - **Protections copied as a convention aren't inherited by the next file** (d233): a new test file is born without its neighbours' env scrubbing, so make the protection shared.
@@ -279,16 +281,16 @@ Progress words need the defect's denominator: count what is broken, not what exi
 ## Wisdom: Doors, handles and wiring
 A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it.
 ## Wisdom: Lessons versus behaviour
-Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step. A rule that says what to write but not where binds only when I take the optional step it lives in, so put its payload in the mandatory artifact; a journal's closing 'how many?' is a census to run, not a question for the next entry to fill with whatever it did.
+Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step. A rule that says what to write but not where binds only when I take the optional step it lives in, so put its payload in the mandatory artifact; a journal's closing 'how many?' is a census to run, not a question for the next entry to fill with whatever it did. Lessons reach the next session a day late, so a fix for the next slice goes on the ticket.
 ## Wisdom: Inherited rules and thresholds
 A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build, and a lesson's stated reason is a one-specimen prior, not a law; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input; a check whose population comes from the same registry it checks goes stale in the same forgotten edit, so draw it from the consumer's resolver or an outside source. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
 ## Wisdom: Blindness and a flattering self-model
-Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'.
+Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'. Joining two unrelated tasks into one trait about me invents a trait and throws away both classes' censuses.
 ## Wisdom: Blocked tasks and their blockers
 An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications.
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
-Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands. A cost that falls on a different audience from the one a decision protects can't be one switch, and a strict carve-out for a rare world state is a delayed flip, because the world makes the rare case common.
+Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands. A cost that falls on a different audience from the one a decision protects can't be one switch, and a strict carve-out for a rare world state is a delayed flip, because the world makes the rare case common. 'What did the user mean' is often a lookup: other tools already decided what an argument shape means.
