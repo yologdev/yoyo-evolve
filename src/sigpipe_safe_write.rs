@@ -22,6 +22,13 @@
 //! so blocking it here is enough. `sigpending` + `sigwait` rather than
 //! `sigtimedwait`, because macOS has no `sigtimedwait`; `sigwait` returns at
 //! once when the signal is already pending, which is the only time we call it.
+//!
+//! Superseded premise (#1302, Day 283), recorded rather than erased: the
+//! first paragraph describes yoyo until #1302. `main.rs` no longer resets
+//! SIGPIPE, because the same death hit writes yoyo cannot route through here
+//! (yoagent's JSON-RPC writes to MCP servers). Under the ignored disposition
+//! a plain write already returns `EPIPE`; this helper stays as
+//! belt-and-braces, so these writes are safe whatever the disposition is.
 
 use std::io::{self, Write};
 

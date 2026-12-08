@@ -5,9 +5,10 @@
 //! full-disk case a script running `yoyo -p ... > out.txt` meets.
 //!
 //! Near-miss rows: a normal run to a pipe prints no such error, and a pipe
-//! whose reader has gone away keeps today's quiet SIGPIPE death (main.rs
-//! restores default SIGPIPE on purpose, so `yoyo -p ... | head -1` behaves
-//! like `cat`). Only non-EPIPE failures are loud.
+//! whose reader has gone away keeps the quiet SIGPIPE death, so
+//! `yoyo -p ... | head -1` behaves like `cat` (since #1302 by
+//! `stdout_write::die_of_closed_pipe`, not by main.rs resetting SIGPIPE).
+//! Only non-EPIPE failures are loud.
 //!
 //! Hermetic: a local 127.0.0.1 stub plays the Anthropic API, HOME and XDG
 //! dirs are temp dirs, ambient keys and model overrides are removed.

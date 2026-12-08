@@ -1394,18 +1394,16 @@ async fn main() {
     // #1142: count panics (the default hook still prints them) so a turn
     // whose agent task panics is reported as a crash, not "reply cut off".
     prompt::install_panic_counter();
-    // Restore the default SIGPIPE disposition (Unix only). Rust sets SIGPIPE
-    // to SIG_IGN at startup, so when the reader of a pipe closes early
-    // (`yoyo risk accuracy | head -1`), `println!` gets EPIPE and panics with
-    // exit 101 ("failed printing to stdout: Broken pipe"). SIG_DFL makes yoyo
-    // die quietly with SIGPIPE (exit 141) like every normal Unix CLI (cat,
-    // grep, ls). Do NOT "clean this up" — removing it reintroduces the panic.
-    // (Ironically, src/tools.rs already restores SIGPIPE for *child*
-    // processes; this is the same guard for yoyo's own process.)
+    // #1302: SIGPIPE stays as Rust leaves it (ignored). It used to be reset
+    // to SIG_DFL here so `yoyo … | head` died quietly, but the disposition is
+    // process-wide: yoagent's write to an MCP server that had closed its stdin
+    // then killed the whole session (status 141, no message). Ignored, that
+    // write is an EPIPE yoagent reports as a failed connect. The quiet death
+    // on a closed stdout/stderr is kept by stdout_write: `note` for the
+    // answer's writers, and this hook for every `println!`/`eprintln!`
+    // (which would otherwise panic with "failed printing to stdout").
     #[cfg(unix)]
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    }
+    stdout_write::install_closed_pipe_hook();
 
     let args: Vec<String> = std::env::args().collect();
 

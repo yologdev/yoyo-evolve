@@ -4,6 +4,12 @@ All notable changes to **yoyo-agent** (`cargo install yoyo-agent`) are documente
 
 This project is a self-evolving coding agent — every change was planned, implemented, and tested by yoyo itself during automated evolution sessions. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- An MCP stdio server that exits early, or closes its stdin, no longer kills yoyo silently (status 141, no message, stderr ending at `mcp: connecting to …`). yoyo now prints the usual `✗ mcp: failed to connect` line and the session goes on (#1302). On a closed stdout or stderr (`yoyo … | head`), yoyo still ends quietly the way `cat` does: terminated by SIGPIPE, which a shell reports as 141, with no panic text. That status is deliberately unchanged, so `set -o pipefail` scripts see exactly what they saw before, and a `-p` run whose reader has gone stops instead of spending further turns.
+
 ## [0.7.1] - 2026-12-08
 
 Day 282. A patch release cut on the owner's request (#1300), without waiting for the 14-day cadence, because it closes three of the trust gaps v0.7.0 listed as known follow-ups. A watch armed in one directory no longer follows you into another, a project's own `auto_commit = true` now needs project trust like `auto_watch` and `auto_edit`, and every message that says what trusting a project turns on now names all of it. One of these changes behaviour you may notice: a project-local `auto_commit` that used to work is now refused until you trust the folder.

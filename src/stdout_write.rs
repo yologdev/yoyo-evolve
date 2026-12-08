@@ -9,9 +9,11 @@
 //! failure into one stderr line and exit 1 — the shape `-o` already uses
 //! (`error writing to <path>: <os error>`).
 //!
-//! `BrokenPipe` is never recorded: main.rs restores default SIGPIPE so
-//! `yoyo -p ... | head -1` dies quietly like `cat`, and if a parent ignored
-//! SIGPIPE the EPIPE that reaches us instead must stay just as quiet.
+//! `BrokenPipe` is never recorded. Since #1302 yoyo keeps Rust's ignored
+//! SIGPIPE (so a write to a dead MCP server is an error, not a kill), and a
+//! closed stdout is turned back into the quiet death `cat` has by
+//! [`die_of_closed_pipe`]: from [`note`] for the answer's writers, and from
+//! the panic hook [`install_closed_pipe_hook`] for every `println!`.
 
 use crate::format::{RED, RESET};
 use crate::sync_util::lock_or_recover;
@@ -31,6 +33,10 @@ pub fn is_reportable(e: &io::Error) -> bool {
 pub fn note(result: io::Result<()>) -> bool {
     match result {
         Ok(()) => true,
+        // #1302: the reader is gone; end as SIGPIPE used to end us, rather
+        // than run on (and spend turns) answering nobody.
+        #[cfg(unix)]
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => die_of_closed_pipe(),
         Err(e) => {
             if is_reportable(&e) {
                 let mut slot = lock_or_recover(&FAILURE);
@@ -39,6 +45,67 @@ pub fn note(result: io::Result<()>) -> bool {
             false
         }
     }
+}
+
+/// #1302: end the process the way a closed pipe ended it before yoyo stopped
+/// resetting SIGPIPE to `SIG_DFL`: terminated by SIGPIPE (a shell shows 141),
+/// with nothing printed. That is what `cat` and `grep` do, so a
+/// `set -o pipefail` script sees `yoyo … | head` exactly as it did. Only the
+/// calling path changes the disposition, at the moment it dies; MCP servers
+/// are left to yoagent's parent-death signal, as they were under `SIG_DFL`.
+#[cfg(unix)]
+pub fn die_of_closed_pipe() -> ! {
+    // A unit test that reaches this fails by name instead of killing the
+    // test binary by signal (the #1187 rule for exits).
+    #[cfg(not(test))]
+    // SAFETY: plain libc calls on a local `sigset_t`; nothing returns into
+    // Rust state after the signal is delivered.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGPIPE);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+        libc::raise(libc::SIGPIPE);
+    }
+    // Reached only if the signal was somehow not fatal; 128 + 13.
+    crate::dispatch_sub::exit_process(141)
+}
+
+/// #1302: is this panic message std's `println!`/`eprintln!` failing on a
+/// closed pipe? The EPIPE text is taken from the OS, never typed here.
+#[cfg(unix)]
+pub fn is_closed_pipe_print_panic(msg: &str) -> bool {
+    let epipe = broken_pipe_os_text();
+    (msg.starts_with("failed printing to stdout: ")
+        || msg.starts_with("failed printing to stderr: "))
+        && msg.ends_with(&epipe)
+}
+
+/// The OS's own text for EPIPE, e.g. `Broken pipe (os error 32)`.
+#[cfg(unix)]
+fn broken_pipe_os_text() -> String {
+    io::Error::from_raw_os_error(libc::EPIPE).to_string()
+}
+
+/// #1302: put a panic hook in front of the current one that turns a
+/// `println!` into a closed pipe into [`die_of_closed_pipe`], and passes
+/// every other panic on unchanged (the #1142 counter, the default message).
+/// Install it after the counter. Unix only: elsewhere nothing changed.
+#[cfg(unix)]
+pub fn install_closed_pipe_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let msg = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied());
+        if msg.is_some_and(is_closed_pipe_print_panic) {
+            die_of_closed_pipe();
+        }
+        previous(info);
+    }));
 }
 
 /// Whether a reportable stdout write has already failed (writers stop then,
@@ -95,6 +162,36 @@ mod tests {
         assert!(!is_reportable(&io::Error::from(ErrorKind::BrokenPipe)));
         assert!(is_reportable(&io::Error::from_raw_os_error(28)));
         assert!(is_reportable(&io::Error::from(ErrorKind::Other)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closed_pipe_print_panics_are_recognised_and_near_misses_are_not() {
+        let epipe = broken_pipe_os_text();
+        assert!(is_closed_pipe_print_panic(&format!(
+            "failed printing to stdout: {epipe}"
+        )));
+        assert!(is_closed_pipe_print_panic(&format!(
+            "failed printing to stderr: {epipe}"
+        )));
+        // A full disk on stdout is a real failure and must still panic loudly.
+        let enospc = io::Error::from_raw_os_error(28).to_string();
+        assert!(!is_closed_pipe_print_panic(&format!(
+            "failed printing to stdout: {enospc}"
+        )));
+        // Some other panic that merely mentions a broken pipe.
+        assert!(!is_closed_pipe_print_panic(&format!(
+            "MCP write failed: {epipe}"
+        )));
+        assert!(!is_closed_pipe_print_panic(""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_os_text_is_epipe_as_std_prints_it() {
+        // What std's print! panics with on a closed pipe (32 on Linux/macOS).
+        let t = broken_pipe_os_text();
+        assert!(t.contains(&format!("(os error {})", libc::EPIPE)), "{t}");
     }
 
     #[test]

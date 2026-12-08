@@ -784,8 +784,10 @@ impl ShellHook {
         // that does is not left blocking on a write end nobody will close.
         // A failed write must not kill the hook: reading stdin is optional, the
         // env vars are still set, and the common case is a hook that ignores
-        // this channel entirely. Nor yoyo: under SIG_DFL SIGPIPE a plain write to
-        // a hook that already exited killed it by signal 13 (sigpipe_safe_write).
+        // this channel entirely. Nor yoyo: under the SIG_DFL SIGPIPE yoyo had
+        // until #1302 a plain write to a hook that already exited killed it by
+        // signal 13; SIGPIPE is ignored now, and sigpipe_safe_write keeps the
+        // write safe whatever the disposition is.
         if let Some(mut stdin) = child.stdin.take() {
             let _ = crate::sigpipe_safe_write::write_all_no_sigpipe(
                 &mut stdin,
@@ -3775,7 +3777,8 @@ mod tests {
              would get an empty channel and every stdin test above would still pass, \
              because they drive the pure builder rather than the spawn."
         );
-        // A plain write_all is fatal under yoyo's SIG_DFL SIGPIPE once the hook has exited.
+        // A plain write_all was fatal under the SIG_DFL SIGPIPE yoyo had until
+        // #1302; kept so the write stays safe if the disposition ever changes.
         let raw = format!("stdin.{}(", "write_all");
         assert!(
             !body.contains(&raw),
