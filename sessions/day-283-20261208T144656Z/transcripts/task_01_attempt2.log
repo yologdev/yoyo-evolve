@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' && … ✓ (32ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit already exists with a full body. I'll check that it's still green and that the docs don't show the old title shape.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test git_commit_msg 2>&1 |… ✓ (1.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+This was already finished before the interruption. Commit 989b352e changes src/git_commit_msg.rs and its ARCHITECTURE.md entry, and has a full message ending in Fixes #1307, so I didn't add anything.
+
+The fix: when a commit changes non-test source code, test lines no longer outweigh it in picking the commit type. The file named in the title is also taken from the non-test files. Test files still count in the "N files" and "+N more" totals. Files are sorted into test and non-test with the module's existing path_is_test check, not a second one.
+
+Result on the commit from the issue (d88b99f2):
+• Before: test(13 files): update config_paths_tests (+12 more)
+• After: feat(13 files): update config_paths (+12 more)
+
+Commits with no non-test source keep their old titles. Two such cases are pinned by exact string: a tests-only commit still gets test(4 files): update config_paths_tests (+3 more), and a commit with tests plus a README edit still gets test(a, README): update code.
+
+One existing test changed: test_dominant_commit_category_ties_go_to_production expected a code-plus-tests commit to be typed test, which is the bug itself. It now expects code, two new cases next to it check that docs-plus-tests and tests-only commits still come out as test, and the commit message says so. No test was deleted.
+
+Checks:
+• From the commit message: the new test failed with the old title before the fix. Disabling each half of the fix on purpose turned the test red again, and restoring it turned it green.
+• Re-run now: all 63 git_commit_msg tests pass, and clippy with -D warnings and cargo fmt -- --check are clean.
+• Docs: docs/src/features/git.md shows no example title in the old shape, so no docs change was needed.
+
+The file is now 1931 lines, under the 2000-line module limit, so the tests stayed in it.
+  watch: no files changed this turn — skipping

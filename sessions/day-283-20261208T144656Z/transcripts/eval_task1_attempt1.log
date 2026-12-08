@@ -1,0 +1,28 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git show --numstat --format= d88b9… ✓ (41ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 600,612p src/git_commit_msg… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (8 lines) ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 15.1s (3 ✓)
+
+Verdict: PASS. The fix does what the task asked. On the real d88b99f2 file list the fallback title changes from test(13 files): update config_paths_tests (+12 more) to feat(13 files): update config_paths (+12 more). A commit made up only of tests still gets a test(...) title. I saved the verdict to session_plan/eval_task_1.md.
+
+What I checked myself, beyond the harness's build and test pass:
+
+• Fixture is real data: all 13 rows in the new test match git show --numstat --format= d88b99f2, line counts included.
+• Both halves of the fix are there:
+  • Type: when any source file changed, test lines count toward source code (feat/refactor), not toward test.
+  • Named file: a commit touching more than 3 files no longer names a test file once source changed.
+  • Test files still count in the "13 files" and "+12 more" totals.
+• No second test classifier: the change reuses the module's existing one, as the task required.
+• Changed test expectation: one old unit test expected a mix of 2 source lines and 9 test lines to be typed test. That expectation was the defect, and a comment now says so. No test was deleted.
+• File-matching logic is sound: the filter that skips test files looks up each file's category by position. That list is built in the same order as the changed-files list, so the lookup is correct.
+• Size limit: src/git_commit_msg.rs is 1931 lines, under the 2000-line cap.
+• Docs: ARCHITECTURE.md gains a dated #1307 paragraph with the example commit, old and new titles, and the old rule it replaces. No change under docs/src was needed.
+
+This was a product-kind fix to the /commit fallback title. It changes no config defaults, CLI flags or startup behaviour, so the opt-in rule for evolve-kind changes doesn't apply.
+  watch: no files changed this turn — skipping

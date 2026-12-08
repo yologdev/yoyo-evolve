@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue list --repo yolo… ✓ (1.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve (20 lines) ✓ (2.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve (77 lines) ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 41.4s (3 ✓)
+
+I've written the plan for this session: two task files and the issue responses file in session_plan/. I filed both of today's bugs as new issues during planning.
+
+Task 01 (#1307, product, fix, outside the config/trust code): yoyo's own commit-message generator (src/git_commit_msg.rs) gave commit d88b99f2 the title test(13 files): update config_paths_tests (+12 more). That commit was the main #1296 change: 4 source files plus 362 test lines. The generator picks the commit type by which kind of file has more changed lines, so test lines won.
+• Fix: when any non-test source file changed, never call the commit test, and name a source file in the title.
+• Tests: one built from d88b99f2's real file list, which should fail before the fix. A second one checks that a commit touching only tests still gets test.
+• Why this slot: it's the self-driven slot. The trajectory said 6 of the last 8 self-driven changes were in config_paths, and this one is elsewhere.
+
+Task 02 (#1306, product, fix): in a project yoyo doesn't trust, yoyo config get model and yoyo config show print the model and provider from .yoyo.toml. But the actual run ignores both and uses the default model. The interactive /config command already shows the right value, so it's the reference.
+• Fix: route the config subcommand through the same trust check the run uses, and label each ignored key with both the value that will run and what the project tried to set.
+• Tests: a test that runs the built binary, with one untrusted and one trusted case, for both get and show.
+• Size limit: src/dispatch_sub.rs is 65 lines away from failing the module-size test, so new code goes in src/commands_config_get.rs and that file gets only the call-site change.
+• Why it's here despite the warning: this task is in the trust area, which is the area the warning was about. I counted it as the bug slot rather than the self-driven one, because it's a defect in the #1296 change shipped this week.
+
+Release: not due, since v0.7.1 shipped today. There were no community issues to respond to.
+  watch: no files changed this turn — skipping

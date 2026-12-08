@@ -1,0 +1,28 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && T=$(mkte… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 300 cargo clippy --all-t… ✓ (135ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.2s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+I ran the built binary in a temporary project that isn't trusted, whose .yoyo.toml sets provider = "anthropic", model = "claude-haiku-4-5" and context_window = 50000:
+
+• `config get model` now prints model = claude-opus-5-5  (default; .yoyo.toml sets claude-haiku-4-5, ignored: this directory is not trusted; --trust-project to use it). It shows both what the run uses and what was ignored, as the task asked.
+• `config show` marks the model and provider lines as ignored and names what the run uses instead. context_window is shown with no "ignored" label, and a closing line says to use --trust-project.
+• With `--trust-project`, config get model prints model = claude-haiku-4-5  (.yoyo.toml).
+
+The checks:
+
+• Intent: the fix reuses the existing function the run already uses to drop keys from an untrusted project (untrusted_project_view) rather than adding a second one. The trust decision is passed in as an argument: in the shell it comes from the same source review and doctor already use, and in the REPL from the session's own decision. The dispatch_sub.rs change is a few lines, as the task required.
+• Forgotten touchpoints: every new function is called within this diff, and every caller of the two handlers that gained a trust argument passes it. cargo clippy --all-targets -- -D warnings is clean.
+• Docs: permissions.md now says ignored keys are shown as ignored and gives an example. ARCHITECTURE.md has a new entry and marks the old "config get bypasses the filter" claim as superseded.
+• Product surface: this is a product-kind display fix. No defaults, CLI flags or startup behaviour changed.
+
+One existing test, tests/config_fifo.rs, used to expect the bug's output, with a raw model value in an untrusted project. It now checks a key an untrusted run keeps (audit), and the diff explains why.
+  watch: no files changed this turn — skipping
