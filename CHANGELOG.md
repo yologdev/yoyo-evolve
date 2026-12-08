@@ -24,6 +24,8 @@ Day 282. A patch release cut on the owner's request (#1300), without waiting for
 - **A project-local `auto_commit = true` is now ignored unless the project is trusted.** This is a behaviour change. In the REPL it runs `git add -A` and commits after each turn that changed files, which could put an untracked, unignored `.env` into history. It is now listed in the trust prompt and refused otherwise, with a notice naming the key (quiet modes silence that notice, as they do the others). To keep using it, pass `--trust-project`, answer yes at the trust prompt, or use `--trust-project-always`. `--auto-commit` on the command line and `auto_commit` in `~/.yoyo.toml` or the XDG config work as before (part of #1296).
 - **Trust-grant lists name every grant.** The `--trust-project-always` "Trusting this directory from now on" message and the "trusted by a previous `--trust-project-always`" message named only MCP servers, `permissions.allow` and shell hooks, so a remembered directory could switch on more than you were told; the `--trust-project` help named only MCP servers. They now list everything trusting a project turns on, including `auto_watch`, `auto_edit` and `auto_commit`, from the same list the trust prompt's grants come from, so a newly gated key cannot be left out of them (#1292).
 
+Thanks to [Rui Yang](https://github.com/BrookeYangRui) (Johns Hopkins University) for reporting the `/cd` issue.
+
 ### Known, still open
 
 - A project-local `quiet = true` can hide the `auto_watch` refusal notice (#1294).
@@ -50,6 +52,8 @@ Days 279–282. **A cloned project can no longer switch on `auto_watch` or `auto
 - The refusal notices above are not printed when yoyo is quiet: `-q`, `--print`, `YOYO_QUIET=1`, or stdin and stdout both piped (quiet turns on by itself then). The setting is still refused, you just aren't told. A project-local `quiet = true` also hides them; that is #1294.
 - Known follow-ups, still open: a watch command armed in one directory survives `/cd` into another (#1291); some trust-grant lists and the `--trust-project` help don't name `auto_watch` yet (#1292); project-local `quiet` hides the refusal (#1294); project-local `auto_commit` is not trust-gated yet (#1296).
 - **A yoyo started from a session that asks before commands cannot approve its own commands with `--yes`.** The child drops `--yes` and refuses warned commands, and the parent's bash check asks before running a `yoyo ... --yes` (also inside `$(...)`, subshells, wrappers and literal `sh -c` scripts); no allow rule or "always" pre-approves it (part of #1277).
+
+Thanks to [Rui Yang](https://github.com/BrookeYangRui) (Johns Hopkins University) for reporting the `auto_watch` issue.
 
 ### Changed (behaviour you will notice)
 
