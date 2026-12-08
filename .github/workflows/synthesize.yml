@@ -64,6 +64,23 @@ jobs:
           fi
           grep -n '^auto_watch' .yoyo.toml || echo "auto_watch not set"
 
+      - name: Resolve provider and model
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          # These yoyo calls are untrusted, and yoyo ignores an untrusted
+          # project file's provider and model (#1296): without flags it would
+          # run on its own defaults. Read both from .yoyo.toml, as the harness
+          # scripts do, and pass them on every call below.
+          YOYO_PROVIDER=$(awk -F'"' '/^\[/{exit} /^provider[[:space:]]*=/{print $2; exit}' .yoyo.toml)
+          YOYO_MODEL=$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; exit}' .yoyo.toml)
+          if [ -z "$YOYO_PROVIDER" ] || [ -z "$YOYO_MODEL" ]; then
+            echo "::error::.yoyo.toml must name a top-level, double-quoted provider and model (got provider='$YOYO_PROVIDER', model='$YOYO_MODEL')"
+            exit 1
+          fi
+          echo "YOYO_PROVIDER=$YOYO_PROVIDER" >> "$GITHUB_ENV"
+          echo "YOYO_MODEL=$YOYO_MODEL" >> "$GITHUB_ENV"
+          echo "provider: $YOYO_PROVIDER, model: $YOYO_MODEL"
+
       - name: Backup active files
         if: steps.check.outputs.skip != 'true'
         run: |
@@ -102,7 +119,7 @@ jobs:
           Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
           SYNTHEOF
 
-          if timeout 600 yoyo < "$PROMPT" && synth_output_ok learnings; then
+          if timeout 600 yoyo --provider "$YOYO_PROVIDER" --model "$YOYO_MODEL" < "$PROMPT" && synth_output_ok learnings; then
             synth_usage_collect learnings ran
             synth_record learnings "$ARCHIVE_SHA"
           else
@@ -147,7 +164,7 @@ jobs:
           What I've learned about people from talking with them.
           SYNTHEOF
 
-          if timeout 600 yoyo < "$PROMPT" && synth_output_ok social; then
+          if timeout 600 yoyo --provider "$YOYO_PROVIDER" --model "$YOYO_MODEL" < "$PROMPT" && synth_output_ok social; then
             synth_usage_collect social ran
             synth_record social "$ARCHIVE_SHA"
           else
@@ -196,7 +213,7 @@ jobs:
           The trajectory of my dreaming — every cycle, compressed. Recent in full, older by theme.
           SYNTHEOF
 
-          if timeout 600 yoyo < "$PROMPT" && synth_output_ok dreams; then
+          if timeout 600 yoyo --provider "$YOYO_PROVIDER" --model "$YOYO_MODEL" < "$PROMPT" && synth_output_ok dreams; then
             synth_usage_collect dreams ran
             synth_record dreams "$ARCHIVE_SHA"
           else

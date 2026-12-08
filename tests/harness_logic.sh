@@ -709,6 +709,103 @@ for _s in evolve.sh social.sh skill_evolve.sh dream.sh; do
     check "model guard: $_s resolves MODEL from .yoyo.toml" \
         "$(grep -c '^MODEL="${MODEL:-$CONFIG_MODEL}"$' "$ROOT/scripts/$_s")" "1"
 done
+# ...and passes the provider beside it. Unless the directory is trusted, yoyo
+# ignores a project file's provider and model (#1296), so a call with --model
+# alone sends the configured model id to yoyo's default provider (the Days
+# 210-211 shape). These checks run the scripts' own lines against fixture
+# files; the first version of them only grepped for the lines and passed on
+# 15 of 17 breaking edits (review of #1303).
+check "model guard: the scripts' own reader finds a provider and a model in .yoyo.toml" \
+    "$(cd "$ROOT" && for k in provider model; do awk -F'"' -v k="$k" '/^\[/{exit} $0 ~ "^"k"[[:space:]]*="{print ($2 != "" ? "ok" : "empty"); f=1; exit} END{if(!f) print "missing"}' .yoyo.toml; done | tr '\n' ' ')" "ok ok "
+
+# The reader lines of one script, run in a temp dir. $1 script, $2 env PROVIDER, $3 toml body or NONE.
+# Prints the resolved provider, then the exit status of the block (0, or 1 from the FATAL guard).
+rp_case() {
+    ( d=$(mktemp -d); cd "$d" || exit 9
+      [ "$3" = NONE ] || printf "$3" > .yoyo.toml
+      unset PROVIDER; [ -n "$2" ] && PROVIDER="$2"
+      block=$(awk '/^CONFIG_PROVIDER=/{p=1} p{print} p&&/^fi$/{exit}' "$ROOT/scripts/$1")
+      out=$( (eval "$block"; echo "$PROVIDER") 2>&1 ); rc=$?
+      echo "$out" | tail -1 | cut -c1-18; echo "rc=$rc"; rm -rf "$d" ) | tr '\n' ' '
+}
+RP_TOML='# provider = "commented"\nmodel = "m1"\nprovider = "p1"\n[fallback]\nprovider = "inner"\n'
+for _s in evolve.sh social.sh skill_evolve.sh dream.sh; do
+    check "provider: $_s reads the top-level key" "$(rp_case $_s '' "$RP_TOML")" "p1 rc=0 "
+    check "provider: $_s PROVIDER overrides one run" "$(rp_case $_s envp "$RP_TOML")" "envp rc=0 "
+    check "provider: $_s a key under a [section] is not the provider -> FATAL" "$(rp_case $_s '' '[x]\nprovider = "inner"\n')" "FATAL: no provider rc=1 "
+    check "provider: $_s a single-quoted provider is unreadable -> FATAL, not a silent default" "$(rp_case $_s '' "provider = 'p1'\n")" "FATAL: no provider rc=1 "
+    check "provider: $_s no .yoyo.toml -> FATAL" "$(rp_case $_s '' NONE)" "FATAL: no provider rc=1 "
+done
+for _s in social.sh skill_evolve.sh dream.sh; do
+    check "provider: $_s passes --provider on the line after the yoyo binary" \
+        "$(grep -A1 -F '"$YOYO_BIN" \' "$ROOT/scripts/$_s" | grep -c '^    --provider "$PROVIDER" \\$')" "1"
+done
+
+# evolve.sh: the real flags-and-trust block, from the array's first line to the
+# line before setup_external_skills. $1 = PROVIDER, $2 = toml body or REAL.
+TF_BLOCK=$(awk '/^YOYO_SKILL_FLAGS=\(--skills \.\/skills\)$/{p=1} /^setup_external_skills\(\) \{/{p=0} p' "$ROOT/scripts/evolve.sh")
+tf_case() {
+    ( d=$(mktemp -d); cd "$d" || exit 9
+      if [ "$2" = REAL ]; then cp "$ROOT/.yoyo.toml" .; else printf "$2" > .yoyo.toml; fi
+      PROVIDER="$1"; eval "$TF_BLOCK" >/dev/null 2>&1
+      echo "${YOYO_SKILL_FLAGS[*]}"; rm -rf "$d" )
+}
+if require "evolve.sh: flags-and-trust block found" "$TF_BLOCK"; then
+    check "flags: provider and trust both ride in the shared flags" \
+        "$(tf_case prov 'provider = "x"\nmodel = "m"\nauto_watch = true\n')" "--trust-project --provider prov --skills ./skills"
+    check "flags: this repo's own .yoyo.toml is still trusted (auto-watch keeps arming)" \
+        "$(tf_case prov REAL)" "--trust-project --provider prov --skills ./skills"
+    for _w in hooks mcp notify_command base_url auto_edit auto_commit api_key fallback sub_agent_model permissions; do
+        check "trust: $_w in .yoyo.toml withholds trust, the provider is still passed" \
+            "$(tf_case prov "provider = \"x\"\n$_w = 1\n")" "--provider prov --skills ./skills"
+    done
+    check "trust: a gated word in a comment, in capitals, still withholds" \
+        "$(tf_case prov '# no API_KEY here\n')" "--provider prov --skills ./skills"
+    check "flags: nothing rebuilds YOYO_SKILL_FLAGS after the provider goes in" \
+        "$(grep -c '^ *YOYO_SKILL_FLAGS=(' "$ROOT/scripts/evolve.sh")" "3"
+fi
+
+# Every agent call in evolve.sh is `"$YOYO_BIN" \` then `--model "$MODEL" \`
+# then `"${YOYO_SKILL_FLAGS[@]}" \`. Prints the line numbers of calls that are not.
+bare_calls() {
+    awk '
+      /^[[:space:]]*#/ {next}
+      /"\$YOYO_BIN"/ && !/YOYO_BIN="\$YOYO_BIN"/ && !/-x "\$YOYO_BIN"/ && !/"\$YOYO_BIN" risk (validate|snapshot) / && !/run_probes\.py "\$YOYO_BIN"/ {
+          if ($0 !~ /"\$YOYO_BIN" \\$/) { print NR; next }
+          want=NR
+      }
+      want && NR==want+1 && $0 !~ /^ *--model "\$MODEL" \\$/ { print want; want=0 }
+      want && NR==want+2 { if ($0 !~ /^ *"\$\{YOYO_SKILL_FLAGS\[@\]\}" \\$/) print want; want=0 }
+    ' "$1" | tr '\n' ' '
+}
+check "calls: every agent call in evolve.sh takes --model and the shared flags" "$(bare_calls "$ROOT/scripts/evolve.sh")" ""
+check "calls: seven agent calls seen (the scan is not vacuous)" "$(grep -c -F '} "$YOYO_BIN" \' "$ROOT/scripts/evolve.sh")" "7"
+BC_TMP=$(mktemp -d)
+awk '/^ *"\$\{YOYO_SKILL_FLAGS\[@\]\}" \\$/ && !done {done=1; next} {print}' "$ROOT/scripts/evolve.sh" > "$BC_TMP/evolve.sh"
+check "calls: positive control, a call that drops the shared flags is named" \
+    "$(bare_calls "$BC_TMP/evolve.sh" | wc -w | tr -d ' ')" "1"
+rm -rf "$BC_TMP"
+
+# daily_diary.sh reads the yoyo repo's file, not the current directory's.
+dd_case() { # $1 = toml body for YOYO_REPO, $2 = toml body for the cwd
+    ( repo=$(mktemp -d); cwd=$(mktemp -d); cd "$cwd" || exit 9
+      printf "$1" > "$repo/.yoyo.toml"; printf "$2" > .yoyo.toml
+      unset PROVIDER MODEL; YOYO_REPO="$repo"
+      eval "$(grep -E '^(DIARY_PROVIDER|DIARY_MODEL)=' "$ROOT/scripts/daily_diary.sh")"
+      echo "$DIARY_PROVIDER/$DIARY_MODEL"; rm -rf "$repo" "$cwd" )
+}
+check "diary: provider and model come from the yoyo repo, never the directory it was started in" \
+    "$(dd_case 'provider = "p1"\nmodel = "m1"\n' 'provider = "other"\nmodel = "other"\n')" "p1/m1"
+check "diary: both are passed as flags" \
+    "$(grep -c '${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"}' "$ROOT/scripts/daily_diary.sh")" "1"
+
+# synthesize.yml calls yoyo directly; each call names both.
+check "synthesize.yml: all three yoyo calls pass --provider and --model" \
+    "$(grep -c 'timeout 600 yoyo --provider "$YOYO_PROVIDER" --model "$YOYO_MODEL" < "$PROMPT"' "$ROOT/.github/workflows/synthesize.yml")" "3"
+check "synthesize.yml: no yoyo call without them" \
+    "$(grep -cE 'timeout [0-9]+ yoyo <' "$ROOT/.github/workflows/synthesize.yml")" "0"
+check "synthesize.yml: an unreadable provider or model stops the job" \
+    "$(grep -c 'if \[ -z "$YOYO_PROVIDER" \] || \[ -z "$YOYO_MODEL" \]; then' "$ROOT/.github/workflows/synthesize.yml")" "1"
 
 # ── skill-evolve counter: a concurrent bump must not commit conflict markers ─
 # bb2c6101 (2026-09-28) committed "<<<<<<< 7 ======= 0 >>>>>>>" because the
@@ -1170,7 +1267,7 @@ for k in learnings social dreams; do
 done
 for k in learnings social dreams; do
     check "synthesize.yml: the $k step marks its own key and needs real output to record its hash" \
-        "$(grep -c "synth_usage_mark $k\$" "$SYN_WF")$(grep -c "yoyo < \"\$PROMPT\" && synth_output_ok $k; then" "$SYN_WF")" "11"
+        "$(grep -c "synth_usage_mark $k\$" "$SYN_WF")$(grep -c "yoyo --provider \"\$YOYO_PROVIDER\" --model \"\$YOYO_MODEL\" < \"\$PROMPT\" && synth_output_ok $k; then" "$SYN_WF")" "11"
 done
 check "synthesize.yml: the spend step is told which steps were planned" \
     "$(grep -c 'synth_persist_spend "\$PLANNED"' "$SYN_WF")" "1"
