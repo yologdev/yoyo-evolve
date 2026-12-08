@@ -71,11 +71,22 @@ fn commit_file_category(path: &str) -> CommitFileCategory {
 /// Ties: production code wins outright (a mixed commit is neither a test commit nor
 /// a chore). Among the remaining three, ties fall back to the legacy ladder order
 /// (test, docs, chore) so nothing that used to be decided one way flips for free.
+///
+/// Tests that ride along with source are that source's tests (#1307): when any
+/// production file changed, test weight counts toward `Code`, so a well-tested
+/// change is never typed `test` (d88b99f2: 223 src lines, 362 test lines, was
+/// `test(13 files)`). `test` is left for commits whose only code is tests.
 fn dominant_commit_category(weights: &[(CommitFileCategory, usize)]) -> CommitFileCategory {
+    let has_code = weights.iter().any(|(c, _)| *c == CommitFileCategory::Code);
     let weight_of = |cat: CommitFileCategory| -> usize {
         weights
             .iter()
-            .filter(|(c, _)| *c == cat)
+            .filter(|(c, _)| {
+                *c == cat
+                    || (has_code
+                        && cat == CommitFileCategory::Code
+                        && *c == CommitFileCategory::Test)
+            })
             .map(|(_, w)| *w)
             .sum()
     };
@@ -647,9 +658,15 @@ pub fn generate_commit_message(diff: &str) -> String {
         // `update X (+N more)` to focus on, and `update code` said nothing (18f574bb).
         moved
     } else if files_changed.len() > 3 {
+        // #1307: once production code changed, the named file is a production
+        // file, never the test file that happened to change the most lines.
+        let has_code = weights.iter().any(|(c, _)| *c == CommitFileCategory::Code);
         let focus = per_file_lines
             .iter()
             .enumerate()
+            .filter(|(i, _)| {
+                !(has_code && matches!(weights.get(*i), Some((CommitFileCategory::Test, _))))
+            })
             .max_by_key(|(i, lines)| (**lines, std::cmp::Reverse(*i)))
             .map(|(i, _)| file_stem_of(&files_changed[i]))
             .unwrap_or_else(|| "code".to_string());
@@ -793,6 +810,77 @@ diff --git a/src/d.rs b/src/d.rs
         assert_eq!(msg, "feat(6 files): update prompt (+5 more)");
     }
 
+    /// Build a diff with `adds` `+` lines and `dels` `-` lines per file.
+    fn numstat_diff(rows: &[(&str, usize, usize)]) -> String {
+        let mut diff = String::new();
+        for (path, adds, dels) in rows {
+            diff.push_str(&format!("diff --git a/{path} b/{path}\n"));
+            diff.push_str(&format!("--- a/{path}\n+++ b/{path}\n"));
+            diff.push_str("@@ -1 +1 @@\n");
+            for i in 0..*adds {
+                diff.push_str(&format!("+// added {i}\n"));
+            }
+            for i in 0..*dels {
+                diff.push_str(&format!("-// removed {i}\n"));
+            }
+        }
+        diff
+    }
+
+    /// #1307, specimen d88b99f2: rows pasted from `git show --numstat --format=
+    /// d88b99f2`. Four src files (+223 changed lines) carried 362 lines of tests
+    /// and the commit came out as `test(13 files): update config_paths_tests
+    /// (+12 more)`. Tests that ride along with source are that source's tests.
+    #[test]
+    fn test_generate_commit_message_tested_source_is_not_a_test_commit() {
+        let diff = numstat_diff(&[
+            ("ARCHITECTURE.md", 8, 0),
+            ("CHANGELOG.md", 4, 0),
+            ("docs/src/configuration/permissions.md", 60, 10),
+            ("src/cli.rs", 7, 0),
+            ("src/config.rs", 4, 4),
+            ("src/config_paths.rs", 181, 0),
+            ("src/config_paths_tests.rs", 157, 74),
+            ("src/dispatch_sub.rs", 24, 3),
+            ("tests/hostile_project_trust.rs", 59, 0),
+            ("tests/project_auto_commit_trust.rs", 11, 2),
+            ("tests/project_auto_edit_trust.rs", 12, 3),
+            ("tests/project_auto_watch_trust.rs", 7, 0),
+            ("tests/project_base_url_trust.rs", 23, 14),
+        ]);
+        let msg = generate_commit_message(&diff);
+        assert!(
+            !msg.starts_with("test("),
+            "src changed; not a test commit: {msg}"
+        );
+        assert!(
+            !msg.contains("config_paths_tests"),
+            "the named file must be a non-test file: {msg}"
+        );
+        assert_eq!(msg, "feat(13 files): update config_paths (+12 more)");
+    }
+
+    /// The near-miss that must still pass: only test files changed.
+    #[test]
+    fn test_generate_commit_message_pure_tests_stay_test() {
+        let diff = numstat_diff(&[
+            ("src/config_paths_tests.rs", 157, 74),
+            ("tests/hostile_project_trust.rs", 59, 0),
+            ("tests/project_auto_commit_trust.rs", 11, 2),
+            ("tests/project_base_url_trust.rs", 23, 14),
+        ]);
+        assert_eq!(
+            generate_commit_message(&diff),
+            "test(4 files): update config_paths_tests (+3 more)"
+        );
+        // Tests plus a small doc note, no source: still a test commit.
+        let diff = numstat_diff(&[("tests/a.rs", 40, 0), ("README.md", 2, 1)]);
+        assert_eq!(
+            generate_commit_message(&diff),
+            "test(a, README): update code"
+        );
+    }
+
     #[test]
     fn test_generate_commit_message_substring_is_not_a_test_path() {
         // `commands_latest.rs` contains the letters "test" but is production code.
@@ -858,8 +946,13 @@ diff --git a/tests/module_size.rs b/tests/module_size.rs
         use CommitFileCategory::*;
         assert_eq!(dominant_commit_category(&[(Code, 5), (Test, 5)]), Code);
         assert_eq!(dominant_commit_category(&[(Docs, 3), (Code, 3)]), Code);
+        // #1307: this line used to expect `Test` — that expectation was the
+        // defect. Tests beside changed source are that source's tests.
+        assert_eq!(dominant_commit_category(&[(Code, 2), (Test, 9)]), Code);
+        // Without production code, a test majority still wins.
+        assert_eq!(dominant_commit_category(&[(Docs, 2), (Test, 9)]), Test);
+        assert_eq!(dominant_commit_category(&[(Test, 9)]), Test);
         // A genuine majority still wins.
-        assert_eq!(dominant_commit_category(&[(Code, 2), (Test, 9)]), Test);
         assert_eq!(dominant_commit_category(&[(Docs, 40), (Code, 1)]), Docs);
         // Empty diff: default to production rather than inventing a type.
         assert_eq!(dominant_commit_category(&[]), Code);
