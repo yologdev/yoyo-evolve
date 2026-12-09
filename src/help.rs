@@ -155,6 +155,11 @@ pub fn cli_help_text() -> String {
         s,
         "  --no-hints        Don't print the dim contextual tip after REPL turns (or hints = false)"
     );
+    let _ = writeln!(
+        s,
+        "  --compact-start   Start the REPL with name + version and important notices only\n\
+         \x20                       (trust, safety, will-not-work); /status shows model and cwd"
+    );
     let _ = writeln!(s, "  --no-notify       Disable desktop notifications on long completions (also respects YOYO_NO_NOTIFY env)");
     let _ = writeln!(
         s,

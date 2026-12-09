@@ -875,6 +875,24 @@ fn print_startup_info(agent_config: &AgentConfig, repl_config: &ReplConfig) {
         &agent_config.allowed_tools,
         &agent_config.disallowed_tools,
     ));
+    // #1311: --compact-start drops this informational block (provider through
+    // cwd, update and resume hints); /status shows model and cwd.
+    let compact = crate::cli::is_compact_start();
+    if !compact {
+        print_session_details(agent_config, repl_config, &cwd);
+    }
+
+    // Auto-enable watch mode if a project type is detected and config allows it
+    // (an armed watch runs commands after edits, so its line stays when compact)
+    if get_watch_command().is_none() && agent_config.auto_watch {
+        crate::watch::arm_auto_watch("/watch off or auto_watch = false", false);
+    } else if get_watch_command().is_none() && !agent_config.auto_watch && !compact {
+        crate::watch::hint_auto_watch_available();
+    }
+}
+
+/// The default start's provider/model/…/cwd block plus update and resume hints.
+fn print_session_details(agent_config: &AgentConfig, repl_config: &ReplConfig, cwd: &str) {
     if agent_config.provider != "anthropic" {
         println!("{DIM}  provider: {}{RESET}", agent_config.provider);
     }
@@ -957,13 +975,6 @@ fn print_startup_info(agent_config: &AgentConfig, repl_config: &ReplConfig) {
         if let Some(hint) = crate::banner::session_resume_hint() {
             println!("{hint}\n");
         }
-    }
-
-    // Auto-enable watch mode if a project type is detected and config allows it
-    if get_watch_command().is_none() && agent_config.auto_watch {
-        crate::watch::arm_auto_watch("/watch off or auto_watch = false", false);
-    } else if get_watch_command().is_none() && !agent_config.auto_watch {
-        crate::watch::hint_auto_watch_available();
     }
 }
 

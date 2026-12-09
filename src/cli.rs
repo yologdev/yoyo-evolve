@@ -75,6 +75,22 @@ pub(crate) fn hints_disabled_from(
         || crate::config::parse_hints_disabled_from_config(file_config)
 }
 
+/// #1311: `--compact-start` shrinks the REPL start to the name + version,
+/// one introduction line and important notices (trust/safety, "will not
+/// work"). Default off: the default start is unchanged. Flag only for now;
+/// the config key is the next slice.
+static COMPACT_START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+pub fn set_compact_start() {
+    let _ = COMPACT_START.set(true);
+}
+pub fn is_compact_start() -> bool {
+    *COMPACT_START.get_or_init(|| false)
+}
+/// Pure core: `--compact-start` written as an option (not after `--`).
+pub(crate) fn compact_start_from(args: &[String]) -> bool {
+    has_option(args, &["--compact-start"])
+}
+
 /// #997: opt-in `retry_after_partial` (config key only). Default **off**:
 /// when stdout is not a terminal and an attempt already streamed text, the
 /// #976 rule refuses yoyo's own retry. Opted in, the retry runs anyway, and
@@ -740,6 +756,7 @@ pub(crate) const KNOWN_FLAGS: &[&str] = &[
     "--cost-warn",
     "--no-bell",
     "--no-hints",
+    "--compact-start",
     "--no-notify",
     "--no-rtk",
     "--no-update-check",
@@ -2419,6 +2436,9 @@ pub(crate) fn parse_args_with_config(
     }
     if hints_disabled_from(args, &file_config) {
         set_hints_disabled();
+    }
+    if compact_start_from(args) {
+        set_compact_start();
     }
     if !has_option(args, &["--no-bell"]) && crate::config::parse_no_bell_from_config(&file_config) {
         crate::format::disable_bell();
@@ -4138,6 +4158,23 @@ mod tests {
         assert!(!hints_disabled_from(&argv(&["yoyo"]), &on));
         // No `--hints` exists to force them on: the flag wins in the off direction.
         assert!(hints_disabled_from(&argv(&["yoyo", "--no-hints"]), &on));
+    }
+
+    /// #1311: `--compact-start` is a known, value-less flag; absent → off;
+    /// after `--` it is a prompt word, not the flag.
+    #[test]
+    fn compact_start_flag_parses_and_defaults_off() {
+        let argv = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(!compact_start_from(&argv(&["yoyo"])), "default: off");
+        assert!(compact_start_from(&argv(&["yoyo", "--compact-start"])));
+        assert!(!compact_start_from(&argv(&[
+            "yoyo",
+            "--",
+            "--compact-start"
+        ])));
+        assert!(KNOWN_FLAGS.contains(&"--compact-start"));
+        assert!(!FLAGS_NEEDING_VALUES.contains(&"--compact-start"));
+        assert!(help_text().contains("--compact-start"));
     }
 
     /// A project `.yoyo.toml` saying `hints = false` is honoured, parsed through

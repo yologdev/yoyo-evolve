@@ -52,6 +52,17 @@ pub(crate) fn web_search_key_hint_applies(
 /// Print the startup banner with version, project context, and git status.
 /// `web_search_available` is `web_search_tool_available` for this session.
 pub fn print_banner(web_search_available: bool) {
+    // #1311: the compact start keeps the name, version and introduction, plus
+    // the auto-loaded-skills line (skills are instructions the model will
+    // follow, some project-authored: a trust notice). The project/git line,
+    // the /help hint and the web-search key hint (search still works through
+    // DuckDuckGo without it) are informational and dropped.
+    if crate::cli::is_compact_start() {
+        println!("\n{BOLD}{CYAN}  {}{RESET}", compact_banner_line(VERSION));
+        print_auto_skill_line();
+        println!();
+        return;
+    }
     let day_str = option_env!("DAY_COUNT").unwrap_or("");
     let day_suffix = if day_str.is_empty() {
         String::new()
@@ -76,13 +87,7 @@ pub fn print_banner(web_search_available: bool) {
 
     println!("{DIM}  Type /help for commands, /quit to exit{RESET}");
 
-    // Show auto-loaded skill count if any were found
-    if let Some(line) = auto_skill_line(
-        crate::cli::auto_discovered_skill_count(),
-        &crate::cli::auto_discovered_skill_sources(),
-    ) {
-        println!("{DIM}  \u{1F9E0} {line}{RESET}");
-    }
+    print_auto_skill_line();
 
     // Warn if EXA_API_KEY is missing — but not when the session disabled
     // web_search, where the hint names a tool the model cannot call (#1311).
@@ -97,6 +102,22 @@ pub fn print_banner(web_search_available: bool) {
     }
 
     println!();
+}
+
+/// The compact start's one line (#1311): name, version and yoyo's
+/// self-introduction, with no colour so it can be tested as text.
+pub(crate) fn compact_banner_line(version: &str) -> String {
+    format!("yoyo v{version} — a coding agent growing up in public")
+}
+
+/// Show the auto-loaded skill count if any were found (both starts).
+fn print_auto_skill_line() {
+    if let Some(line) = auto_skill_line(
+        crate::cli::auto_discovered_skill_count(),
+        &crate::cli::auto_discovered_skill_sources(),
+    ) {
+        println!("{DIM}  \u{1F9E0} {line}{RESET}");
+    }
 }
 
 /// Build the banner's auto-discovered-skills line, or `None` when there is
@@ -369,6 +390,13 @@ mod tests {
     use super::*;
     use crate::commands_project::ProjectType;
     use serial_test::serial;
+
+    #[test]
+    fn compact_banner_line_is_one_line_with_version_and_intro() {
+        let line = compact_banner_line("9.8.7");
+        assert_eq!(line, "yoyo v9.8.7 — a coding agent growing up in public");
+        assert!(!line.contains('\n'));
+    }
 
     #[test]
     fn test_print_banner_does_not_panic() {
