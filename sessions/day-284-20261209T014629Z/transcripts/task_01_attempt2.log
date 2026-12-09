@@ -1,0 +1,41 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%B' | sed -… ✓ (326ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4.1s (2 ✓)
+
+The task is committed. Running the full checks on that commit:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (7m 18s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 580 cargo test > /tmp/t.… ✓ (6m 8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rnE "NEUTERED|DO NOT COMMI… ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 23m 40s (3 ✓, 1 ✗)
+
+This was already finished when I picked it up. The commit is 1754c1f8 (Fixes #1310), and I re-checked it at HEAD: formatting and clippy (warnings as errors) are clean, and cargo test passes all 8052 tests with none failing. No sabotage markers (NEUTERED, DO NOT COMMIT, SABOTAGE) are left in src/, and the working tree is clean.
+
+The bug: one finished turn ran the notify function (format::maybe_ring_bell) twice. It was called once at the end of every model run (finish_prompt_epilogue in src/prompt.rs) and again by each caller: the REPL, the -p and piped exits in main.rs, and /spawn and /explain. That is the two "yoyo finished after 16s" notifications in the report. Turns that retried or auto-continued could notify more than twice.
+
+The fix:
+• Only one place notifies. The end-of-run step now just records that a model run finished. One owner call then sends the bell, desktop notification and notify_command once per turn.
+• Where that call lives. In the REPL it is end_repl_turn, at the top of the loop. For -p and piped runs it is the four existing exit points in main.rs, and only one of them runs per process.
+• Commands still notify. Slash commands that run the model (/review, /plan, …) still get their notification. An input that never runs a model doesn't notify, so time spent in your editor during /config edit no longer rings.
+• Nothing else can notify. maybe_ring_bell is now private, so the compiler stops any other code from adding a second notification.
+
+Tests: repl::tests::one_repl_turn_notifies_exactly_once and main_tests::print_mode_finish_notifies_exactly_once run real prompts against a mock model and check the count is exactly 1, not 0 and not 2. The -p test calls the same function the -p and piped exits call, not the whole run. I tried breaking the fix two ways: putting the removed call back, and removing the "run finished" record. Both tests failed each time and passed again once restored.
+
+Behaviour changes:
+• A background /spawn sub-agent no longer notifies when it finishes. Its finish is folded into the next REPL turn's notification.
+• Stream-json mode still never notifies, as before.
+
+The docs (docs/src/usage/repl.md) and the src/format/mod.rs entry in ARCHITECTURE.md are updated. #1310 is still open because the commit isn't on main yet; it should close when the harness pushes.
+  watch: no files changed this turn — skipping

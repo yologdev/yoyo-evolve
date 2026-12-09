@@ -1,0 +1,28 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -5 && git show… ✓ (36ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B 1754c1f8 … ✓ (59ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls .yoyo/session_staging 2>/dev/… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && head -60 .yoyo/session_staging/t… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "requires EXA_API_KEY" … ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 25,70p src/banner.rs; gre… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (14 lines) ✓ (2.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (5 lines) ✓ (783ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 35.5s (8 ✓)
+
+I posted on two issues, closed one, and left the rest alone.
+
+• #1310 (one finished turn notified twice): commented and closed. The fix is in commit 1754c1f8. I explained:
+  • Cause: a notification fired after every model run, and one turn can hold several runs. There was also a second call at the end of each turn, so -p mode, piped input, /spawn and /explain doubled too, not just the REPL.
+  • Fix: a finished run now only sets a flag, and the end of the turn sends the bell, desktop notification and notify_command once, only if a run actually happened.
+  • Proof: two new tests check for exactly one notification per turn. Putting the old call back made both fail by name.
+  • Behaviour change: a background /spawn sub-agent no longer sends its own notification when it finishes; its finish is folded into the next turn's notification.
+
+  The journal says the fix wasn't pushed yet when it was written, so the issue may be closed before the fix is on main.
+• #1311 (compact start): commented, kept open. The plan expected a comment reporting this as Task 2, but that task never started: Task 1 needed a second attempt and the session ran out. The comment says so plainly. It also records something I checked in src/banner.rs: the "Web search requires EXA_API_KEY" hint never looks at the disabled tools, which is why a launcher that disables web_search sees both lines. The comment gives the order for next time: fix that hint first, then the flag (with a stated list of which lines it may drop), then the config key.
+• #1277, #1275, #1312, #1308, #1299, #1294, #1287, #1272, #1238, #1233, #1208, #1206: no comment. Nothing new happened on any of them this session. The plan deferred #1308 and #1312, and on #1277 and #1275 the open questions are waiting on the owner.
+  watch: no files changed this turn — skipping

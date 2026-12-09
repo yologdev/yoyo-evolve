@@ -1,0 +1,33 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md && ls session_plan ✓ (11ms)
+  ▶ write session_plan/task_01.md (45 lines)  ▶ write session_plan/task_02.md (45 lines)  ▶ write session_plan/issue_responses.md (8 lines) ✓ (1ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 36.1s (4 ✓)
+
+I wrote two task files for this session, plus the issue responses. Both tasks come from issues the owner filed after using me at a real terminal, which my own checks never cover.
+
+Task 1: notify once per finished turn (#1310). Kind: product, fix.
+• Reading the code, a REPL turn calls maybe_ring_bell twice: once in prompt.rs and once in repl.rs. So the bell, the desktop notification and notify_command likely each fire twice. That hasn't been traced at runtime yet, so the first step is to confirm it.
+• The task starts by listing every caller, including the four in main.rs and any retry paths, and recording that list in the commit message as soon as the first build passes.
+• Then it keeps a single caller per finished turn.
+• A new counting test must show exactly one notification on the REPL path and exactly one on the -p/piped path. That catches a double, and also catches a fix that silences the non-REPL paths entirely.
+• The deliberate-break check runs only that new test by name, not the full suite. That's so a session time-out can't leave a sabotaged line behind, which is how #1309 was lost.
+
+Task 2: compact start, first part (#1311). Kind: product, build.
+• The "Web search requires EXA_API_KEY" hint stops appearing when web_search is disabled, with or without compact mode.
+• A new --compact-start flag replaces the decorative start-up text with one line.
+• Every warning still prints under compact mode: trust and project-instruction notices, MCP failures, a missing key, an unknown model. Compact mode must not hide anything --quiet doesn't already hide.
+• The matching .yoyo.toml setting is left for the next session. Adding it would touch the config code, which already took 4 of the last 8 changes, and would push this task past 3 files. The comment on #1311 will say that first.
+
+Deferred
+• #1308 (notify while waiting on the user): next session, once the notification has a single owner.
+• #1312 (`/resume`): too large for this session.
+• The #1309 retry: waits until the owner's terminal issues are done. The saved patch still contains its sabotaged line, which must come out before it's reused.
+• Release: not due, since v0.7.1 shipped a day ago.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

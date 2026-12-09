@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "maybe_ring_bell\|notif… ✓ (41ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.7s (2 ✓)
+
+Verdict: PASS. The fix does what #1310 asked: one finished turn now sends the bell, desktop notification and notify_command once. It's written to session_plan/eval_task_1.md. I judged the diff plus one grep of call sites and did not run the binary, so the "notifies once" claim rests on the two new tests.
+
+• One place notifies: when a model run ends, prompt.rs now only records that it finished. The new format::notify_turn_finished sends the notification once. It is called from the top of the REPL loop (repl::end_repl_turn) and from main.rs's four -p/piped exit points.
+• Duplicates removed: the extra calls in handle_post_prompt (repl.rs) and the two in dispatch.rs are gone.
+• No other caller can appear: maybe_ring_bell is now private, so the compiler rejects a second notifier. My grep found no callers left outside format/mod.rs.
+• Tests cover both paths: one_repl_turn_notifies_exactly_once checks that two model runs in one REPL turn notify once and that an input with no model run notifies zero times. print_mode_finish_notifies_exactly_once checks the -p/piped path notifies exactly once, not zero. That's enough for Fixes #1310.
+• Nothing left dangling: every new function is used in this diff, and the removed prompt_start field was dropped at both places that built it.
+• Docs updated: docs/src/usage/repl.md now says notifications fire once per turn, and ARCHITECTURE.md records the call-site survey and the design choice.
+• Product surface: no new defaults, flags or config keys.
+
+One behaviour change is intended and documented: a background /spawn no longer notifies when it finishes. Instead it is included in the next REPL turn's notification.
+  watch: no files changed this turn — skipping
