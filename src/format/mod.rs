@@ -322,53 +322,6 @@ pub fn send_desktop_notification(elapsed: Duration) {
     send_desktop_message(&build_notification_message(elapsed));
 }
 
-/// Send `message` as a desktop notification (also used by `notify_wait`).
-fn send_desktop_message(message: &str) {
-    #[cfg(target_os = "macos")]
-    {
-        let script = format!(
-            "display notification \"{}\" with title \"yoyo\"",
-            message.replace('\\', "\\\\").replace('"', "\\\"")
-        );
-        let _ = std::process::Command::new("osascript")
-            .arg("-e")
-            .arg(&script)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let _ = std::process::Command::new("notify-send")
-            .arg("yoyo")
-            .arg(message)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let ps_script = format!(
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
-             $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
-             $textNodes = $template.GetElementsByTagName('text'); \
-             $textNodes.Item(0).AppendChild($template.CreateTextNode('yoyo')) > $null; \
-             $textNodes.Item(1).AppendChild($template.CreateTextNode('{}')) > $null; \
-             $toast = [Windows.UI.Notifications.ToastNotification]::new($template); \
-             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('yoyo').Show($toast)",
-            message.replace('\'', "''")
-        );
-        let _ = std::process::Command::new("powershell")
-            .arg("-Command")
-            .arg(&ps_script)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-}
-
 /// Disable color output. Call before any formatting happens (e.g., from CLI arg parsing).
 pub fn disable_color() {
     let _ = COLOR_DISABLED.set(true);
@@ -466,6 +419,7 @@ pub static BOLD_YELLOW: Color = Color("\x1b[1;33m");
 // --- Syntax highlighting for code blocks ---
 
 mod cost;
+mod desktop_notify;
 mod diff;
 /// Languages recognized for syntax highlighting.
 mod highlight;
@@ -477,6 +431,7 @@ mod tools;
 mod wrap;
 
 pub use cost::*;
+use desktop_notify::send_desktop_message;
 pub use diff::*;
 pub use highlight::*;
 pub use markdown::*;
