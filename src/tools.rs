@@ -842,6 +842,15 @@ impl AgentTool for RenameSymbolTool {
 /// Only registered in interactive mode (when stdin is a terminal).
 pub struct AskUserTool;
 
+/// Show an `ask_user` question and tell a user who looked away (#1308):
+/// yoyo is about to block on stdin until they answer.
+fn show_question(question: &str) {
+    eprintln!("\n{YELLOW}  ❓ {question}{RESET}");
+    eprint!("{GREEN}  → {RESET}");
+    io::stderr().flush().ok();
+    crate::format::notify_wait::notify_waiting_for_user(question);
+}
+
 #[async_trait::async_trait]
 impl AgentTool for AskUserTool {
     fn name(&self) -> &str {
@@ -883,10 +892,7 @@ impl AgentTool for AskUserTool {
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidArgs("Missing 'question' parameter".into()))?;
 
-        // Display the question with visual distinction
-        eprintln!("\n{YELLOW}  ❓ {question}{RESET}");
-        eprint!("{GREEN}  → {RESET}");
-        io::stderr().flush().ok();
+        show_question(question);
 
         // Read the user's response
         use std::io::BufRead;
@@ -1372,6 +1378,7 @@ pub(crate) fn build_bash_tool(
             truncate_with_ellipsis(cmd, 120)
         );
         io::stderr().flush().ok();
+        crate::format::notify_wait::notify_waiting_for_user(&format!("allow `{cmd}`?"));
         let mut response = String::new();
         let stdin = io::stdin();
         if stdin.lock().read_line(&mut response).is_err() {
@@ -3429,6 +3436,28 @@ mod tests {
             None,
         );
         assert_eq!(tools.len(), 9, "Should still have 9 tools with piped limit");
+    }
+
+    /// #1308: showing an ask_user question goes through the wait notifier,
+    /// which fires only with a human at a terminal.
+    #[test]
+    fn ask_user_question_notifies_only_at_a_terminal() {
+        use crate::format::notify_wait as nw;
+        nw::take_fired_waits();
+        nw::backdate_turn_start(std::time::Duration::from_secs(60));
+        nw::set_terminal_standin(false);
+        show_question("Which branch?");
+        assert!(nw::take_fired_waits().is_empty(), "no terminal, no ping");
+        nw::set_terminal_standin(true);
+        show_question("Which branch?");
+        let fired = nw::take_fired_waits();
+        // The bell/notify switches are the real ones (env may turn them off);
+        // whatever is on fired once, with the question as the message.
+        if crate::format::notify_enabled() || crate::format::bell_enabled() {
+            assert_eq!(fired.len(), 1);
+            assert_eq!(fired[0].1, "yoyo is waiting: Which branch?");
+            assert_eq!(fired[0].0.desktop, crate::format::notify_enabled());
+        }
     }
 
     #[test]

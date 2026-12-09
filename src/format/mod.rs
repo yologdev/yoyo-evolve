@@ -170,18 +170,7 @@ fn maybe_ring_bell(elapsed: Duration) {
     // #966 / #976: the BEL byte is never payload; `bell_destination` keeps it
     // off a reserved or non-tty stdout.
     if bell_enabled() && elapsed.as_secs() >= LONG_PROMPT_THRESHOLD_SECS {
-        let stdout_tty = io::IsTerminal::is_terminal(&io::stdout());
-        match bell_destination(stdout_tty, stdout_reserved(), stderr_is_terminal()) {
-            Some(BellTarget::Stdout) => {
-                let _ = io::stdout().write_all(b"\x07");
-                let _ = io::stdout().flush();
-            }
-            Some(BellTarget::Stderr) => {
-                let _ = io::stderr().write_all(b"\x07");
-                let _ = io::stderr().flush();
-            }
-            None => {}
-        }
+        ring_bell();
     }
     if notify_enabled() && should_send_notification(elapsed) {
         send_desktop_notification(elapsed);
@@ -190,6 +179,23 @@ fn maybe_ring_bell(elapsed: Duration) {
         if should_run_notify_command(elapsed, true) {
             run_notify_command(&cmd, elapsed);
         }
+    }
+}
+
+/// Write the BEL byte where `bell_destination` allows. Also used by
+/// `notify_wait` (#1308) when yoyo stops on a question.
+fn ring_bell() {
+    let stdout_tty = io::IsTerminal::is_terminal(&io::stdout());
+    match bell_destination(stdout_tty, stdout_reserved(), stderr_is_terminal()) {
+        Some(BellTarget::Stdout) => {
+            let _ = io::stdout().write_all(b"\x07");
+            let _ = io::stdout().flush();
+        }
+        Some(BellTarget::Stderr) => {
+            let _ = io::stderr().write_all(b"\x07");
+            let _ = io::stderr().flush();
+        }
+        None => {}
     }
 }
 
@@ -231,6 +237,12 @@ pub fn should_run_notify_command(elapsed: Duration, configured: bool) -> bool {
 /// Spawn failure is silent by default (one-line warning in verbose mode) —
 /// never panics, never blocks the REPL.
 pub fn run_notify_command(cmd: &str, elapsed: Duration) {
+    run_notify_event(cmd, "prompt_completed", elapsed);
+}
+
+/// `run_notify_command` with the `YOYO_EVENT` value named (#1308 adds
+/// `waiting_for_user`).
+fn run_notify_event(cmd: &str, event: &str, elapsed: Duration) {
     #[cfg(windows)]
     let mut command = {
         let mut c = std::process::Command::new("cmd");
@@ -244,7 +256,7 @@ pub fn run_notify_command(cmd: &str, elapsed: Duration) {
         c
     };
     let result = command
-        .env("YOYO_EVENT", "prompt_completed")
+        .env("YOYO_EVENT", event)
         .env("YOYO_ELAPSED_SECS", elapsed.as_secs().to_string())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -307,8 +319,11 @@ pub fn build_notification_message(elapsed: Duration) -> String {
 ///
 /// Silently ignores failures (command not found, etc.).
 pub fn send_desktop_notification(elapsed: Duration) {
-    let message = build_notification_message(elapsed);
+    send_desktop_message(&build_notification_message(elapsed));
+}
 
+/// Send `message` as a desktop notification (also used by `notify_wait`).
+fn send_desktop_message(message: &str) {
     #[cfg(target_os = "macos")]
     {
         let script = format!(
@@ -327,7 +342,7 @@ pub fn send_desktop_notification(elapsed: Duration) {
     {
         let _ = std::process::Command::new("notify-send")
             .arg("yoyo")
-            .arg(&message)
+            .arg(message)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn();
@@ -456,6 +471,7 @@ mod diff;
 mod highlight;
 mod highlight_lang;
 mod markdown;
+pub(crate) mod notify_wait;
 mod output;
 mod tools;
 mod wrap;

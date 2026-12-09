@@ -224,6 +224,8 @@ When a prompt takes more than a few seconds, yoyo rings the terminal bell so you
 
 The bell, the desktop notification and `notify_command` fire **once per turn**, when yoyo is back at the prompt — not once per automatic retry or auto-continue inside that turn — and only for inputs that ran the model, so a slow slash command like `/config edit` never rings. `yoyo -p` and piped runs notify once per run, the same way.
 
+They also fire when yoyo stops mid-turn to wait on you, for an `ask_user` question or a permission prompt (a bash command or a file write), with the message "yoyo is waiting: …". The same switches and thresholds apply, measured from when you submitted the turn, so a prompt that appears within a few seconds while you're still watching doesn't ring. Nothing fires unless stdin and stderr are both terminals. `notify_command` sees `YOYO_EVENT=waiting_for_user` instead of `prompt_completed`. A turn that waits and then finishes notifies twice, once for each event.
+
 For an actionable desktop alert, set the opt-in `notify_command` config key — a shell command yoyo runs (fire-and-forget) whenever a long prompt finishes, at the same threshold as the bell:
 
 ```toml
@@ -244,7 +246,7 @@ Details:
 
 - **Opt-in and inert by default** — when the key is absent (or empty), nothing is spawned and no tools are probed.
 - Runs via `sh -c` on Unix and `cmd /C` on Windows, fully detached: yoyo never waits on it and its output is discarded, so it can never block the REPL.
-- The command receives two environment variables so one script can serve multiple purposes: `YOYO_EVENT=prompt_completed` and `YOYO_ELAPSED_SECS=<seconds>`.
+- The command receives two environment variables so one script can serve multiple purposes: `YOYO_EVENT=prompt_completed` (or `waiting_for_user` when yoyo stops on a question or permission prompt) and `YOYO_ELAPSED_SECS=<seconds>` (seconds since the turn started).
 - If the command fails to spawn, yoyo stays silent by default (one-line warning with `--verbose`).
 - Setting it to an empty string clears it: `/config set notify_command ""`.
 

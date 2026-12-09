@@ -629,6 +629,7 @@ async fn run_single_prompt(
 
     let mut session_total = Usage::default();
     let prompt_start = Instant::now();
+    format::notify_wait::mark_turn_started();
     let response = if let Some(ref img_path) = image_path {
         // Multi-modal prompt: text + image
         match commands_file::read_image_for_add(img_path, &agent_config.dir_restrictions) {
@@ -949,6 +950,7 @@ async fn run_piped_mode(
 
     let mut session_total = Usage::default();
     let prompt_start = Instant::now();
+    format::notify_wait::mark_turn_started();
     // #794 half (a): the auto-continue gate needs "did this turn run any
     // tool", which the edit counter cannot answer (it sees write-class only).
     let tools_before = session_changes.tool_call_count();

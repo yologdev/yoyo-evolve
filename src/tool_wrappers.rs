@@ -645,6 +645,7 @@ pub fn confirm_file_operation(
         truncate_with_ellipsis(description, 120)
     );
     io::stderr().flush().ok();
+    crate::format::notify_wait::notify_waiting_for_user(&format!("allow {description}?"));
     let mut response = String::new();
     let stdin = io::stdin();
     if stdin.lock().read_line(&mut response).is_err() {

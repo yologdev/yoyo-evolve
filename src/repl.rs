@@ -1084,6 +1084,7 @@ pub async fn run_repl(
         };
         let input = input.trim();
         turn_start = Some(Instant::now());
+        crate::format::notify_wait::mark_turn_started();
 
         // `!?` follow-through: feed the last `!` command's output into the
         // conversation. Checked BEFORE the generic `!` passthrough, otherwise
