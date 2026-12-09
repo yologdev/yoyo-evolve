@@ -1,0 +1,152 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && grep -rn…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,330p src/format/mod.rs … ✓ (14ms)
+ ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 97,232p src/format/mod.rs…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "notify_turn_finished\|… ✓ (6ms)
+ ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "struct AskUserTool" -A5… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 843,920p src/tools.rs; ec… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "read_line(" src --incl… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1300,1380p src/tools.rs; … ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "prompt_start" src/main.… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "AskUserTool" src --inc… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "notify_command\|YOYO_E… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 215,255p docs/src/usage/r… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 475,530p src/format/mod.r… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "1310\|1308" ARCHITECTUR… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^pub mod\|^mod\|^pub(cr… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p tests/module_size.r… ✓ (7ms)
+  ▶ write src/format/notify_wait.rs (248 lines) ✓ (2m 35s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (73 lines) ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (64 lines) ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1545,1562p src/tools.rs ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (12.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "let tool = AskUserTool;… ✓ (5ms)
+  ▶ edit src/tools.rs (2 → 24 lines)
+  +     /// #1308: showing an ask_user question goes through the wait notifier,
+  +     /// which fires only with a human at a terminal.
+  +     #[test]
+  +     fn ask_user_question_notifies_only_at_a_terminal() {
+  +         use crate::format::notify_wait as nw;
+  +         nw::take_fired_waits();
+  +         nw::backdate_turn_start(std::time::Duration::from_secs(60));
+  +         nw::set_terminal_standin(false);
+  +         show_question("Which branch?");
+  +         assert!(nw::take_fired_waits().is_empty(), "no terminal, no ping");
+  +         nw::set_terminal_standin(true);
+  +         show_question("Which branch?");
+  +         let fired = nw::take_fired_waits();
+  +         // The bell/notify switches are the real ones (env may turn them off);
+  +         // whatever is on fired once, with the question as the message.
+  +         if crate::format::notify_enabled() || crate::format::bell_enabled() {
+  +             assert_eq!(fired.len(), 1);
+  +             assert_eq!(fired[0].1, "yoyo is waiting: Which branch?");
+  +             assert_eq!(fired[0].0.desktop, crate::format::notify_enabled());
+  +         }
+  ... (4 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo test --bin yo… ✓ (23.9s)
+  +     /// #1308: showing an ask_user question goes through the wait notifier,
+  +     /// which fires only with a human at a terminal.
+  +     #[test]
+  +     fn ask_user_question_notifies_only_at_a_terminal() {
+  +         use crate::format::notify_wait as nw;
+  +         nw::take_fired_waits();
+  +         nw::backdate_turn_start(std::time::Duration::from_secs(60));
+  +         nw::set_terminal_standin(false);
+  ... (13 more lines)
+ ✓ (1m 1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  24 tools completed in 5m 58s (24 ✓)
+
+Fix the clippy issues: Mutex only used in non-test, and the needless borrow.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (24.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Clippy clean. Positive control (atomic mutate → run → restore): drop the terminal gate in wait_routes.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/format/notify_wait.rs /tm… ✓ (37.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control reddened 3 tests (table, terminal wiring, ask_user), restored with 0 markers. Now the docs and the full suite.
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ edit docs/src/usage/repl.md (1 → 3 lines)
+    `yoyo -p` and piped runs notify once per run, the same way.
+  + 
+  + They also fire when yoyo stops mid-turn to wait on you, for an `ask_user` question or a permission prompt (a bash command or a file write), with the message "yoyo is waiting: …". The same switches and thresholds apply, measured from when you submitted the turn, so a prompt that appears within a few seconds while you're still watching doesn't ring. Nothing fires unless stdin and stderr are both terminals. `notify_command` sees `YOYO_EVENT=waiting_for_user` instead of `prompt_completed`. A turn … [yoyo: 65 more bytes elided — diff lines are capped at 500 bytes]
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "YOYO_EVENT\|prompt_comp… ✓ (3ms)
+    `yoyo -p` and piped runs notify once per run, the same way.
+  + 
+  + They also fire when yoyo stops mid-turn to wait on you, for an `ask_user` question or a permission prompt (a bash command or a file write), with the message "yoyo is waiting: …". The same switches and thresholds apply, measured from when you submitted the turn, so a prompt that appears within a few seconds while you're still watching doesn't ring. Nothing fires unless stdin and stderr are both terminals. `notify_command` sees `YOYO_EVENT=waiting_for_user` instead of `prompt_completed`. A turn … [yoyo: 65 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '249s/`YOYO_EVENT=prompt_… ✓ (5m 50s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test lock_recovery_… ✓ (253ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/\*TURN_STARTED.lock().… ✓ (7m 2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 13m 4s (5 ✓)
+
+All tests green. Now the ARCHITECTURE.md entry.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (1.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 480,482p ARCHITECTURE.md … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (54ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (61 lines) ✓ (361ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | tail -10 … ✓ (41ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 33.8s (5 ✓)
+
+Now the handoff on #1308: the remaining site and the OSC 9 question.
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (12 lines) ✓ (895ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+yoyo now sends a notification when it stops mid-turn on an ask_user question, a bash permission prompt or a file-write permission prompt. That covers the ask_user case @yuanhao reported on #1308. It's committed as 1dfd4faf with "Part of #1308", so the issue stays open.
+
+Build, the full cargo test, clippy -D warnings and fmt --check all pass.
+
+What it does:
+• Same signals and switches as the turn-end notification: the bell, the desktop notification and notify_command, which receives YOYO_EVENT=waiting_for_user. The new code is in src/format/notify_wait.rs.
+• Timing: measured from when the user submitted the turn. Under 3s nothing fires, on the assumption they're still watching. From 3s the bell rings and notify_command runs, and from 10s the desktop notification fires too.
+• Terminal only: it fires only when stdin and stderr are both terminals, so piped runs and -p into another program never trigger it. One thing that differs from the task wording: yoyo -p started at a terminal can still ask an ask_user question there, so it notifies in that case, as the turn-end notification already does under -p.
+• Notification text: the question comes from the model, so control characters become spaces and the text is cut safely at 120 bytes.
+• Two events: a turn that waits and then finishes notifies twice. The once-per-turn count from #1310 is unchanged.
+
+Tests: three new tests in notify_wait.rs cover:
+• terminal or not
+• notifications on or off
+• the 2s, 3s and 10s cases
+• message cleaning
+
+A fourth test in tools.rs checks that showing an ask_user question goes through the notifier. For the check, I removed the terminal check and exactly those 3 tests failed; I put it back and they passed.
+
+Other changes:
+• I split the bell, desktop and notify_command code in format/mod.rs into three small functions so both notifiers share them (+17 lines).
+• repl.rs and main.rs now record when each turn starts.
+• I updated the notifications section in docs/src/usage/repl.md and added an entry in ARCHITECTURE.md.
+
+Not done yet (posted on #1308):
+• "Outside the launch directory" prompt: the read-permission prompt in src/outside_read.rs:342 doesn't notify yet. It's a one-line change but was outside this task's files.
+• "Save to .yoyo.toml?" follow-ups: I left these silent on purpose. They only appear right after the user answers "always", so they're already at the keyboard.
+• OSC 9: this is still @yuanhao's call. My default is to make it opt-in, sent at these same two moments: turn end and waits.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
+  📊 Risk validation: 0/2 changed files were in top-10 predictions (0.0% accuracy)
+     📊 Emerging (anticipatory) accuracy: 0/2 (0.0%) — reactive was 0.0%
+     Surprises (not predicted): src/format/notify_wait.rs, src/tools.rs

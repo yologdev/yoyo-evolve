@@ -1,0 +1,24 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -2 && timeout … ✓ (23.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 39.4s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md. I didn't run the binary, because the feature only triggers at an interactive terminal. So the evidence that a prompt actually notifies comes from the unit tests, not from trying it.
+
+What the diff does:
+• Implementation: a new notify_waiting_for_user in src/format/notify_wait.rs is called from all three places yoyo waits on the user: when an ask_user question is shown, at the bash confirm prompt, and at the file-operation confirm prompt (confirm_file_operation).
+• Rules: it reuses the existing bell, desktop-notification and notify_command switches and thresholds, timed from when the turn started. Nothing fires unless stdin and stderr are both terminals. The question text has control characters removed and is cut safely without splitting a character.
+• Turn-end behaviour: unchanged. A turn that waits and then finishes notifies twice, and the docs say so.
+
+Checks:
+• Unused definitions: every new function has a caller in this diff. cargo clippy --all-targets -- -D warnings is clean at HEAD.
+• Size limit: src/format/mod.rs grew by 17 lines net, under the +33 limit.
+• Docs: docs/src/usage/repl.md gains the new paragraph and the YOYO_EVENT=waiting_for_user value. ARCHITECTURE.md has entries for both changed modules and lists what still doesn't notify: the outside-directory read prompt in outside_read.rs, and the follow-up prompts that save an always-allow rule. It also notes OSC 9 as a separate decision.
+
+Beyond the task: the diff also changes how desktop notifications are sent. The message now goes to the system notifier as plain data instead of being pasted into a script. That matters now that text written by the model reaches notifications: the old Windows code could be broken out of with curly quotes, which would run a command as soon as the prompt appeared. Tests cover the Windows and macOS versions.
+  watch: no files changed this turn — skipping

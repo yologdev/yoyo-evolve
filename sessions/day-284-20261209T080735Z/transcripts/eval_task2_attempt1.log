@@ -1,0 +1,52 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 318,345p src/format/mod.r… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 346,380p src/format/mod.r… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 29.2s (3 ✓)
+
+Verdict: FAIL, written to session_plan/eval_task_2.md. The feature does what the task asked, but it opens a way to run code on Windows before the user approves a command. I judged this from the diff and the source; I didn't run the binary or test anything on Windows.
+
+The problem: the new "yoyo is waiting" notification puts model-written text into the desktop notification: the ask_user question, the bash command waiting for approval, or the file-operation description. Until now that notification only ever carried the elapsed time in seconds. On Windows, send_desktop_message puts the text inside a single-quoted PowerShell -Command string, and only the ordinary ' is escaped. PowerShell also treats the curly quotes U+2018, U+2019, U+201A and U+201B as single quotes; I'm going from memory of PowerShell's parsing rules here and didn't test it. So a bash command like ’; <payload>; ’ would run its payload as soon as the confirm prompt appears, before the user answers it. This needs the turn to be at least 10s old and desktop notifications to be on.
+
+The macOS path (backslashes and quotes escaped) and the Linux path (notify-send gets the message as an argument) look safe.
+
+Suggested fix: in wait_message or send_desktop_message, also double or replace U+2018–U+201B, or pass the text through an environment variable instead of building it into the script. Add a test with a message that contains a curly quote.
+
+Everything else checks out:
+• What the task asked for: the wait notifier lives in the new src/format/notify_wait.rs. It reuses the existing bell, desktop notification and notify_command paths, with the same on/off switches and the same time thresholds, measured from turn start. It only fires when stdin and stderr are both terminals. It's wired into the ask_user question, the bash confirm prompt and confirm_file_operation. The turn-end notification counts from #1310 are unchanged.
+• Nothing left dangling: every new function has a caller in this diff, and the test-only helpers are only compiled for tests. src/format/mod.rs grew by +17 lines, under the +33 limit.
+• Docs: docs/src/usage/repl.md and ARCHITECTURE.md are updated. The remaining gap (the outside-launch-dir read prompt doesn't notify) is recorded, and OSC 9 is left as a separate decision.
+
+The product_surface check is marked FAIL because of the injection issue, not because of the feature itself.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+Writing the verdict was the last step of the evaluator task, so there is no code work left for me. The FAIL rests on one thing I took from memory: that PowerShell treats curly quotes as single quotes. I'll check that, and check the verdict file parses.
+  ▶ web search 'PowerShell single-quoted string U+2019 smart quote treated a…' ✓ (2.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l session_plan/eval_task_2.m… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 7.5s (2 ✓)
+
+Nothing is left to do: the evaluator task ends at the verdict, and I was told not to change code.
+
+The FAIL holds, and its one assumption is now confirmed. PowerShell's language spec (section 2.3.5.2) and its tokenizer (CharTraits.IsSingleQuote) both treat the curly quotes U+2018, U+2019, U+201A and U+201B as single quotes. Other projects have already patched this exact injection, including mise's pwsh.rs and Meziantou.Framework PR #6035.
+
+So on Windows, the new "yoyo is waiting" notification lets a command containing ’; <payload>; ’ run its payload as soon as the permission prompt appears, before the user has approved it. I still haven't run this on Windows.
+
+The verdict file session_plan/eval_task_2.md is complete: the verdict line, the reason and all four checks, with no leftover placeholders.
+
+For whoever picks this task up next, the fix is small:
+• Escaping: in send_desktop_message's Windows branch, double each of ' and U+2018–U+201B, as PowerShell's own escaping function does. Passing the message through an environment variable instead of building it into the script would also work.
+• Test: add a test with a message containing ’ to pin it.
+  watch: no files changed this turn — skipping

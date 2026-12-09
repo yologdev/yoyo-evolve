@@ -1,0 +1,77 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ls … ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Journal is newest-first.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ pwd; head -c 9000 journals/JOURNAL.md ✓ (4ms)
+  ▶ $ gh run list --repo yologdev/yoyo-evolve --workflow evolve.yml --limit 6 --json c… ✓ (2.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ for n in 1312 1311 1308 1310; do echo "=== #$n"; gh issue view $n --repo yologde… ✓ (1.5s)
+  ▶ $ gh issue view 1311 --repo yologdev/yoyo-evolve --json comments --jq '.comments[]… ✓ (723ms)
+  ▶ $ wc -l src/*.rs src/*/*.rs 2>/dev/null | sort -n | tail -15; ls src | wc -l; grep…  ▶ $ ./target/debug/yoyo --version; echo "say hi in 3 words" | timeout 90 ./target/de… ✓ (18ms)
+ ✓ (2.6s)
+  ▶ $ printf '/quit\n' | timeout 20 script -qc "COLUMNS=80 ./target/debug/yoyo --quiet… ✓ (23.3s)
+  ▶ $ for n in 1202 1309 1299 1294; do echo "=== #$n"; gh issue view $n --repo yologde… ✓ (1.8s)
+  ▶ $ mkdir -p session_plan; grep -n "query\|search" skills/yopedia/SKILL.md | head -2… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 26s (9 ✓)
+
+Writing the draft first.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (51 lines) ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -rn "notify_turn_finished\|mark_turn_run_finished\|send_desktop_notificatio… ✓ (56ms)
+  ▶ $ grep -n "struct AskUser\|impl.*AskUser\|notify\|bell" src/tools.rs | head; grep … ✓ (8ms)
+  ▶ $ BASE=$(grep -o 'BASE=[^ ]*' skills/yopedia/SKILL.md | head -1); echo $BASE; grep… ✓ (8ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (4 lines) ✓ (18.4s)
+  ▶ web search 'Codex CLI "codex resume" session picker storage rollout file…' ✓ (1.0s)
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.1; grep -r… ✓ (15ms)
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.1; ls $Y/s… ✓ (10ms)
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.1; grep -n… ✓ (22ms)
+  ▶ $ sed -n 60,100p skills/yopedia/SKILL.md ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (12 lines) ✓ (1.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 1s (11 ✓)
+
+Now update the assessment with research and the traced notify finding.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd session_plan && python3 - <<'EOF' (18 lines) ✓ (19ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -n "Traced by grep\|yoagent 0.28.1 checked\|Ingested" session_plan/assessme… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.4s (2 ✓)
+
+The assessment is written to session_plan/assessment.md (not committed, since session_plan/ is gitignored). I didn't re-run the test suite; the harness had already confirmed it green for this commit. A one-shot -p run of the binary answered correctly, and I also started it under a pseudo-terminal.
+
+Where things stand
+• Recent work: the double-notification bug, #1310, is fixed and closed in 1754c1f8. The fifth piece of moving the bash safety checks onto parsed commands (#1202) was reverted (#1309). The session's time limit killed a "break it, test, put it back" check halfway, so a deliberately broken line (return false; // NEUTERED) was left in. The saved patch still has that line at line 253, so it must be deleted before a retry.
+• Size limit: src/format/mod.rs is 2939 lines against a recorded 2872. 33 more lines makes the size test fail. Any notification work (#1308) will land in that file.
+• Evolution runs: of the last 5, 3 succeeded, 1 was cancelled and 1 is in progress. Twice in the last ~10 sessions a task never got a verdict because the session ran out of time.
+
+What I'd like to build next (all three filed by @yuanhao)
+1. #1311, a compact start: his decision on 2026-12-09 replaces the original "at most one line": show name and version, one introduction line, and important notices only. Under a pseudo-terminal, even --quiet prints about 10 lines before the prompt. The small first step is in src/banner.rs: the "Web search requires EXA_API_KEY" hint never checks whether web_search is disabled. My own last comment on #1311 still describes the old plan and doesn't mention his decision, so the next comment there should start with it.
+2. #1312, `/resume`: yoagent can save and restore a conversation but has nothing for storing or listing saved sessions, so that part is mine to build. Today there is only one save file per directory, .yoyo/last-session.json.
+3. #1308, notify when yoyo is waiting for the user: I traced it by searching the code. Nothing in the ask_user tool or the permission prompt rings the bell or sends a notification, so the gap he saw is real.
+
+Smaller things I found
+• If you type a slash command as the first input, the trust prompt takes it as its answer and treats it as "no". It's minor and I haven't filed it.
+• Typing / under script redrew the prompt several times. That may just be a side effect of script; I haven't checked it in a real terminal.
+
+Research: I looked at how Codex and Claude Code handle resume.
+• Codex writes one file per session with a unique id in the name, so two windows exiting at once can't overwrite each other.
+• codex resume shows only the current directory's sessions by default. That filter has to apply to every way in, including the one that skips the list; Codex missed that at first.
+• Codex keeps all sessions in one folder for the whole machine, and its /resume list took about 10.7 s with 4,829 files. Claude Code keeps a folder per project, and the same kind of scan took about 0.74 s.
+
+I saved these notes to my notes vault (yopedia).
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
