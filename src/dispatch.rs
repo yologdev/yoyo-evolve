@@ -1242,7 +1242,6 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
             .await
             {
                 *ctx.last_input = Some(context_msg.clone());
-                let prompt_start = Instant::now();
                 let outcome = run_prompt_with_changes(
                     ctx.agent,
                     &context_msg,
@@ -1251,7 +1250,6 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
                     ctx.session_changes,
                 )
                 .await;
-                crate::format::maybe_ring_bell(prompt_start.elapsed());
                 *ctx.last_error_tool = crate::commands_retry::error_tool_of(&outcome);
                 *ctx.last_error = outcome.last_tool_error;
                 auto_compact_if_needed(ctx.agent);
@@ -1263,7 +1261,6 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
                 commands::build_explain_prompt(ctx.input, &ctx.agent_config.dir_restrictions)
             {
                 *ctx.last_input = Some(prompt.clone());
-                let prompt_start = Instant::now();
                 let outcome = run_prompt_with_changes(
                     ctx.agent,
                     &prompt,
@@ -1272,7 +1269,6 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
                     ctx.session_changes,
                 )
                 .await;
-                crate::format::maybe_ring_bell(prompt_start.elapsed());
                 *ctx.last_error_tool = crate::commands_retry::error_tool_of(&outcome);
                 *ctx.last_error = outcome.last_tool_error;
                 auto_compact_if_needed(ctx.agent);

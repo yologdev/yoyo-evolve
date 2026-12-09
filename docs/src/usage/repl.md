@@ -222,6 +222,8 @@ Press **Ctrl+C** to cancel the current response. The agent will stop and you can
 
 When a prompt takes more than a few seconds, yoyo rings the terminal bell so you notice the finish even if you switched windows (disable with `no_bell = true` or `--no-bell`).
 
+The bell, the desktop notification and `notify_command` fire **once per turn**, when yoyo is back at the prompt — not once per automatic retry or auto-continue inside that turn — and only for inputs that ran the model, so a slow slash command like `/config edit` never rings. `yoyo -p` and piped runs notify once per run, the same way.
+
 For an actionable desktop alert, set the opt-in `notify_command` config key — a shell command yoyo runs (fire-and-forget) whenever a long prompt finishes, at the same threshold as the bell:
 
 ```toml

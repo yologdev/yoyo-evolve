@@ -128,7 +128,8 @@ async fn finish_prompt_epilogue(
     if let Some(warning) = crate::format::context_budget_warning(ctx_used, ctx_max) {
         eprintln!("{warning}");
     }
-    maybe_ring_bell(prompt_start.elapsed());
+    // #1310: mark, never notify; the turn's owner notifies once.
+    crate::format::mark_turn_run_finished();
     // #966: the turn's closing newline frames streamed text, not the payload.
     write_stream_text("\n");
 }

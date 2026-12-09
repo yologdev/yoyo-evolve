@@ -94,12 +94,79 @@ pub(crate) fn bell_destination(
     }
 }
 
+// --- One notification per finished turn (#1310) ---
+//
+// A model run ending (`prompt::finish_prompt_epilogue`, once per attempt,
+// auto-retry, auto-continue and fallback included) is not the same event as
+// the user's turn ending. The epilogue only *marks* that a run finished; the
+// turn's owner (the REPL loop before it shows the next prompt, or the -p /
+// piped run before it emits its output) calls `notify_turn_finished` once.
+// The swap makes a second owner call a no-op until another run finishes, and
+// `maybe_ring_bell` is private so nothing else can notify at all. Before this,
+// the epilogue and the REPL's `handle_post_prompt` (and main.rs / dispatch.rs)
+// each rang, so one REPL turn sent two identical desktop notifications.
+
+// Production: process-wide, because a turn's runs and its owner may resume on
+// different runtime worker threads. Tests: per thread, so parallel tests that
+// drive real prompts cannot set or clear each other's mark (each
+// `#[tokio::test]` runs its future on one thread). Same swap either way.
+#[cfg(not(test))]
+static TURN_RUN_FINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(not(test))]
+fn swap_turn_run_finished(value: bool) -> bool {
+    TURN_RUN_FINISHED.swap(value, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TURN_RUN_FINISHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn swap_turn_run_finished(value: bool) -> bool {
+    TURN_RUN_FINISHED.with(|c| c.replace(value))
+}
+
+/// A model run finished: the turn it belongs to owes the user one
+/// notification. Called by the prompt epilogue; never notifies by itself.
+pub(crate) fn mark_turn_run_finished() {
+    swap_turn_run_finished(true);
+}
+
+/// The turn's owner: if any model run finished since the last call, ring the
+/// bell / send the desktop notification / run `notify_command` once (each
+/// still gated by its own threshold on `elapsed`). Returns whether it
+/// notified (i.e. called the notify path), for tests.
+pub(crate) fn notify_turn_finished(elapsed: Duration) -> bool {
+    if swap_turn_run_finished(false) {
+        maybe_ring_bell(elapsed);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static NOTIFY_PATH_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Test seam: how many times this thread entered the notify path.
+#[cfg(test)]
+pub(crate) fn notify_path_calls() -> usize {
+    NOTIFY_PATH_CALLS.with(|c| c.get())
+}
+
 /// Ring the terminal bell if enabled and elapsed time exceeds threshold.
 /// The bell character (\x07) causes most terminal emulators to flash the tab
 /// or play a sound, alerting multitasking developers.
 /// Also sends a desktop notification for genuinely long waits (≥10s), and
 /// runs the user-configured `notify_command` (if any) at the bell threshold.
-pub fn maybe_ring_bell(elapsed: Duration) {
+/// Private (#1310): its only caller is `notify_turn_finished`.
+fn maybe_ring_bell(elapsed: Duration) {
+    #[cfg(test)]
+    NOTIFY_PATH_CALLS.with(|c| c.set(c.get() + 1));
     // #966 / #976: the BEL byte is never payload; `bell_destination` keeps it
     // off a reserved or non-tty stdout.
     if bell_enabled() && elapsed.as_secs() >= LONG_PROMPT_THRESHOLD_SECS {

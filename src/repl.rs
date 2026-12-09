@@ -663,6 +663,19 @@ async fn run_architect_turn(
     editor_outcome
 }
 
+/// #1310: the REPL's single notification owner. Called once per loop
+/// iteration, before the next prompt: if the input that just finished ran
+/// any model (one or many runs: auto-retry, auto-continue, fallback, the
+/// architect and editor phases, a prompt-running slash command), notify once,
+/// timed from when the input was read. An input that ran no model notifies
+/// nothing, so time spent in `/config edit`'s editor never rings the bell.
+fn end_repl_turn(turn_start: &mut Option<Instant>) -> bool {
+    match turn_start.take() {
+        Some(start) => crate::format::notify_turn_finished(start.elapsed()),
+        None => false,
+    }
+}
+
 /// Bundles the parameters for [`handle_post_prompt`] into a single struct,
 /// eliminating a 13-parameter function signature.
 struct PostPromptContext<'a> {
@@ -681,17 +694,15 @@ struct PostPromptContext<'a> {
     last_error: &'a mut Option<String>,
     /// Sibling of `last_error`: the tool that produced it (#742).
     last_error_tool: &'a mut Option<String>,
-    prompt_start: Instant,
     effective_input: &'a str,
     turn_count: usize,
     turns_since_slash_command: usize,
     spawn_tracker: &'a commands::SpawnTracker,
 }
 
-/// Post-prompt handling: bell, error tracking, fallback retry, turn snapshots,
+/// Post-prompt handling: error tracking, fallback retry, turn snapshots,
 /// watch-after-prompt, auto-commit, and auto-compact.
 async fn handle_post_prompt(mut ctx: PostPromptContext<'_>) {
-    crate::format::maybe_ring_bell(ctx.prompt_start.elapsed());
     *ctx.last_error = ctx.outcome.last_tool_error.clone();
     *ctx.last_error_tool = crate::commands_retry::error_tool_of(ctx.outcome);
 
@@ -999,7 +1010,15 @@ pub async fn run_repl(
     // cleared by any other event. Consecutive-press semantics, no timers.
     let mut ctrl_c_armed = false;
 
+    // #1310: when the current input started; consumed by `end_repl_turn`.
+    let mut turn_start: Option<Instant> = None;
+
     loop {
+        // Every path through the previous iteration (prompt, auto-continue,
+        // fallback, slash command, `continue`) lands here before the next
+        // prompt, so this is the one place a REPL turn notifies.
+        end_repl_turn(&mut turn_start);
+
         // Build mode indicators
         let mode_indicators = {
             let mut indicators = String::new();
@@ -1060,6 +1079,7 @@ pub async fn run_repl(
             input.to_string()
         };
         let input = input.trim();
+        turn_start = Some(Instant::now());
 
         // `!?` follow-through: feed the last `!` command's output into the
         // conversation. Checked BEFORE the generic `!` passthrough, otherwise
@@ -1265,7 +1285,6 @@ pub async fn run_repl(
             }
         }
 
-        let prompt_start = Instant::now();
         turn_count += 1;
 
         // ── Architect mode: plan with strong model, implement with editor ──
@@ -1330,7 +1349,6 @@ pub async fn run_repl(
             edits_before,
             last_error: &mut last_error,
             last_error_tool: &mut last_error_tool,
-            prompt_start,
             effective_input: &effective_input,
             turn_count,
             turns_since_slash_command,
@@ -1408,7 +1426,6 @@ pub async fn run_repl(
                 }
 
                 let cont_prompt = "Continue with the remaining work. Pick up where you left off.";
-                let cont_start = Instant::now();
                 turn_count += 1;
 
                 let cont_outcome = run_prompt_auto_retry(
@@ -1438,7 +1455,6 @@ pub async fn run_repl(
                     edits_before: cont_edits_before,
                     last_error: &mut last_error,
                     last_error_tool: &mut last_error_tool,
-                    prompt_start: cont_start,
                     effective_input: cont_prompt,
                     turn_count,
                     turns_since_slash_command,
@@ -3407,5 +3423,40 @@ mod tests {
         assert!(hint.contains('…'));
         // The full 200-char item is not reproduced verbatim.
         assert!(!hint.contains(&long));
+    }
+
+    /// #1310: one REPL turn that made two model runs (the turn plus one
+    /// auto-continue, both through the real epilogue) enters the notify path
+    /// exactly once, at `end_repl_turn`, and an input that ran no model
+    /// enters it zero times. Before the fix the epilogue and
+    /// `handle_post_prompt` each notified, so this read 4 (2 runs x 2).
+    #[tokio::test]
+    async fn one_repl_turn_notifies_exactly_once() {
+        use yoagent::provider::{MockProvider, ModelConfig};
+        let mut agent = yoagent::agent::Agent::from_provider(
+            MockProvider::texts(vec!["working on it", "done"]),
+            ModelConfig::mock(),
+        )
+        .with_api_key("not-a-real-key");
+        let mut usage = Usage::default();
+        let changes = SessionChanges::new();
+
+        let before = crate::format::notify_path_calls();
+        let mut turn_start = Some(Instant::now());
+        run_prompt_auto_retry(&mut agent, "fix it", &mut usage, "mock", &changes).await;
+        run_prompt_auto_retry(&mut agent, "continue", &mut usage, "mock", &changes).await;
+        assert_eq!(
+            crate::format::notify_path_calls() - before,
+            0,
+            "a finished model run must not notify by itself; the turn's owner does"
+        );
+        assert!(end_repl_turn(&mut turn_start), "the turn ran a model");
+        assert_eq!(crate::format::notify_path_calls() - before, 1);
+
+        // The next input ran no model (a slash command, `/config edit`): silent.
+        let mut turn_start = Some(Instant::now());
+        assert!(!end_repl_turn(&mut turn_start));
+        assert_eq!(crate::format::notify_path_calls() - before, 1);
+        agent.finish().await;
     }
 }

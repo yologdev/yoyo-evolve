@@ -1905,3 +1905,28 @@ fn json_is_error_and_incomplete_agree_with_the_exit_code() {
         );
     }
 }
+
+/// #1310: the -p / piped finish path. `run_single_prompt` and
+/// `run_piped_mode` cannot be driven in a unit test, so this drives the real
+/// prompt path they call (`run_prompt_with_changes`, epilogue included) and
+/// then the owner call they make (`format::notify_turn_finished`, once per
+/// run before `emit_output`): exactly 1 notification, not 2 (the old
+/// epilogue + main.rs double) and not 0 (the non-REPL paths must still notify).
+#[tokio::test]
+async fn print_mode_finish_notifies_exactly_once() {
+    use yoagent::provider::{MockProvider, ModelConfig};
+    let mut agent =
+        yoagent::agent::Agent::from_provider(MockProvider::text("answer"), ModelConfig::mock())
+            .with_api_key("not-a-real-key");
+    let mut usage = Usage::default();
+    let changes = SessionChanges::new();
+    let before = format::notify_path_calls();
+    let prompt_start = Instant::now();
+    run_prompt_with_changes(&mut agent, "explain", &mut usage, "mock", &changes).await;
+    assert_eq!(format::notify_path_calls() - before, 0);
+    assert!(format::notify_turn_finished(prompt_start.elapsed()));
+    // A second owner call in the same run is a no-op.
+    assert!(!format::notify_turn_finished(prompt_start.elapsed()));
+    assert_eq!(format::notify_path_calls() - before, 1);
+    agent.finish().await;
+}

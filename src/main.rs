@@ -666,7 +666,7 @@ async fn run_single_prompt(
                 )
                 .await;
                 if should_exit_error {
-                    format::maybe_ring_bell(prompt_start.elapsed());
+                    format::notify_turn_finished(prompt_start.elapsed());
                     // Return ignored on purpose: this branch already exits 1.
                     let _ = emit_output(
                         &final_response,
@@ -710,7 +710,7 @@ async fn run_single_prompt(
         )
         .await;
         if should_exit_error {
-            format::maybe_ring_bell(prompt_start.elapsed());
+            format::notify_turn_finished(prompt_start.elapsed());
             // Return ignored on purpose: this branch already exits 1.
             let _ = emit_output(
                 &final_response,
@@ -748,7 +748,7 @@ async fn run_single_prompt(
         .await;
     }
 
-    format::maybe_ring_bell(prompt_start.elapsed());
+    format::notify_turn_finished(prompt_start.elapsed());
     let output_write_failed = emit_output(
         &response,
         &agent_config.model,
@@ -1092,7 +1092,7 @@ async fn run_piped_mode(
         .await;
     }
 
-    format::maybe_ring_bell(prompt_start.elapsed());
+    format::notify_turn_finished(prompt_start.elapsed());
     let output_write_failed = emit_output(
         &response,
         &agent_config.model,
