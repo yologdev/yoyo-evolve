@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1312 --comm… ✓ (1.7s)
+  ▶ $ grep -n "commands_session\|banner\|\"src/cli.rs\"\|DEFAULT\|const .*: usize" tes… ✓ (20ms)
+  ▶ $ sed -n 170,240p src/commands_todo.rs; grep -n "^mod \|^pub mod " src/main.rs | h… ✓ (19ms)
+  ▶ $ grep -n "print_banner\|print_welcome\|fn print_banner" src/*.rs | grep -v "^src/… ✓ (21ms)
+  ▶ $ grep -rn "print_banner(\|Disabled tools\|\"  cwd:\|cwd:   \|Type /help for comma… ✓ (29ms)
+  ▶ $ grep -rln '"/load' src/ ; grep -n '"/load' src/dispatch.rs src/help.rs 2>/dev/nu… ✓ (29ms)
+  ▶ write session_plan/task_01.md (34 lines)  ▶ write session_plan/task_02.md (32 lines)  ▶ write session_plan/issue_responses.md (9 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 36s (9 ✓)
+
+I've written two task files and the issue responses for this session; nothing has been built yet.
+
+Task 1 — #1312, slice 1: keep more than one saved session per directory (session_plan/task_01.md)
+• Each auto-save gets its own file in .yoyo/sessions/, named by UTC time and process id. Two yoyos exiting in the same directory then write to different files and can't overwrite each other.
+• Every session write goes to a temporary file first and is then renamed into place, so a file is never left half-written.
+• The newest 20 sessions are kept, and older ones are deleted together with their todo-list files.
+• .yoyo/last-session.json is still written as the newest copy, so --continue works as before.
+• The new code goes in a new file, src/session_store.rs. commands_session.rs is 1985 lines, close to the 2000-line module limit, so it only gets a few lines of wiring.
+• src/repl.rs is not touched: it is 44 lines from failing the module-size test.
+• The message counts and first-message previews wait for /resume. Nothing would read them yet, and clippy rejects code nothing uses.
+
+Task 2 — #1311, step 2: `--compact-start` (session_plan/task_02.md)
+• Follows @yuanhao's 2026-12-09 decision: the start shows the name and version, one introduction line, and important notices only. The default start stays unchanged.
+• Trust, safety and "this session won't work" notices are printed outside the banner, so they still appear.
+• The implementer must run the binary in a pseudo-terminal and list every start-up line with its verdict (kept or dropped) in the commit body.
+• One line is left for the next slice: the "🔒 Disabled tools" line is printed from agent_builder.rs, which would be a fourth source file. The task says to state this on the ticket rather than hide it.
+
+What waits, and why
+• `/resume` itself needs dispatch.rs, commands.rs and help_data.rs, which don't fit beside the session store under the three-source-file limit per task. Task 1 posts the handoff for it on #1312.
+• The #1202 retry (from revert receipt #1309) is deferred. When it comes back: remove the NEUTERED line from the saved patch first, run the checks with cargo test safety rather than the full suite so the session clock can't cut them off, and port one check per task.
+
+No release this session: v0.7.1 shipped one day ago, so it isn't due.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

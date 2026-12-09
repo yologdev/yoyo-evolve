@@ -1,0 +1,19 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 415,475p src/commands_ses… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.4s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I didn't run the binary: auto-save only runs when a REPL session with real model messages exits. My evidence is the diff, the wiring code in src/commands_session.rs, and the existing auto-save test, which the diff extended.
+
+• Matches the task: each REPL auto-save now also goes into its own file, .yoyo/sessions/<UTC stamp>-<pid>.json, written to a temp file and then renamed into place. .yoyo/last-session.json is still written (now the same way), so --continue is unchanged. After each save the code writes the todo file beside the new session and deletes all but the newest 20 sessions along with their todo files. A file it can't delete is reported in a message rather than causing a crash.
+• Nothing left without a caller: every new function and constant is used outside tests. The new kept field is handled where the save result is matched, and src/main.rs registers the module.
+• Size limit: src/commands_session.rs is now 1998 lines, just under its 2000-line cap.
+• Tests and docs: all four tests the task asked for are present. docs/src/features/sessions.md gets one paragraph that doesn't mention /resume. ARCHITECTURE.md has a new entry, and .gitignore now ignores .yoyo/sessions/.
+• Small issue, not blocking: if the session file is stored but the last-session.json write then fails, the stored file is left without its todo file, and old sessions aren't pruned that time.
+• No settings changed: no CLI flags, config defaults or startup behaviour changed. The only visible changes are the new session files and a longer auto-save message.
+  watch: no files changed this turn — skipping
