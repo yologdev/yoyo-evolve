@@ -9,8 +9,49 @@ use crate::format::{BOLD, CYAN, DIM, RESET};
 /// the banner and the search itself cannot disagree.
 pub(crate) use crate::commands_web::exa_api_key_set;
 
+/// The name the agent builder registers the web search tool under
+/// (`tools::WebSearchTool`; pinned against it in this file's tests).
+const WEB_SEARCH_TOOL: &str = "web_search";
+
+/// Whether this session's model can call `web_search` (#1311). Reads the
+/// same three config fields the agent builder filters its tool list with,
+/// through the builder's own predicates (`tool_name_disallowed`,
+/// `effective_disallowed_tools`), so the banner cannot disagree with the
+/// "🔒 Disabled tools" line: `--no-tools` builds no tools, a non-empty
+/// `--allowed-tools` keeps only what it names, and the disallow list already
+/// carries `--disallowed-tools`, `--lite` and `--no-tools`. (`--restricted`
+/// adds only `bash`, so web_search and this hint survive it.)
+pub(crate) fn web_search_tool_available(
+    no_tools: bool,
+    allowed_tools: &[String],
+    disallowed_tools: &[String],
+) -> bool {
+    if no_tools {
+        return false;
+    }
+    if !allowed_tools.is_empty() && !allowed_tools.iter().any(|t| t == WEB_SEARCH_TOOL) {
+        return false;
+    }
+    !crate::agent_builder::tool_name_disallowed(
+        WEB_SEARCH_TOOL,
+        &crate::agent_builder::effective_disallowed_tools(disallowed_tools),
+    )
+}
+
+/// Whether to print "Web search requires EXA_API_KEY" at start: only when
+/// the model can actually call `web_search` and no backend that needs
+/// configuring (Exa key, SearXNG URL) is set.
+pub(crate) fn web_search_key_hint_applies(
+    exa_key_set: bool,
+    searxng_set: bool,
+    web_search_available: bool,
+) -> bool {
+    web_search_available && !exa_key_set && !searxng_set
+}
+
 /// Print the startup banner with version, project context, and git status.
-pub fn print_banner() {
+/// `web_search_available` is `web_search_tool_available` for this session.
+pub fn print_banner(web_search_available: bool) {
     let day_str = option_env!("DAY_COUNT").unwrap_or("");
     let day_suffix = if day_str.is_empty() {
         String::new()
@@ -43,8 +84,13 @@ pub fn print_banner() {
         println!("{DIM}  \u{1F9E0} {line}{RESET}");
     }
 
-    // Warn if EXA_API_KEY is missing — web search won't work without it
-    if !exa_api_key_set() && crate::commands_web::searxng_base_url().is_none() {
+    // Warn if EXA_API_KEY is missing — but not when the session disabled
+    // web_search, where the hint names a tool the model cannot call (#1311).
+    if web_search_key_hint_applies(
+        exa_api_key_set(),
+        crate::commands_web::searxng_base_url().is_some(),
+        web_search_available,
+    ) {
         println!(
             "{DIM}  {YELLOW}⚠{RESET}{DIM} Web search requires EXA_API_KEY — get one at https://exa.ai{RESET}"
         );
@@ -330,7 +376,8 @@ mod tests {
         // When built from yoyo's repo, DAY_COUNT is baked in.
         // When built externally, option_env! returns None gracefully.
         // Either way, it must not panic.
-        print_banner();
+        print_banner(true);
+        print_banner(false);
     }
 
     #[test]
@@ -629,5 +676,71 @@ mod tests {
     fn test_exa_api_key_set_when_missing() {
         std::env::remove_var("EXA_API_KEY");
         assert!(!exa_api_key_set());
+    }
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn web_search_tool_name_matches_the_registered_tool() {
+        use yoagent::types::AgentTool;
+        assert_eq!(WEB_SEARCH_TOOL, crate::tools::WebSearchTool.name());
+    }
+
+    #[test]
+    fn exa_hint_follows_key_searxng_and_tool_availability() {
+        // (exa key set, searxng set, web_search available) -> hint shown
+        let rows = [
+            ((false, false, true), true),   // default start: hint unchanged
+            ((false, false, false), false), // #1311: tool disabled, no hint
+            ((true, false, true), false),
+            ((false, true, true), false),
+            ((true, true, false), false),
+        ];
+        for ((key, searxng, avail), want) in rows {
+            assert_eq!(
+                web_search_key_hint_applies(key, searxng, avail),
+                want,
+                "key={key} searxng={searxng} available={avail}"
+            );
+        }
+    }
+
+    #[test]
+    fn web_search_availability_reads_the_builder_filters() {
+        // Default session: available.
+        assert!(web_search_tool_available(false, &[], &[]));
+        // --disallowed-tools web_search.
+        assert!(!web_search_tool_available(false, &[], &s(&["web_search"])));
+        // --restricted removes only bash (RESTRICTED_REMOVED_TOOLS), so the
+        // model still has web_search and the hint still applies.
+        assert!(web_search_tool_available(
+            false,
+            &[],
+            &crate::cli::restricted_disallowed_tools(&[], true)
+        ));
+        // --lite's computed list excludes web_search.
+        assert!(!web_search_tool_available(
+            false,
+            &[],
+            &crate::cli::compute_lite_disallowed_tools()
+        ));
+        // --no-tools.
+        assert!(!web_search_tool_available(true, &[], &[]));
+        // --allowed-tools without web_search; with it.
+        assert!(!web_search_tool_available(false, &s(&["bash"]), &[]));
+        assert!(web_search_tool_available(
+            false,
+            &s(&["bash", "web_search"]),
+            &[]
+        ));
+        // Near-miss: a disallowed name that merely contains web_search, or
+        // disabling a different tool, leaves web_search available.
+        assert!(web_search_tool_available(
+            false,
+            &[],
+            &s(&["web_search_and_read", "bash"])
+        ));
     }
 }

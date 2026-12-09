@@ -16,6 +16,9 @@ The first of these that is set wins:
 3. **Neither** — yoyo scrapes DuckDuckGo's HTML page. No key is needed, but
    DuckDuckGo often answers automated requests from datacenter, VPN or shared
    IPs with a bot challenge. yoyo reports that as an error, not as "no results".
+   With neither set, the REPL prints a reminder about `EXA_API_KEY` at start,
+   unless the session cannot use `web_search` (`--disallowed-tools web_search`,
+   `--lite`, `--no-tools`, or an `--allowed-tools` list that leaves it out).
 
 An empty value counts as unset. The `web_search` tool description the model
 reads names the source in use (for SearXNG, the instance's host), so the model

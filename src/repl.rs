@@ -870,7 +870,11 @@ fn print_startup_info(agent_config: &AgentConfig, repl_config: &ReplConfig) {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "(unknown)".to_string());
 
-    print_banner();
+    print_banner(crate::banner::web_search_tool_available(
+        agent_config.no_tools,
+        &agent_config.allowed_tools,
+        &agent_config.disallowed_tools,
+    ));
     if agent_config.provider != "anthropic" {
         println!("{DIM}  provider: {}{RESET}", agent_config.provider);
     }
