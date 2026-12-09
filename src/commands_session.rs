@@ -6,6 +6,7 @@ use crate::prompt_utils::{
     format_context_summary, search_messages, summarize_context_topics, summarize_message,
 };
 
+use crate::session_store::Kept;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use yoagent::agent::Agent;
@@ -407,7 +408,7 @@ pub fn auto_save_on_exit(agent: &Agent) {
 #[derive(Debug)]
 enum AutoSaveOutcome {
     NothingToSave,
-    Saved { message_count: usize },
+    Saved { message_count: usize, kept: Kept },
     Failed { path: String, err: String },
 }
 
@@ -416,15 +417,22 @@ enum AutoSaveOutcome {
 fn auto_save_on_exit_in(agent: &Agent, root: &std::path::Path) {
     match auto_save_on_exit_result(agent, root) {
         AutoSaveOutcome::NothingToSave => {}
-        AutoSaveOutcome::Saved { message_count } => {
+        AutoSaveOutcome::Saved {
+            message_count,
+            kept,
+        } => {
+            let kept_as = crate::session_store::kept_label(&kept);
             eprintln!(
-                "{DIM}  session auto-saved to {AUTO_SAVE_SESSION_PATH} ({message_count} messages){RESET}"
+                "{DIM}  session auto-saved to {AUTO_SAVE_SESSION_PATH} ({message_count} messages{kept_as}){RESET}"
             );
             // #1005: the /todo list is session state; it rides beside the session.
             if let Some(w) =
                 crate::commands_todo::save_session_todos(&root.join(AUTO_SAVE_SESSION_PATH))
             {
                 eprintln!("{w}");
+            }
+            for note in crate::session_store::after_store(root, &kept) {
+                eprintln!("{DIM}  {note}{RESET}");
             }
         }
         AutoSaveOutcome::Failed { path, err } => {
@@ -450,9 +458,12 @@ fn auto_save_on_exit_result(agent: &Agent, root: &std::path::Path) -> AutoSaveOu
     };
     // Ensure .yoyo/ directory exists; a failure here surfaces via the write below.
     let _ = std::fs::create_dir_all(root.join(".yoyo"));
-    match std::fs::write(&save_path, &json) {
+    // #1312: each session also gets its own file in .yoyo/sessions/.
+    let kept = crate::session_store::store_session(root, &json);
+    match crate::session_store::write_atomic(&save_path, json.as_bytes()) {
         Ok(()) => AutoSaveOutcome::Saved {
             message_count: agent.messages().len(),
+            kept,
         },
         Err(e) => AutoSaveOutcome::Failed {
             path: save_path.display().to_string(),
@@ -1432,8 +1443,10 @@ mod tests {
 
         let agent = agent_with_one_message();
         match auto_save_on_exit_result(&agent, tmp_dir.path()) {
-            AutoSaveOutcome::Saved { message_count } => {
+            AutoSaveOutcome::Saved { message_count, .. } => {
                 assert_eq!(message_count, 1);
+                let store = tmp_dir.path().join(".yoyo/sessions");
+                assert_eq!(std::fs::read_dir(store).unwrap().count(), 1);
                 assert!(
                     tmp_dir.path().join(AUTO_SAVE_SESSION_PATH).exists(),
                     "auto-save file should exist after a Saved outcome"

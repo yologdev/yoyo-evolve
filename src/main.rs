@@ -221,6 +221,7 @@ mod restricted;
 mod rtk;
 mod safety;
 mod session;
+mod session_store;
 mod setup;
 mod sigpipe_safe_write;
 mod skill_fence;

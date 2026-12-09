@@ -6,6 +6,8 @@ yoyo can save and load conversations, letting you resume where you left off.
 
 yoyo **automatically saves your conversation** to `.yoyo/last-session.json` every time you exit the REPL — whether via `/quit`, `/exit`, `Ctrl-D`, or even unexpected termination. No flags needed.
 
+Each auto-save is also kept as its own file in `.yoyo/sessions/`, named for the UTC time and process id it was saved at (for example `.yoyo/sessions/20261209T220005-4242.json`). The newest 20 are kept per directory; older ones, and their `.todos.json` files, are deleted on the next auto-save. `.yoyo/last-session.json` is always a copy of the newest one, and it is what `--continue` loads. Every auto-save file is written to a temporary file first and renamed into place, so an interrupted save never leaves a half-written session, and two yoyos exiting in the same directory each keep their own file.
+
 If a previous session is detected on startup, yoyo prints a hint:
 
 ```
