@@ -88,6 +88,7 @@ mod commands_plan;
 mod commands_project;
 mod commands_refactor;
 mod commands_rename;
+mod commands_resume;
 mod commands_retry;
 mod commands_revisit;
 mod commands_risk;

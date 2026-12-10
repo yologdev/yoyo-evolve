@@ -213,6 +213,7 @@ fn test_route_session_commands() {
     assert_eq!(route_command("/save"), CommandRoute::Save);
     assert_eq!(route_command("/save mysession"), CommandRoute::Save);
     assert_eq!(route_command("/load"), CommandRoute::Load);
+    assert_eq!(route_command("/resume 2"), CommandRoute::Resume);
     assert_eq!(route_command("/load mysession"), CommandRoute::Load);
     assert_eq!(route_command("/stash"), CommandRoute::Stash);
     assert_eq!(route_command("/stash push"), CommandRoute::Stash);

@@ -177,6 +177,7 @@ The `/teach` command toggles teach mode on or off. When teach mode is active, yo
 |---------|-------------|
 | `/save [path] [--force]` | Save conversation to a file (default: `yoyo-session.json`). Replaces an existing file only if this yoyo process saved or loaded it; any other existing file needs `--force` |
 | `/load [path]` | Load conversation from a file (default: `yoyo-session.json`) |
+| `/resume [n]` | List this directory's saved sessions (`.yoyo/sessions/`, newest first), or keep the current conversation and restore session n |
 | `/export [path] [--force]` | Export the conversation as readable markdown (default: `conversation.md`). Refuses to overwrite an existing file and writes nothing unless `--force` is given; a directory is always refused |
 
 See [Session Persistence](../features/sessions.md) for details.

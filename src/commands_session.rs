@@ -587,28 +587,28 @@ pub fn handle_load(agent: &mut Agent, input: &str) {
     } else {
         path
     };
-    match std::fs::read_to_string(path) {
-        Ok(json) => match agent.restore_messages(&json) {
-            Ok(_) => {
-                record_own_session_file(path);
-                println!(
-                    "{DIM}  (session loaded from {path}, {} messages){RESET}\n",
-                    agent.messages().len()
-                );
-                // #1005: the /todo list comes back with the session it was saved with.
-                if let Some(w) =
-                    crate::commands_todo::restore_session_todos(std::path::Path::new(path))
-                {
-                    eprintln!("{w}");
-                }
-            }
-            Err(e) => eprintln!("{RED}  error parsing: {e}{RESET}\n"),
-        },
-        Err(e) => eprintln!("{RED}  error reading {path}: {e}{RESET}\n"),
-    }
+    load_session_from(agent, path);
 }
 
-// ── /history ─────────────────────────────────────────────────────────────
+/// The one restore path: `/load` and `/resume <n>` (#1312) both come here.
+/// Replaces the conversation and the /todo list; true when it restored.
+pub fn load_session_from(agent: &mut Agent, path: &str) -> bool {
+    let restored = std::fs::read_to_string(path)
+        .map_err(|e| format!("error reading {path}: {e}"))
+        .and_then(|j| (agent.restore_messages(&j)).map_err(|e| format!("error parsing: {e}")));
+    if let Err(e) = restored {
+        eprintln!("{RED}  {e}{RESET}\n");
+        return false;
+    }
+    record_own_session_file(path);
+    let n = agent.messages().len();
+    println!("{DIM}  (session loaded from {path}, {n} messages){RESET}\n");
+    // #1005: the /todo list comes back with the session it was saved with.
+    if let Some(w) = crate::commands_todo::restore_session_todos(std::path::Path::new(path)) {
+        eprintln!("{w}");
+    }
+    true
+}
 
 pub fn handle_history(agent: &Agent) {
     let messages = agent.messages();

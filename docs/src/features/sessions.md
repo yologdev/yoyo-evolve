@@ -8,6 +8,20 @@ yoyo **automatically saves your conversation** to `.yoyo/last-session.json` ever
 
 Each auto-save is also kept as its own file in `.yoyo/sessions/`, named for the UTC time and process id it was saved at (for example `.yoyo/sessions/20261209T220005-4242.json`). The newest 20 are kept per directory; older ones, and their `.todos.json` files, are deleted on the next auto-save. `.yoyo/last-session.json` is always a copy of the newest one, and it is what `--continue` loads. Every auto-save file is written to a temporary file first and renamed into place, so an interrupted save never leaves a half-written session, and two yoyos exiting in the same directory each keep their own file.
 
+## Picking an earlier session with /resume
+
+`/resume` lists this directory's kept sessions, newest first, with how long ago each was saved, its message count and its first user line:
+
+```
+/resume
+  Saved sessions in .yoyo/sessions/, newest first:
+    1. 3h ago · 24 messages · fix the failing parser test
+    2. 1d ago · 6 messages · explain the build script
+  /resume <n> restores one (the current conversation is kept here first).
+```
+
+`/resume <n>` restores session `n` from that list (or `/resume <file name>`, with or without `.json`, picks it by name), together with its `/todo` list, through the same code `/load` uses. If the current conversation has any messages it is first kept as a new file in `.yoyo/sessions/` (yoyo prints its name), so a resume never loses work; if that save fails, nothing is restored. A bare `/resume` never restores anything, even when there is only one session. A file that can't be parsed is listed as `(unreadable — skipped)` and can't be picked, and a number that isn't on the list changes nothing. `/resume` does not write `.yoyo/last-session.json`; that stays the newest exit save, which `--continue` reads. To restore a session file kept elsewhere, use `/load <path>`.
+
 If a previous session is detected on startup, yoyo prints a hint:
 
 ```
@@ -71,7 +85,7 @@ Sessions are stored as JSON files containing the conversation message history. T
 
 ### The `/todo` list travels with the session
 
-The `/todo` list is session state, so it is saved and restored with the conversation. Every save path (`/save`, auto-save on exit, `--save-session`) writes the list to a sibling file named after the session with a `.todos.json` extension: `.yoyo/last-session.json` gets `.yoyo/last-session.todos.json`, and `yoyo-session.json` gets `yoyo-session.todos.json`. Every resume path (`/load`, `--continue`) reads it back, with the same IDs, descriptions and statuses.
+The `/todo` list is session state, so it is saved and restored with the conversation. Every save path (`/save`, auto-save on exit, `--save-session`) writes the list to a sibling file named after the session with a `.todos.json` extension: `.yoyo/last-session.json` gets `.yoyo/last-session.todos.json`, and `yoyo-session.json` gets `yoyo-session.todos.json`. Every resume path (`/load`, `/resume <n>`, `--continue`) reads it back, with the same IDs, descriptions and statuses.
 
 - Loading a session **replaces** the current list. A session saved before this existed, or saved with an empty list, has no sibling file and resumes with an empty list.
 - Saving with an empty list writes no sibling file and removes a stale one left at the same path, so old items can't come back.

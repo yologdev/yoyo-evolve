@@ -71,6 +71,28 @@ pub fn session_file_name(unix_secs: u64, pid: u32) -> String {
     format!("{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}-{pid}.json")
 }
 
+/// Seconds since the epoch encoded in a store file name's leading
+/// `yyyymmddTHHMMSS` stamp (the inverse of [`session_file_name`]), or `None`
+/// when the name doesn't start with one (a file someone renamed or dropped in).
+pub fn stamp_secs(file_name: &str) -> Option<u64> {
+    let num = |a: usize, b: usize| file_name.get(a..b)?.parse::<i64>().ok();
+    if file_name.get(8..9)? != "T" {
+        return None;
+    }
+    let (y, m, d) = (num(0, 4)?, num(4, 6)?, num(6, 8)?);
+    let (h, mi, s) = (num(9, 11)?, num(11, 13)?, num(13, 15)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 59 {
+        return None;
+    }
+    // Howard Hinnant's `days_from_civil`, the inverse of `civil_from_days`.
+    let yy = if m <= 2 { y - 1 } else { y };
+    let era = if yy >= 0 { yy } else { yy - 399 } / 400;
+    let yoe = yy - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    u64::try_from(days * 86_400 + h * 3600 + mi * 60 + s).ok()
+}
+
 /// Write `json` as a new session file in the store under `name`. If that
 /// name is already taken (the same process saving twice in one second), a
 /// `-<n>` suffix is added so an earlier session is never overwritten; the
@@ -100,7 +122,7 @@ pub fn store_session(root: &Path, json: &str) -> Result<PathBuf, String> {
 
 /// Session files in the store, newest first. Todo sidecars (`*.todos.json`)
 /// and temp files (`*.tmp.*`) are not sessions and are excluded.
-fn session_files_newest_first(root: &Path) -> Vec<PathBuf> {
+pub fn session_files_newest_first(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(root.join(SESSIONS_DIR)) else {
         return Vec::new();
     };
@@ -203,6 +225,30 @@ mod tests {
             session_file_name(1_709_251_199, 7),
             "20240229T235959-7.json"
         );
+    }
+
+    #[test]
+    fn stamp_secs_inverts_session_file_name() {
+        for secs in [0, 1_709_251_199, 1_796_853_605, 4_102_444_799] {
+            assert_eq!(
+                stamp_secs(&session_file_name(secs, 7)),
+                Some(secs),
+                "{secs}"
+            );
+        }
+        // A same-second re-save's "-1" suffix doesn't change the stamp.
+        assert_eq!(
+            stamp_secs("20261209T220005-4242-1.json"),
+            Some(1_796_853_605)
+        );
+        for bad in [
+            "notes.json",
+            "20261309T000000-1.json",
+            "2026120xT000000-1.json",
+            "ü",
+        ] {
+            assert_eq!(stamp_secs(bad), None, "{bad}");
+        }
     }
 
     #[test]

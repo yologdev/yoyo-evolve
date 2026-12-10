@@ -530,6 +530,10 @@ pub fn cli_help_text() -> String {
         "    /save [path]       Save session to file (--force to replace)"
     );
     let _ = writeln!(s, "    /load [path]       Load session from file");
+    let _ = writeln!(
+        s,
+        "    /resume [n]        List or restore this directory's saved sessions"
+    );
     let _ = writeln!(s, "    /retry             Re-send the last user input");
     let _ = writeln!(s, "    /status            Show session info");
     let _ = writeln!(
@@ -890,6 +894,7 @@ pub fn help_text() -> String {
     out.push_str("  /compact           Compact conversation to save context space\n");
     out.push_str("  /save [path]       Save session to file (default: yoyo-session.json)\n");
     out.push_str("  /load [path]       Load session from file\n");
+    out.push_str("  /resume [n]        List or restore this directory's saved sessions\n");
     out.push_str("  /retry             Re-send the last user input\n");
     out.push_str("  /status            Show session info\n");
     out.push_str("  /tokens            Show token usage and context window\n");
@@ -1253,6 +1258,7 @@ mod tests {
             "/compact",
             "/save",
             "/load",
+            "/resume",
             "/retry",
             "/status",
             "/tokens",

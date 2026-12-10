@@ -461,6 +461,19 @@ pub fn command_help(cmd: &str) -> Option<&'static str> {
              \x20 /load\n\
              \x20 /load my-debug-session.json",
         ),
+        "resume" => Some(
+            "/resume [n] — Pick a saved session of this directory\n\n\
+             Usage:\n\
+             \x20 /resume            List .yoyo/sessions/, newest first\n\
+             \x20 /resume <n>        Restore session n from that list\n\
+             \x20 /resume <file>     Restore it by file name (.json optional)\n\n\
+             Every REPL exit keeps its session in .yoyo/sessions/ (newest 20).\n\
+             /resume <n> first keeps the current conversation there, then\n\
+             restores session n and its /todo list, the way /load does.\n\n\
+             Examples:\n\
+             \x20 /resume\n\
+             \x20 /resume 2",
+        ),
         "diff" => Some(
             "/diff [options] [file|ref] — Show git changes\n\n\
              Usage:\n\
@@ -1455,6 +1468,7 @@ pub fn command_short_description(cmd: &str) -> Option<&'static str> {
         "jump" => Some("Restore conversation to a bookmark"),
         "lint" => Some("Run project linter (pedantic/strict/fix subcommands)"),
         "load" => Some("Load session from file"),
+        "resume" => Some("List or restore this directory's saved sessions"),
         "loop" => Some("Repeat a prompt in a polling loop"),
         "map" => Some("Show project symbol map"),
         "mcp" => Some("List and manage MCP server connections"),

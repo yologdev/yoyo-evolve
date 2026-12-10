@@ -44,6 +44,7 @@ pub(crate) enum CommandRoute {
     Think,
     Save,
     Load,
+    Resume,
     Stash,
     Rewind,
     Fork,
@@ -228,6 +229,7 @@ fn route_command_prefix(input: &str) -> CommandRoute {
             "think" => CommandRoute::Think,
             "save" => CommandRoute::Save,
             "load" => CommandRoute::Load,
+            "resume" => CommandRoute::Resume,
             "stash" => CommandRoute::Stash,
             "rewind" => CommandRoute::Rewind,
             "fork" => CommandRoute::Fork,
@@ -579,6 +581,12 @@ async fn dispatch_session_command(
         CommandRoute::Load => {
             commands::handle_load(ctx.agent, ctx.input);
             reset_compact_thrash();
+            Some(CommandResult::Continue)
+        }
+        CommandRoute::Resume => {
+            if crate::commands_resume::handle_resume(ctx.agent, ctx.input) {
+                reset_compact_thrash();
+            }
             Some(CommandResult::Continue)
         }
         CommandRoute::Stash => {
@@ -1370,6 +1378,7 @@ pub(crate) async fn dispatch_command(ctx: &mut DispatchContext<'_>) -> CommandRe
         // Session/conversation commands are handled by dispatch_session_command above.
         CommandRoute::Save
         | CommandRoute::Load
+        | CommandRoute::Resume
         | CommandRoute::Stash
         | CommandRoute::Rewind
         | CommandRoute::Fork
