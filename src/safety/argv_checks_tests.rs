@@ -596,3 +596,88 @@ fn firewall_reasons_keep_the_text_checks_words() {
         assert_eq!(want, words);
     }
 }
+
+/// #1202 step 3, sixth slice (Day 285): `systemctl mask`. Census rows,
+/// including misses the deleted text check had: options before the verb
+/// (`--now mask`, `--user mask`, `-H host mask`, `-- mask`), and a quoted
+/// `ssh` body. Runners in front of systemctl keep asking, as they did.
+const SYSTEMCTL_MASK_MUST_FLAG: &[&str] = &[
+    "systemctl mask nginx",
+    "sudo systemctl mask sshd",
+    "sudo systemctl mask --now x",
+    "systemctl mask",
+    "systemctl mask\tnginx",
+    "systemctl --now mask nginx",
+    "systemctl mask --now nginx",
+    "systemctl --runtime mask nginx",
+    "systemctl -q mask nginx",
+    "systemctl --root /mnt mask nginx",
+    "systemctl --root=/mnt mask nginx",
+    "systemctl --user mask foo",
+    "systemctl -H host mask x",
+    "systemctl -t service mask x",
+    "systemctl -- mask x",
+    "/usr/bin/systemctl mask nginx",
+    "env FOO=1 systemctl mask x",
+    "timeout 5 systemctl mask x",
+    "$(systemctl mask x)",
+    "echo `systemctl mask sshd`",
+    "bash -c 'systemctl mask x'",
+    "echo systemctl mask x | sh",
+    "if true; then systemctl mask x; fi",
+    "ssh host systemctl mask x",
+    "ssh host 'systemctl mask x'",
+    "xargs systemctl mask < units",
+    "kubectl exec pod -- systemctl mask x",
+];
+
+/// Other verbs, a unit or option value named `mask`, mentions, and words
+/// that are not systemctl's `mask` verb.
+const SYSTEMCTL_MASK_MUST_PASS: &[&str] = &[
+    "systemctl unmask nginx",
+    "systemctl status nginx",
+    "systemctl status mask",
+    "systemctl status --no-pager mask",
+    "systemctl mask-something",
+    "systemctl MASK nginx",
+    "mysystemctl mask x",
+    "systemctl status x | grep mask",
+    "systemctl list-unit-files | grep mask",
+    "systemctl list-unit-files --state=masked",
+    "echo systemctl mask x",
+    "echo \"systemctl mask x\"",
+    "git commit -m \"systemctl mask x\"",
+];
+
+#[test]
+fn systemctl_mask_is_judged_on_argv() {
+    let missed: Vec<&str> = SYSTEMCTL_MASK_MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).as_deref() != Some(SYSTEMCTL_MASK_REASON))
+        .collect();
+    assert!(missed.is_empty(), "argv check missed: {missed:?}");
+    let flagged: Vec<(&str, String)> = SYSTEMCTL_MASK_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(flagged.is_empty(), "near-misses flagged: {flagged:?}");
+    for c in SYSTEMCTL_MASK_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in SYSTEMCTL_MASK_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+}
+
+#[test]
+fn systemctl_mask_reason_keeps_the_text_checks_words() {
+    assert_eq!(
+        argv_check_command("systemctl --now mask x").as_deref(),
+        Some(SYSTEMCTL_MASK_REASON)
+    );
+    assert_eq!(
+        SYSTEMCTL_MASK_REASON,
+        "Masking system service via systemctl: makes service permanently unstartable"
+    );
+}

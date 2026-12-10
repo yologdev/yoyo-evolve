@@ -569,6 +569,7 @@ Beyond pattern matching, yoyo has a built-in safety analyzer that detects catego
 | Discarding uncommitted edits in bulk | `git checkout -- .`, `git checkout --force main`, `git restore .` (a named file such as `git checkout -- src/a.rs`, and `git restore --staged .`, which only unstages, are not flagged) |
 | Removing every scheduled job | `crontab -r`, `crontab -ir`, `sudo crontab -u bob -r` (`crontab -l`, `crontab -e` and installing a file are not flagged) |
 | Flushing or disabling the firewall | `iptables -F`, `iptables -vF`, `ip6tables --flush`, `iptables -X`, `nft flush ruleset`, `sudo ufw disable` (`iptables -L -x`, `iptables -A INPUT -f -j DROP` and `ufw status` are not flagged) |
+| Masking a system service | `systemctl mask nginx`, `sudo systemctl --now mask sshd`, `systemctl --user mask foo`, `ssh host systemctl mask x` (`systemctl unmask`, `systemctl status mask` and `systemctl list-unit-files \| grep mask` are not flagged) |
 | Permission changes | `chmod -R 777`, `chown -R` on system dirs |
 | File overwrites | `> /etc/passwd`, `> ~/.bashrc` |
 | System commands | `shutdown`, `reboot`, `halt` |

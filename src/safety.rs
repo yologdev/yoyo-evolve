@@ -73,7 +73,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_find_destruction,
     check_standalone_destruction,
     check_tee_to_sensitive_paths,
-    check_systemctl_mask,
     check_append_to_critical_files,
     check_download_to_system_path,
     check_pipe_to_interpreter,
@@ -1252,28 +1251,6 @@ fn check_tee_to_sensitive_paths(cmd: &str, _cmd_lower: &str) -> Option<String> {
         search_from = abs_pos + 4;
     }
 
-    None
-}
-
-/// Check for `systemctl mask` which permanently prevents a service from starting.
-///
-/// This is more destructive than `systemctl stop` or `systemctl disable` because
-/// `mask` replaces the unit file with a symlink to /dev/null, making the service
-/// impossible to start even manually until explicitly unmasked.
-fn check_systemctl_mask(_cmd: &str, cmd_lower: &str) -> Option<String> {
-    if let Some(pos) = cmd_lower.find("systemctl mask") {
-        if is_at_word_boundary(cmd_lower, pos) {
-            // Make sure "mask" is a complete word (not "mask-something")
-            let after_mask = &cmd_lower[pos + "systemctl mask".len()..];
-            if after_mask.is_empty() || after_mask.starts_with(' ') || after_mask.starts_with('\t')
-            {
-                return Some(
-                    "Masking system service via systemctl: makes service permanently unstartable"
-                        .into(),
-                );
-            }
-        }
-    }
     None
 }
 

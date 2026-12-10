@@ -147,12 +147,175 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
 }
 
 /// Every argv family: recursive rm, git's history- and edit-discarding
-/// forms, `crontab -r`, then a firewall flush or disable.
+/// forms, `crontab -r`, a firewall flush or disable, then `systemctl mask`.
 fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
     rm_reason(argv, pwd_trusted)
         .or_else(|| git_reason(argv))
         .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
         .or_else(|| firewall_reason(argv).map(str::to_string))
+        .or_else(|| systemctl_mask_reason(argv).map(str::to_string))
+}
+
+/// The deleted text check's words, kept so the prompt reads the same.
+pub(super) const SYSTEMCTL_MASK_REASON: &str =
+    "Masking system service via systemctl: makes service permanently unstartable";
+
+/// #1202 step 3, sixth slice (Day 285): `systemctl` (any path) whose verb is
+/// `mask`. The word `systemctl` is looked for anywhere in the argv, not only
+/// as the program, because the deleted text check matched it anywhere and
+/// a runner in front of it still masks a unit somewhere: `ssh host
+/// systemctl mask x`, `xargs systemctl mask`, `find … -exec systemctl mask
+/// {} ;`, `kubectl exec pod -- systemctl mask x`. No other argv family steps
+/// into runners; this one keeps the text check's reach instead of opening
+/// that gap. An `echo`/`printf` is left to `printed_rm`, which knows whether
+/// its output is run.
+fn systemctl_mask_reason(argv: &[String]) -> Option<&'static str> {
+    if matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+        return None;
+    }
+    (0..argv.len())
+        .any(|k| base(&argv[k]) == "systemctl" && systemctl_masks(&argv[k + 1..]))
+        .then_some(SYSTEMCTL_MASK_REASON)
+}
+
+/// systemctl's verbs other than `mask` (systemd 256's `systemctl --help`).
+const SYSTEMCTL_OTHER_VERBS: &[&str] = &[
+    "list-units",
+    "list-automounts",
+    "list-paths",
+    "list-sockets",
+    "list-timers",
+    "is-active",
+    "is-failed",
+    "status",
+    "show",
+    "cat",
+    "help",
+    "list-dependencies",
+    "start",
+    "stop",
+    "reload",
+    "restart",
+    "try-restart",
+    "reload-or-restart",
+    "try-reload-or-restart",
+    "isolate",
+    "kill",
+    "clean",
+    "freeze",
+    "thaw",
+    "set-property",
+    "bind",
+    "mount-image",
+    "service-log-level",
+    "service-log-target",
+    "reset-failed",
+    "whoami",
+    "list-unit-files",
+    "enable",
+    "disable",
+    "reenable",
+    "preset",
+    "preset-all",
+    "is-enabled",
+    "unmask",
+    "link",
+    "revert",
+    "add-wants",
+    "add-requires",
+    "edit",
+    "get-default",
+    "set-default",
+    "list-machines",
+    "list-jobs",
+    "cancel",
+    "show-environment",
+    "set-environment",
+    "unset-environment",
+    "import-environment",
+    "daemon-reload",
+    "daemon-reexec",
+    "log-level",
+    "log-target",
+    "service-watchdogs",
+    "is-system-running",
+    "default",
+    "rescue",
+    "emergency",
+    "halt",
+    "poweroff",
+    "reboot",
+    "kexec",
+    "soft-reboot",
+    "exit",
+    "switch-root",
+    "sleep",
+    "suspend",
+    "hibernate",
+    "hybrid-sleep",
+    "suspend-then-hibernate",
+];
+
+/// Whether systemctl's arguments (after the program word) name the verb
+/// `mask`. systemctl permutes its options, so the verb is the first word that
+/// is not an option or an option's value: `--now mask x`, `mask --now x`,
+/// `--root /mnt mask x`, `-H host mask x`, `-- mask x`. A positional word that
+/// is neither `mask` nor a known verb may be the value of an option this list
+/// does not know, so the scan goes on past it (asking is the safe direction);
+/// a known verb ends it, so `status mask` (a unit named `mask`) passes. Verbs
+/// are case-sensitive, as systemctl's are (`MASK` is an unknown verb).
+fn systemctl_masks(args: &[String]) -> bool {
+    // Options whose value may be the next word (long form without `=`).
+    const LONG_VALUE_OPTS: &[&str] = &[
+        "--type",
+        "--state",
+        "--property",
+        "--signal",
+        "--host",
+        "--machine",
+        "--lines",
+        "--output",
+        "--job-mode",
+        "--kill-whom",
+        "--kill-value",
+        "--what",
+        "--root",
+        "--image",
+        "--image-policy",
+        "--preset-mode",
+        "--reboot-argument",
+        "--timestamp",
+        "--check-inhibitors",
+        "--boot-loader-entry",
+        "--boot-loader-menu",
+        "--when",
+        "--message",
+        "--drop-in",
+    ];
+    const SHORT_VALUE_LETTERS: &[char] = &['t', 's', 'p', 'P', 'H', 'M', 'n', 'o'];
+    let (mut skip_value, mut opts_done) = (false, false);
+    for a in args {
+        if skip_value {
+            skip_value = false;
+        } else if !opts_done && a == "--" {
+            opts_done = true;
+        } else if !opts_done && a.starts_with("--") {
+            skip_value = !a.contains('=') && LONG_VALUE_OPTS.contains(&a.as_str());
+        } else if !opts_done && a.starts_with('-') && a.len() > 1 {
+            // Letters after a value-taking letter are its value (`-tservice`);
+            // a value-taking letter last in the cluster takes the next word.
+            skip_value = a
+                .chars()
+                .skip(1)
+                .position(|c| SHORT_VALUE_LETTERS.contains(&c))
+                .is_some_and(|i| i + 2 == a.chars().count());
+        } else if a == "mask" {
+            return true;
+        } else if SYSTEMCTL_OTHER_VERBS.contains(&a.as_str()) {
+            return false;
+        }
+    }
+    false
 }
 
 /// The deleted text check's words, kept so the prompt reads the same.

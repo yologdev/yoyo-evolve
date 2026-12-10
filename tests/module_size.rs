@@ -695,7 +695,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // would also be refused. The message belongs beside the detector whose
     // reason string it classifies; splitting them would create the second
     // matcher this deliberately avoids.
-    ("src/safety.rs", 4580), // Day 285 (00:36): -56, #1202 step 3: check_firewall_flush deleted, now firewall_reason in src/safety/argv_checks.rs. Day 282 (13:49): -60 since, #1202 step 3: check_git_force (-35) and check_crontab_removal (-25) deleted, both now argv checks. Day 281 (12:52): -216, #1202 step 3: the text rm heuristic (`check_rm_destruction`, `scan_rm_destruction`, `normalise_rm_command_words`) deleted; the argv check in src/safety/argv_checks.rs replaces it
+    ("src/safety.rs", 4557), // Day 285 (19:12): -23, #1202 step 3: check_systemctl_mask deleted, now systemctl_mask_reason in src/safety/argv_checks.rs. Day 285 (00:36): -56, #1202 step 3: check_firewall_flush deleted, now firewall_reason in src/safety/argv_checks.rs. Day 282 (13:49): -60 since, #1202 step 3: check_git_force (-35) and check_crontab_removal (-25) deleted, both now argv checks. Day 281 (12:52): -216, #1202 step 3: the text rm heuristic (`check_rm_destruction`, `scan_rm_destruction`, `normalise_rm_command_words`) deleted; the argv check in src/safety/argv_checks.rs replaces it
     // Day 175 (#816): first entry for this file — 1882 → 2067, +185. The setup
     // wizard becomes the second and third consumer of the #735 shadow/demotion
     // guard family (which had exactly one: `/config set`), so both of its save
