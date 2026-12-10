@@ -123,6 +123,7 @@ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
         match unwrap_wrappers(&words, depth) {
             Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
                 .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
+                .or_else(|| nft_stdin_flush(&argv, cmd))
                 .map(Found::Match),
             Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
             Unwrapped::Nothing => None,
@@ -140,17 +141,116 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<St
     if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
         return None;
     }
-    (1..argv.len())
-        .filter(|&k| matches!(base(&argv[k]), "rm" | "git" | "crontab"))
-        .find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+    // Every family in `argv_reason` keys on its first word's program name,
+    // so trying each suffix finds exactly the printed commands it knows.
+    (1..argv.len()).find_map(|k| argv_reason(&argv[k..], pwd_trusted))
 }
 
 /// Every argv family: recursive rm, git's history- and edit-discarding
-/// forms, then `crontab -r`.
+/// forms, `crontab -r`, then a firewall flush or disable.
 fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
     rm_reason(argv, pwd_trusted)
         .or_else(|| git_reason(argv))
         .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
+        .or_else(|| firewall_reason(argv).map(str::to_string))
+}
+
+/// The deleted text check's words, kept so the prompt reads the same.
+pub(super) const IPTABLES_LONG_REASON: &str = "Firewall flush: 'iptables --flush/--delete-chain' \
+     removes firewall rules, leaving the system unprotected";
+pub(super) const IPTABLES_SHORT_REASON: &str =
+    "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected";
+pub(super) const IP6TABLES_LONG_REASON: &str =
+    "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules";
+pub(super) const IP6TABLES_SHORT_REASON: &str =
+    "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules";
+pub(super) const NFT_FLUSH_REASON: &str =
+    "Firewall flush: 'nft flush ruleset' removes all nftables rules";
+pub(super) const UFW_DISABLE_REASON: &str =
+    "Firewall disable: 'ufw disable' turns off the firewall entirely";
+
+/// #1202 step 3, fifth slice (Day 285): `iptables`/`ip6tables` (and their `-legacy`
+/// and `-nft` builds) flushing rules or deleting chains, `nft flush
+/// ruleset`, and `ufw disable`. Same scope as the deleted text check:
+/// iptables `-F`/`--flush`/`-X`/`--delete-chain`, ip6tables
+/// `-F`/`--flush` only. Short flags are case-sensitive here (`-f` is
+/// iptables' fragment match, `-x` its exact-numbers flag) and are found in
+/// any cluster (`-vF`); letters after a value-taking letter are its value
+/// (`-tF` names a table `F`).
+fn firewall_reason(argv: &[String]) -> Option<&'static str> {
+    let (prog, args) = argv.split_first()?;
+    let family = base(prog)
+        .strip_suffix("-legacy")
+        .or_else(|| base(prog).strip_suffix("-nft"))
+        .unwrap_or(base(prog));
+    match family {
+        "iptables" | "ip6tables" => {
+            let v6 = family == "ip6tables";
+            // iptables' short options that take a value, required or optional.
+            const VALUE_LETTERS: &[char] = &[
+                'A', 'C', 'D', 'R', 'I', 'L', 'S', 'M', 'F', 'Z', 'N', 'X', 'E', 'P', 'o', 'p',
+                's', 'd', 'j', 'i', 't', 'm', 'c', 'g', 'w', 'W', 'h',
+            ];
+            args.iter().find_map(|a| {
+                let name = a.split('=').next().unwrap_or(a);
+                if name.starts_with("--") {
+                    // `--fl` is the shortest unambiguous `--flush`;
+                    // `--delete` alone is `-D` (one rule), not a chain.
+                    let flush = name.len() >= 4 && "--flush".starts_with(name);
+                    let chain =
+                        !v6 && name.starts_with("--delete-") && "--delete-chain".starts_with(name);
+                    (flush || chain).then_some(if v6 {
+                        IP6TABLES_LONG_REASON
+                    } else {
+                        IPTABLES_LONG_REASON
+                    })
+                } else if a.starts_with('-') {
+                    let flush = short_cluster_has(a, 'F', VALUE_LETTERS);
+                    let chain = !v6 && short_cluster_has(a, 'X', VALUE_LETTERS);
+                    (flush || chain).then_some(if v6 {
+                        IP6TABLES_SHORT_REASON
+                    } else {
+                        IPTABLES_SHORT_REASON
+                    })
+                } else {
+                    None
+                }
+            })
+        }
+        // `nft flush ruleset`, also as one quoted script (`nft 'flush
+        // ruleset'`) or after another command (`nft "add …; flush ruleset"`).
+        "nft" => names_flush_ruleset(args.iter().map(String::as_str)).then_some(NFT_FLUSH_REASON),
+        "ufw" => (args
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .map(String::as_str)
+            == Some("disable"))
+        .then_some(UFW_DISABLE_REASON),
+        _ => None,
+    }
+}
+
+/// Whether the words, split again on anything but letters and digits
+/// (blanks, `;`, quotes, a printf `\n`), contain `flush ruleset`.
+fn names_flush_ruleset<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    let tokens: Vec<&str> = words
+        .flat_map(|w| w.split(|c: char| !c.is_alphanumeric()))
+        .filter(|t| !t.is_empty())
+        .collect();
+    tokens.windows(2).any(|w| w == ["flush", "ruleset"])
+}
+
+/// `nft -f -` reads its script from stdin (a pipe or a heredoc), which the
+/// argv cannot see; the deleted text check asked whenever `nft` and `flush
+/// ruleset` were both in the command, so a stdin script that the command's
+/// text says flushes the ruleset still asks.
+fn nft_stdin_flush(argv: &[String], cmd: &str) -> Option<String> {
+    let (prog, args) = argv.split_first()?;
+    let stdin = matches!(base(prog), "nft")
+        && args.windows(2).any(|w| {
+            matches!(w[0].as_str(), "-f" | "--file") && matches!(w[1].as_str(), "-" | "/dev/stdin")
+        });
+    (stdin && names_flush_ruleset(std::iter::once(cmd))).then(|| NFT_FLUSH_REASON.to_string())
 }
 
 /// The deleted text check's words, kept so the prompt reads the same.

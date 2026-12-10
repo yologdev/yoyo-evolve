@@ -121,13 +121,13 @@ fn bash_runs_substitution_in_double_quotes_and_not_in_single() {
 pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     use super::SAFETY_CHECKS;
     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
-    // #1202 step 3: the rm, git-force and crontab families left
-    // SAFETY_CHECKS for the argv check; each stays a census member, rm then
-    // git then crontab, after it.
-    let argv_rm = SAFETY_CHECKS.len();
-    let argv_git = argv_rm + 1;
-    let argv_crontab = argv_git + 1;
-    let mut trig: Vec<Option<String>> = vec![None; argv_crontab + 1];
+    // #1202 step 3: the rm, git-force, crontab and firewall families left
+    // SAFETY_CHECKS for the argv check; each stays a census member after
+    // it, in this order, keyed by its reason's opening words (git's reasons
+    // share none, so it takes the rest).
+    const ARGV_FAMILIES: &[&str] = &["Destructive command", "", "Crontab removal", "Firewall"];
+    let argv_git = SAFETY_CHECKS.len() + 1;
+    let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len() + ARGV_FAMILIES.len()];
     for c in re.captures_iter(include_str!("safety.rs")) {
         let t = c[1].replace("\\\"", "\"").replace("\\\\", "\\");
         let lower = t.to_lowercase();
@@ -136,13 +136,10 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
             .position(|f| f(&t, &lower).is_some())
             .or_else(|| {
                 super::argv_checks::argv_check_command(&t).map(|r| {
-                    if r.starts_with("Destructive command") {
-                        argv_rm
-                    } else if r.starts_with("Crontab removal") {
-                        argv_crontab
-                    } else {
-                        argv_git
-                    }
+                    ARGV_FAMILIES
+                        .iter()
+                        .position(|p| !p.is_empty() && r.starts_with(p))
+                        .map_or(argv_git, |k| SAFETY_CHECKS.len() + k)
                 })
             });
         if let Some(i) = i {

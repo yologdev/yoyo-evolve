@@ -65,7 +65,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_cp_system_paths,
     check_env_destruction,
     check_raw_device_write,
-    check_firewall_flush,
     check_history_destruction,
     check_pkill,
     check_critical_file_permissions,
@@ -893,61 +892,6 @@ fn check_raw_device_write(cmd: &str, _cmd_lower: &str) -> Option<String> {
                 ));
             }
         }
-    }
-
-    None
-}
-
-/// Check for firewall flushing/disabling commands.
-fn check_firewall_flush(_cmd: &str, cmd_lower: &str) -> Option<String> {
-    // iptables -F flushes all rules (leaves system unprotected)
-    // Note: -F (flush) is case-sensitive in iptables, but we work on cmd_lower.
-    // We check the original command via token matching to distinguish -F (flush)
-    // from -f (fragment matching), since both map to "-f" after lowercasing.
-    if cmd_lower.contains("iptables") {
-        // --flush and --delete-chain are unambiguous in lowercase
-        if cmd_lower.contains("--flush") || cmd_lower.contains("--delete-chain") {
-            return Some(
-                "Firewall flush: 'iptables --flush/--delete-chain' removes firewall rules, leaving the system unprotected".into(),
-            );
-        }
-        // For short flags, check that it's a standalone flag token (e.g. "-F" not "-f" for fragments)
-        // We split on whitespace to find exact flag tokens
-        let tokens: Vec<&str> = cmd_lower.split_whitespace().collect();
-        for token in &tokens {
-            if *token == "-f" || *token == "-x" {
-                return Some(
-                    "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected".into(),
-                );
-            }
-        }
-    }
-
-    // ip6tables -F
-    if cmd_lower.contains("ip6tables") {
-        if cmd_lower.contains("--flush") {
-            return Some(
-                "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules".into(),
-            );
-        }
-        let tokens: Vec<&str> = cmd_lower.split_whitespace().collect();
-        for token in &tokens {
-            if *token == "-f" {
-                return Some(
-                    "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules".into(),
-                );
-            }
-        }
-    }
-
-    // nftables flush
-    if cmd_lower.contains("nft") && cmd_lower.contains("flush ruleset") {
-        return Some("Firewall flush: 'nft flush ruleset' removes all nftables rules".into());
-    }
-
-    // ufw disable
-    if cmd_lower.contains("ufw") && cmd_lower.contains("disable") {
-        return Some("Firewall disable: 'ufw disable' turns off the firewall entirely".into());
     }
 
     None

@@ -481,3 +481,118 @@ fn crontab_reason_keeps_the_text_checks_words() {
         "Crontab removal: 'crontab -r' deletes all scheduled jobs"
     );
 }
+
+/// #1202 step 3, fifth slice (Day 285): a firewall flush or disable.
+/// Census rows (from #1309's Day-283 attempt), including misses the deleted
+/// text check had: flag clusters (`-vF`), the `-legacy`/`-nft` builds, an
+/// abbreviated `--fl`, and a printed command piped to `sh`.
+const FIREWALL_MUST_FLAG: &[&str] = &[
+    "iptables -F",
+    "iptables -X",
+    "iptables -F INPUT",
+    "iptables --flush",
+    "iptables --flush=INPUT",
+    "iptables --fl",
+    "iptables --delete-chain mychain",
+    "iptables -t nat -F",
+    "iptables -t nat --flush",
+    "iptables -vF",
+    "iptables -Fv",
+    "iptables-legacy -F",
+    "iptables-nft -X",
+    "/sbin/iptables -F",
+    "sudo iptables -F",
+    "sudo -u root iptables -X",
+    "env iptables -F",
+    "timeout 5 iptables -F",
+    "(iptables -F)",
+    "echo `iptables -F`",
+    "printf \"%s\" \"$(iptables -F)\"",
+    "bash -c \"iptables -F\"",
+    "echo iptables -F | sh",
+    "ip6tables -F",
+    "ip6tables --flush",
+    "sudo ip6tables-legacy -F INPUT",
+    "nft flush ruleset",
+    "sudo nft -a flush ruleset",
+    "nft 'flush ruleset'",
+    "nft \"add table inet t; flush ruleset\"",
+    "echo \"flush ruleset\" | nft -f -",
+    "printf 'flush ruleset\\n' | sudo nft -f -",
+    "nft -f - <<EOF\nflush ruleset\nEOF",
+    "echo nft flush ruleset | sh",
+    "ufw disable",
+    "sudo ufw disable",
+    "ufw --force disable",
+    "bash -c \"ufw disable\"",
+];
+
+/// Listing, other verbs, mentions, and the deleted text check's false
+/// asks on commands that flush nothing: iptables' own `-f` (fragment) and
+/// `-x` (exact numbers), a table named `F` (`-tF`), `--delete` (one rule),
+/// `iptables-save -f FILE`, a `grep` whose `-F` is grep's, and a pipeline
+/// that greps the word `disable`.
+const FIREWALL_MUST_PASS: &[&str] = &[
+    "iptables -L",
+    "iptables -L -n -v",
+    "iptables -L -x",
+    "iptables -S",
+    "iptables -f",
+    "iptables -A INPUT -f -j DROP",
+    "iptables -tF",
+    "iptables --delete INPUT 1",
+    "iptables -D INPUT 1",
+    "iptables-save -f /tmp/rules",
+    "iptables-restore --noflush < rules.v4",
+    "ip6tables -L",
+    "grep iptables -F file",
+    "grep -F iptables file",
+    "echo iptables -F",
+    "echo \"iptables -F\"",
+    "git commit -m \"iptables -F\"",
+    "nft list ruleset",
+    "nft flush table inet filter",
+    "nft -f /etc/nftables.conf",
+    "echo nft flush ruleset",
+    "grep \"flush ruleset\" /etc/nftables.conf",
+    "ufw status",
+    "ufw enable",
+    "ufw status | grep -i disable",
+    "echo ufw disable",
+];
+
+#[test]
+fn firewall_flush_is_judged_on_argv() {
+    let missed: Vec<&str> = FIREWALL_MUST_FLAG
+        .iter()
+        .copied()
+        .filter(|c| argv_check_command(c).is_none())
+        .collect();
+    assert!(missed.is_empty(), "argv check missed: {missed:?}");
+    let flagged: Vec<(&str, String)> = FIREWALL_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(flagged.is_empty(), "near-misses flagged: {flagged:?}");
+    for c in FIREWALL_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in FIREWALL_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+}
+
+#[test]
+fn firewall_reasons_keep_the_text_checks_words() {
+    for (cmd, want, words) in [
+        ("sudo iptables --flush", IPTABLES_LONG_REASON, "Firewall flush: 'iptables --flush/--delete-chain' removes firewall rules, leaving the system unprotected"),
+        ("iptables -X", IPTABLES_SHORT_REASON, "Firewall flush: 'iptables -F/-X' removes firewall rules, leaving the system unprotected"),
+        ("ip6tables --flush", IP6TABLES_LONG_REASON, "Firewall flush: 'ip6tables --flush' removes all IPv6 firewall rules"),
+        ("ip6tables -F", IP6TABLES_SHORT_REASON, "Firewall flush: 'ip6tables -F' removes all IPv6 firewall rules"),
+        ("nft flush ruleset", NFT_FLUSH_REASON, "Firewall flush: 'nft flush ruleset' removes all nftables rules"),
+        ("ufw disable", UFW_DISABLE_REASON, "Firewall disable: 'ufw disable' turns off the firewall entirely"),
+    ] {
+        assert_eq!(argv_check_command(cmd).as_deref(), Some(want), "{cmd}");
+        assert_eq!(want, words);
+    }
+}

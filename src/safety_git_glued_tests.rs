@@ -164,7 +164,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
             "dd if=/dev/zero of=/dev/sda",
             "",
         ),
-        ("firewall_flush", check_firewall_flush, "iptables -F", ""),
+        // #1202 step 3, fifth slice (Day 285): firewall flush left too.
+        (
+            "firewall_flush",
+            |c, _| argv_checks::argv_check_command(c),
+            "iptables -F",
+            "",
+        ),
         (
             "history_destruction",
             check_history_destruction,
@@ -257,9 +263,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
 fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
-    // argv rm, git and crontab rows that left SAFETY_CHECKS (#1202 step 3),
+    // argv rm, git, crontab and firewall rows that left SAFETY_CHECKS (#1202 step 3),
     // so a new check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 1);
+    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 2);
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row
