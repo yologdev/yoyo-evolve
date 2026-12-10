@@ -465,6 +465,7 @@ pub fn command_help(cmd: &str) -> Option<&'static str> {
             "/resume [n] — Pick a saved session of this directory\n\n\
              Usage:\n\
              \x20 /resume            List .yoyo/sessions/, newest first\n\
+             \x20                    (restores it directly if only one is readable)\n\
              \x20 /resume <n>        Restore session n from that list\n\
              \x20 /resume <file>     Restore it by file name (.json optional)\n\n\
              Every REPL exit keeps its session in .yoyo/sessions/ (newest 20).\n\

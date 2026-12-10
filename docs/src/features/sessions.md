@@ -10,7 +10,7 @@ Each auto-save is also kept as its own file in `.yoyo/sessions/`, named for the 
 
 ## Picking an earlier session with /resume
 
-`/resume` lists this directory's kept sessions, newest first, with how long ago each was saved, its message count and its first user line:
+With two or more readable sessions, `/resume` lists this directory's kept sessions, newest first, with how long ago each was saved, its message count and its first user line:
 
 ```
 /resume
@@ -20,7 +20,7 @@ Each auto-save is also kept as its own file in `.yoyo/sessions/`, named for the 
   /resume <n> restores one (the current conversation is kept here first).
 ```
 
-`/resume <n>` restores session `n` from that list (or `/resume <file name>`, with or without `.json`, picks it by name), together with its `/todo` list, through the same code `/load` uses. If the current conversation has any messages it is first kept as a new file in `.yoyo/sessions/` (yoyo prints its name), so a resume never loses work; if that save fails, nothing is restored. A bare `/resume` never restores anything, even when there is only one session. A file that can't be parsed is listed as `(unreadable — skipped)` and can't be picked, and a number that isn't on the list changes nothing. `/resume` does not write `.yoyo/last-session.json`; that stays the newest exit save, which `--continue` reads. To restore a session file kept elsewhere, use `/load <path>`.
+`/resume <n>` restores session `n` from that list (or `/resume <file name>`, with or without `.json`, picks it by name), together with its `/todo` list, through the same code `/load` uses. If the current conversation has any messages it is first kept as a new file in `.yoyo/sessions/` (yoyo prints its name), so a resume never loses work; if that save fails, nothing is restored. When exactly one kept session is readable, a bare `/resume` restores it directly, the same way `/resume 1` would (the current conversation is kept first), and prints one line naming it (`Restoring the only saved session in .yoyo/sessions/: 3h ago · 24 messages · …`); any unreadable files are still named beneath it as `also there: … (unreadable — skipped)`. With none, it says there are no saved sessions; with two or more, it only lists them. A file that can't be parsed is listed as `(unreadable — skipped)` and can't be picked, and a number that isn't on the list changes nothing. `/resume` does not write `.yoyo/last-session.json`; that stays the newest exit save, which `--continue` reads. To restore a session file kept elsewhere, use `/load <path>`.
 
 If a previous session is detected on startup, yoyo prints a hint:
 

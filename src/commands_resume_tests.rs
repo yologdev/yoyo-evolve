@@ -99,17 +99,84 @@ fn empty_shelf_says_so_and_points_at_load() {
 }
 
 #[test]
-fn one_readable_session_is_listed_not_auto_restored() {
+#[serial]
+fn bare_resume_with_one_readable_session_restores_it_and_keeps_the_current() {
     let dir = tmp();
-    shelve(dir.path(), NEWER, &["only one"]);
-    let mut agent = agent_with(&[]);
-    assert!(!resume_in(&mut agent, "", dir.path(), NOW));
+    let root = dir.path();
+    let only = shelve(root, NEWER, &["only one"]);
+    todo_clear();
+    todo_add("from the only session");
+    assert_eq!(save_session_todos(&only), None);
+    todo_clear();
+    todo_add("current todo");
+
+    let (path, note) = sole_readable(&list_shelf(root), NOW).unwrap();
+    assert_eq!(path, only);
     assert!(
-        agent.messages().is_empty(),
-        "a bare /resume must not restore"
+        note.contains(
+            "Restoring the only saved session in .yoyo/sessions/: 3h ago · 1 message · only one\n"
+        ),
+        "{note}"
     );
-    let out = format_shelf(&list_shelf(dir.path()), NOW);
-    assert!(out.contains("/resume 1 restores it"), "{out}");
+    assert!(!note.contains("also there"), "{note}");
+
+    let mut agent = agent_with(&["current work"]);
+    assert!(resume_in(&mut agent, "", root, NOW));
+    assert_eq!(first_texts(&agent), vec!["only one"]);
+    let todos: Vec<String> = todo_list().into_iter().map(|t| t.description).collect();
+    assert_eq!(todos, vec!["from the only session"]);
+    // The previous conversation went on the shelf first.
+    let shelf = list_shelf(root);
+    assert_eq!(shelf.len(), 2);
+    let (count, first) = shelf[0].summary.clone().unwrap();
+    assert_eq!((count, first.as_str()), (1, "current work"));
+    assert!(!root.join(crate::cli::AUTO_SAVE_SESSION_PATH).exists());
+    todo_clear();
+}
+
+#[test]
+fn bare_resume_with_two_sessions_only_lists() {
+    let dir = tmp();
+    shelve(dir.path(), OLDER, &["a"]);
+    shelve(dir.path(), NEWER, &["b"]);
+    assert!(sole_readable(&list_shelf(dir.path()), NOW).is_none());
+    let mut agent = agent_with(&["current"]);
+    assert!(!resume_in(&mut agent, "", dir.path(), NOW));
+    assert_eq!(first_texts(&agent), vec!["current"]);
+    assert_eq!(list_shelf(dir.path()).len(), 2, "nothing was stored");
+}
+
+#[test]
+fn bare_resume_with_no_sessions_changes_nothing() {
+    let dir = tmp();
+    assert!(sole_readable(&list_shelf(dir.path()), NOW).is_none());
+    let mut agent = agent_with(&["current"]);
+    assert!(!resume_in(&mut agent, "", dir.path(), NOW));
+    assert_eq!(first_texts(&agent), vec!["current"]);
+    assert!(list_shelf(dir.path()).is_empty(), "nothing was stored");
+}
+
+#[test]
+#[serial]
+fn bare_resume_with_one_readable_and_one_corrupt_restores_the_readable() {
+    let dir = tmp();
+    let root = dir.path();
+    let good = shelve(root, OLDER, &["good"]);
+    std::fs::write(root.join(SESSIONS_DIR).join(NEWER), "{not json").unwrap();
+    let (path, note) = sole_readable(&list_shelf(root), NOW).unwrap();
+    assert_eq!(path, good);
+    assert!(note.contains("5h ago · 1 message · good\n"), "{note}");
+    // The skipped file is still named, so the user knows it exists.
+    assert!(
+        note.contains(&format!(
+            "also there: 3h ago · {NEWER} (unreadable — skipped)\n"
+        )),
+        "{note}"
+    );
+    let mut agent = agent_with(&[]);
+    assert!(resume_in(&mut agent, "", root, NOW));
+    assert_eq!(first_texts(&agent), vec!["good"]);
+    todo_clear();
 }
 
 #[test]
@@ -123,8 +190,9 @@ fn corrupt_file_is_listed_as_skipped_and_cannot_be_picked() {
         out.contains(&format!("    1. 3h ago · {NEWER} (unreadable — skipped)\n")),
         "{out}"
     );
-    // The one readable row is number 2, and the hint says so.
-    assert!(out.contains("/resume 2 restores it"), "{out}");
+    // The one readable row is number 2 (a bare /resume restores it, see
+    // bare_resume_with_one_readable_and_one_corrupt_restores_the_readable).
+    assert!(out.contains("    2. 5h ago · 1 message · good\n"), "{out}");
     let err = pick(&shelf, "1").unwrap_err();
     assert!(err.contains("unreadable and can't be restored"), "{err}");
     let mut agent = agent_with(&["current"]);

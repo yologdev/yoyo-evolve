@@ -1,7 +1,8 @@
 //! `/resume` (#1312, slice 2): pick a saved session of this directory from
 //! the shelf `session_store` keeps in `.yoyo/sessions/`.
 //!
-//! `/resume` lists the shelf newest first; `/resume <n>` first keeps the
+//! `/resume` lists the shelf newest first, or, when exactly one session on it
+//! is readable, restores that one as `/resume <n>` would. `/resume <n>` first keeps the
 //! current conversation (if any) as a new shelf file, then restores session
 //! `n` through `commands_session::load_session_from`, the same code `/load`
 //! runs, so there is one restore path. `.yoyo/last-session.json` (what
@@ -74,6 +75,38 @@ fn age_label(path: &Path, now: u64) -> String {
     }
 }
 
+/// One list row: "3h ago · 12 messages · <first user line>", or the file
+/// name marked unreadable.
+fn row(e: &ShelfEntry, now: u64) -> String {
+    let age = age_label(&e.path, now);
+    match &e.summary {
+        Some((1, first)) => format!("{age} · 1 message · {first}"),
+        Some((n, first)) => format!("{age} · {n} messages · {first}"),
+        None => format!("{age} · {} (unreadable — skipped)", file_name(&e.path)),
+    }
+}
+
+/// #1312: when the shelf holds exactly one readable session, a bare
+/// `/resume` restores it. Returns that session's path and the note to print
+/// (which session, plus any unreadable files skipped so the user knows they
+/// exist); `None` for zero or two-plus readable sessions, which list instead.
+pub fn sole_readable(shelf: &[ShelfEntry], now: u64) -> Option<(PathBuf, String)> {
+    let mut readable = shelf.iter().filter(|e| e.summary.is_some());
+    let only = readable.next()?;
+    if readable.next().is_some() {
+        return None;
+    }
+    let mut note = format!(
+        "{DIM}  Restoring the only saved session in {SESSIONS_DIR}/: {}\n",
+        row(only, now)
+    );
+    for e in shelf.iter().filter(|e| e.summary.is_none()) {
+        note.push_str(&format!("  also there: {}\n", row(e, now)));
+    }
+    note.push_str(&RESET.to_string());
+    Some((only.path.clone(), note))
+}
+
 /// What `/resume` with no argument prints.
 pub fn format_shelf(shelf: &[ShelfEntry], now: u64) -> String {
     if shelf.is_empty() {
@@ -84,21 +117,13 @@ pub fn format_shelf(shelf: &[ShelfEntry], now: u64) -> String {
     }
     let mut out = format!("{DIM}  Saved sessions in {SESSIONS_DIR}/, newest first:\n");
     for (i, e) in shelf.iter().enumerate() {
-        let age = age_label(&e.path, now);
-        let row = match &e.summary {
-            Some((1, first)) => format!("{age} · 1 message · {first}"),
-            Some((n, first)) => format!("{age} · {n} messages · {first}"),
-            None => format!("{age} · {} (unreadable — skipped)", file_name(&e.path)),
-        };
-        out.push_str(&format!("  {:>3}. {row}\n", i + 1));
+        out.push_str(&format!("  {:>3}. {}\n", i + 1, row(e, now)));
     }
     let readable = shelf.iter().filter(|e| e.summary.is_some()).count();
+    // Exactly one readable session is restored by a bare `/resume` (#1312),
+    // so this listing is only printed for zero or two-plus.
     match readable {
         0 => out.push_str("  None of these can be restored.\n"),
-        1 => {
-            let n = shelf.iter().position(|e| e.summary.is_some()).unwrap_or(0) + 1;
-            out.push_str(&format!("  /resume {n} restores it"));
-        }
         _ => out.push_str("  /resume <n> restores one"),
     }
     if readable > 0 {
@@ -160,15 +185,24 @@ pub fn handle_resume(agent: &mut Agent, input: &str) -> bool {
 
 fn resume_in(agent: &mut Agent, arg: &str, root: &Path, now: u64) -> bool {
     let shelf = list_shelf(root);
-    if arg.is_empty() {
-        print!("{}", format_shelf(&shelf, now));
-        return false;
-    }
-    let target = match pick(&shelf, arg) {
-        Ok(p) => p,
-        Err(msg) => {
-            eprintln!("{RED}  {msg}{RESET}\n");
-            return false;
+    let target = if arg.is_empty() {
+        match sole_readable(&shelf, now) {
+            Some((path, note)) => {
+                print!("{note}");
+                path
+            }
+            None => {
+                print!("{}", format_shelf(&shelf, now));
+                return false;
+            }
+        }
+    } else {
+        match pick(&shelf, arg) {
+            Ok(p) => p,
+            Err(msg) => {
+                eprintln!("{RED}  {msg}{RESET}\n");
+                return false;
+            }
         }
     };
     // A restore replaces the conversation, so keep the current one first,

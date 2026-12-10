@@ -368,7 +368,7 @@ Create a `YOYO.md` (or `CLAUDE.md`) in your project root with build commands, ar
 | `/jump <name>` | Jump to a conversation bookmark |
 | `/lint [pedantic\|strict\|fix\|unsafe]` | Auto-detect and run project linter (strictness levels for Rust) |
 | `/load [path]` | Load session from file |
-| `/resume [n]` | List this directory's saved sessions, or restore session n |
+| `/resume [n]` | List this directory's saved sessions (restores the only one if just one is readable), or restore session n |
 | `/loop <N\|until-pass> <prompt>` | Repeat a prompt in a polling loop |
 | `/map` | Structural repo map of file symbols (ast-grep backend) |
 | `/mark <name>` | Bookmark current point in conversation |
