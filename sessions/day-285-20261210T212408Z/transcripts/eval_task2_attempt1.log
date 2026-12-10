@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format=%B | head -40;… ✓ (80ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.7s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md. I didn't re-run the test suite or the binary, since the harness had already passed both. The verdict rests on the diff and the commit message.
+
+• What the task asked for: the text check check_systemctl_mask is deleted, and SAFETY_CHECKS drops from 31 to 30 members. systemctl mask is now judged by a new argv check in src/safety/argv_checks.rs. The old warning text is kept word for word, and a test pins it.
+• Option handling: the new check skips options wherever they stand, so it now catches spellings the old text check missed, such as --now mask and -H host mask.
+• Commands run through other tools: it looks for systemctl anywhere in the command, not only as the program. That keeps the old check's reach over ssh host systemctl mask x, xargs and kubectl exec.
+• Tests: no test was deleted. The two tests that count SAFETY_CHECKS members now use the new argv check for their systemctl_mask row. The recorded line count for src/safety.rs in tests/module_size.rs (4557) matches the file.
+• Behaviour changes: all 16 spellings whose verdict changed are listed in the commit body and in ARCHITECTURE.md, each with a reason. 13 now ask where they used to pass; most are real misses that were fixed. The 3 that now pass don't mask anything:
+  • systemctl MASK (systemctl rejects that verb)
+  • SYSTEMCTL mask (no such program on Linux)
+  • a lone echo systemctl mask x
+• No leftover sabotage: the words "NEUTERED" and the other marker words appear only in the commit message and docs, not in code.
+• Docs: ARCHITECTURE.md has a new entry for this change, and docs/src/configuration/permissions.md has a new "Masking a system service" row.
+• Commit message: it has "Part of #1202." on its own line and says the #1309 revert receipt is superseded, without a closing keyword.
+• Forbidden file: src/cli.rs is untouched.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

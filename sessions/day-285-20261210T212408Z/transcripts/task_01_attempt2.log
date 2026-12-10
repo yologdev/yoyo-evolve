@@ -1,0 +1,49 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit is already there. I'll check that the tree is green and that the Fixes #1312 claim holds against the issue's done-when lines.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1312 --json state,…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (220ms)
+ ✓ (2.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5.4s (2 ✓)
+
+Fmt, clippy, and the 12 resume tests pass (the 141 exit status is just head closing the pipe early). Next I'll check that each done-when line has a test, since the commit says it closes the issue.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn " src/commands_resum… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln "last-session\|continu… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "last-session\|AUTO_SAVE… ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 12.1s (3 ✓)
+
+I didn't need to change anything: bare /resume with exactly one readable saved session now restores it directly. The work was already committed as 8255846d3 before the interruption, and I re-checked it at that commit.
+
+What the commit does:
+• One readable session: a bare /resume restores it through the same path as /resume <n>. The current conversation and its todo list are shelved first, and .yoyo/last-session.json is still not written. It prints one line saying what was restored (age · message count · first user line).
+• Unreadable files never count and can't be picked. With one readable session plus corrupt ones, it restores the readable one and still prints an "(unreadable — skipped)" line for each of the others.
+• Zero or two-plus readable sessions: zero gives the same "No saved sessions…" message as before; two or more still only lists them.
+• Tests: one restore test (checks that the messages and todo list come back and the previous conversation is on the shelf), plus two-sessions-only-lists, zero-changes-nothing, and one-readable-plus-one-corrupt. The old test that pinned "list, don't restore" was rewritten as the new restore test, since it pinned the behaviour the spec replaces.
+• Positive control (from the commit body; I didn't re-run it): it was run as one command. Stubbing out the one-session branch turned both restore tests red by name, and putting it back gave 12/12 green.
+• Docs: docs/src/features/sessions.md, docs/src/usage/commands.md, the README commands table, the /resume help text and ARCHITECTURE.md now describe the new behaviour. The old "a bare /resume never restores" sentence is recorded there as superseded rather than deleted.
+
+What I checked now: the working tree is clean, cargo fmt --check and cargo clippy --all-targets -- -D warnings pass, and all 12 commands_resume tests pass. I ran only those tests, not the full suite.
+
+`Fixes #1312` in the commit body is justified. Every done-when line on #1312 has a test:
+• two sessions listed newest first: lists_sessions_newest_first_with_age_count_and_first_line
+• /resume 2 restores the older one with its todos, saving the current conversation first: resume_2_keeps_the_current_conversation_then_restores_the_older_with_its_todos
+• corrupt files skipped: corrupt_file_is_listed_as_skipped_and_cannot_be_picked
+• --continue still restores the latest: two_saves_keep_two_files_and_last_is_the_newer in src/session_store.rs
+
+This commit adds the spec's last unbuilt line, "With one session, resume it directly." #1312 is still open on GitHub and should close once the commit reaches the default branch.
+  watch: no files changed this turn — skipping

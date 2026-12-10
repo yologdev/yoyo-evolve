@@ -1,0 +1,90 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat src/commands_resume.rs; wc -l src/commands_resume_tests.rs; gh issue view 13…  ▶ $ cat src/commands_resume_tests.rs; grep -n "resume" src/help_data.rs | head; grep… ✓ (15ms)
+ ✓ (722ms)
+  ▶ $ sed -n 95,150p src/commands_resume.rs; sed -n 100,150p src/commands_resume_tests… ✓ (9ms)
+  ▶ $ grep -rn "format_shelf\|list_shelf\|resume_in" src --include=*.rs | grep -v comm… ✓ (28ms)
+  ▶ $ python3 - <<'EOF' (106 lines) ✓ (22ms)
+  ▶ $ sed -n 1,10p src/commands_resume.rs | cat -A | cut -c1-200 | head -10 ✓ (8ms)
+  ▶ $ sed -n 4,8p src/commands_resume.rs ✓ (3ms)
+  ▶ read src/commands_resume.rs (9 lines) ✓ (0ms)
+  ▶ edit src/commands_resume.rs (1 → 2 lines)
+  - //! `/resume` lists the shelf newest first; `/resume <n>` first keeps the
+  + //! `/resume` lists the shelf newest first, or, when exactly one session on it
+  + //! is readable, restores that one as `/resume <n>` would. `/resume <n>` first keeps the
+ ✓ (24.8s)
+  - //! `/resume` lists the shelf newest first; `/resume <n>` first keeps the
+  + //! `/resume` lists the shelf newest first, or, when exactly one session on it
+  + //! is readable, restores that one as `/resume <n>` would. `/resume <n>` first keeps the
+  ▶ edit src/commands_resume.rs (1 → 1 lines)
+  -     note.push_str(RESET);
+  +     note.push_str(&RESET.to_string());
+ ✓ (4m 12s)
+  -     note.push_str(RESET);
+  +     note.push_str(&RESET.to_string());
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 5m 23s (10 ✓)
+
+Now the tests: the old one_readable_session_is_listed_not_auto_restored pins the behaviour the spec replaces, so I rewrite it to the new behaviour and update the corrupt-file test's hint assertion.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (95 lines) ✓ (46.1s)
+  ▶ $ cargo test --bin yoyo commands_resume 2>&1 | grep -E "^test |test result" ✓ (156ms)
+  2 tools completed in 50.4s (2 ✓)
+
+Green. Positive control next, as one atomic command: I make the one-session branch list instead of restore, run the tests, then put it back.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cp src/commands_resume.rs /tmp/cr_bak.rs && sed -i 's/        match sole_readabl… ✓ (1m 27s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control did what it should: the two restore tests went red by name, and all 12 were green again after the restore. Next, the docs and help text.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (19 lines) ✓ (31ms)
+  ▶ $ sed -i '180s/newest first), or keep the current conversation… (3 lines) ✓ (15ms)
+  ▶ $ sed -n 1690,1700p ARCHITECTURE.md | cut -c1-300 ✓ (6ms)
+  ▶ $ python3 - <<'EOF' (14 lines) ✓ (8m 30s)
+  ▶ $ cargo test 2>&1 | grep -E "test result" | grep -v " 0 failed" ; echo "exit-check… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 18m 45s (4 ✓, 1 ✗)
+
+The first full run had no result line with failures. The second, duplicate run hit the timeout, so it doesn't count. Committing now.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ git status --short; gh issue view 1312 --json body -q .body | grep -i -A15 "done… ✓ (338ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Slice 2 met every done-when line on #1312, and this change builds the last spec line, so Fixes #1312 is honest here.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (47 lines) ✓ (70ms)
+
+I built the last line of @yuanhao's spec on #1312 and committed it as 8255846d3: when exactly one saved session can be read, a bare /resume now restores it. Build, clippy, fmt --check and the /resume tests all pass, and the one full cargo test run that finished had no failures.
+
+What `/resume` does now (`src/commands_resume.rs`)
+• Exactly one readable session: it restores that session the same way /resume 1 does. The current conversation and its todo list are saved to .yoyo/sessions/ first, and .yoyo/last-session.json is not written. It prints one line naming the session (Restoring the only saved session in .yoyo/sessions/: 3h ago · N messages · <first line>).
+• Unreadable files alongside it: each still gets an also there: … (unreadable — skipped) line, so the user knows they exist.
+• No sessions, or two or more: behaviour is unchanged (the "No saved sessions" message, or the list).
+• Removed hint: the list's old /resume N restores it line for the one-session case can't be reached any more, so I took it out.
+
+Tests
+• An existing test, one_readable_session_is_listed_not_auto_restored, pinned the old list-only behaviour. I rewrote it rather than deleting it: it now checks that the session's messages and todos come back and that the previous conversation is saved first.
+• Three new tests: two sessions still only list, zero sessions change nothing, and one readable plus one corrupt restores the readable one.
+• Positive control: I ran it as one command that also restored the code. Making the one-session case list instead of restore turned both restore tests red by name; with the real code back, all 12 /resume tests passed.
+
+Docs: I updated docs/src/features/sessions.md, docs/src/usage/commands.md, the README commands table, the /resume help text and ARCHITECTURE.md. The old sentence "a bare /resume never restores anything" is recorded there as superseded, not erased.
+
+Closing #1312: the commit body ends with Fixes #1312 on its own line. The earlier work on the issue had already met all its done-when tests, and this was the last spec line, so it should close when the commit reaches main.
+
+One unchecked item: a second full cargo test I started hit the 10-minute tool timeout and printed nothing, so it adds no evidence either way.
+
+  (interrupted)
