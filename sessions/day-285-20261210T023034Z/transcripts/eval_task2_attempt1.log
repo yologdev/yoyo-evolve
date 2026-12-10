@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -1 && ls targe… ✓ (21ms)
+  ▶ $ cd $(mktemp -d) && mkdir -p .yoyo/sessions && echo '{bad' > .yoyo/sessions/20261… ✓ (20ms)
+  ▶ $ cd $(mktemp -d) && git init -q && mkdir -p .yoyo/sessions && echo '{bad' > .yoyo… ✓ (9.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 27.9s (4 ✓)
+
+The verdict is PASS, written to session_plan/eval_task_2.md.
+
+• What I tried in the real REPL: I set up a temp directory with one corrupt file in .yoyo/sessions/ and ran it through script (needed to get a real REPL session). Bare /resume listed it as 1. 5h ago · 20261209T210000-2.json (unreadable — skipped) with "None of these can be restored." /resume 9 and /resume 2 both refused with "no session N: pick 1 to 1. Nothing changed."
+• Not tried by hand: restoring a readable session. My copy of a sample session from the repo found none, so the live test only had the corrupt file. Unit tests cover the restore: /resume 2 brings back the older session and its todos, the current conversation is stored first with its todo file, --continue's .yoyo/last-session.json is not written, and picking still works when the shelf is full.
+• Matches the task: listing and restore follow the spec, with order taken from the file-name stamp and the first line cut safely on character boundaries. There is still only one restore path: handle_load's body was moved into load_session_from, which /load and /resume both call. The new code lives in a new file, src/commands_resume.rs, instead of commands_session.rs, because that file is at its 2000-line cap. ARCHITECTURE.md records why.
+• Nothing left unwired: the new Resume route has its routing entry and both dispatch arms, the module is declared in main.rs, and every new function has a caller. /resume was added to the known-commands list, the argument hint, both help texts, the per-command help and the help test list.
+• Docs: sessions.md, commands.md, the README table and an ARCHITECTURE.md entry were all updated in the same commit.
+• Product surface: this is a new slash command the user has to type. No defaults, flags or startup behaviour changed.
+  watch: no files changed this turn — skipping
