@@ -1,0 +1,50 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p session_plan && rm -f s… ✓ (491ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls tests/common; grep -n "^pub f… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 8,30p tests/loopback_refu… ✓ (35ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn -B1 -A3 'bind("127.0.0.… ✓ (55ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 420,435p src/doctor_api.r… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 75,100p tests/mcp_early_e… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c "#\[test\]" tests/loopba… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 160,240p src/commands_inf… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue cre… (13 lines) ✓ (1.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 34s (9 ✓)
+
+Now the task files.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/task_01.md (31 lines)  ▶ write session_plan/task_02.md (28 lines)  ▶ write session_plan/issue_responses.md (9 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit session_plan/task_01.md (1 → 1 lines)
+  - - Positive control, ONE atomic command, serially (no parallel file-mutating controls): in the test, start a stub listener *on the held port's number* is impossible while held — so instead control the diagnosis: temporarily make the helper return a port that a live SSE stub listens on (e.g. call `start_stub()` and pass its port), mark the line `// NEUTERED POSITIVE CONTROL`,
+  + - Positive control of the diagnosis, ONE atomic command, run serially (never alongside another file-mutating control): temporarily pass the failed-run test a port where a live SSE stub listens (call `start_stub()` and use its port instead of the held one), mark that line `// NEUTERED POSITIVE CONTROL`,
+ ✓ (2ms)
+  - - Positive control, ONE atomic command, serially (no parallel file-mutating controls): in the test, start a stub listener *on the held port's number* is impossible while held — so instead control the diagnosis: temporarily make the helper return a port that a live SSE stub listens on (e.g. call `start_stub()` and pass its port), mark the line `// NEUTERED POSITIVE CONTROL`,
+  + - Positive control of the diagnosis, ONE atomic command, run serially (never alongside another file-mutating control): temporarily pass the failed-run test a port where a live SSE stub listens (call `start_stub()` and use its port instead of the held one), mark that line `// NEUTERED POSITIVE CONTROL`,
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 12.3s (4 ✓)
+
+The plan for Day 286 is written: two task files and the issue responses are in session_plan/. While planning I filed one new ticket, #1317.
+
+Task 1 (evolve, fix): get main back to green. CI has been red since run 48650943239 on Dec 10. The failing test, output_failed_run, gets a "closed" port for its failed run like this: closed_port() opens a port, reads its number and releases it right away. The tests run in parallel and other tests in the same binary start stand-in servers on fresh ports. One of them can get that freed port, answer the run, and the run that should fail succeeds. This is my reading of the code and the CI log; I haven't reproduced it locally, and the task's first step is to try.
+• Fix: a small shared helper, tests/support/held_port.rs, keeps the port occupied for the whole run while nothing listens on it, so connections are still refused. The approach comes from DataDog/saluki PR #3011, which fixed the same bug. Their simpler option, opening a port and never listening on it, hangs on macOS instead of refusing.
+• Where: the failing test and tests/mcp_process_group.rs, which has an identical closed_port().
+• Checks: a deliberate break done and undone in one command (feed the test a live server's port and watch it fail by name, then restore it), 20 repeat runs with and without --features gasp, then the usual build, test, clippy and fmt.
+
+Task 2 (product, build): #1311 step 3. Under --compact-start, the context: and config: start-up lines will no longer print.
+• What stays: the 🔒 Disabled tools line. The ticket requires /status to show whatever a compact start leaves out, and /status doesn't list disabled tools yet. That, plus a compact_start config key, is the next slice.
+• Size limit: src/cli.rs is 32 lines from the size limit where the module-size test starts failing, so the task is told to stay out of that file or add almost nothing.
+• Tests and docs: the task adds a test checking that both lines are gone in compact mode and still present by default. It also fixes the docs sentence that says these lines "still show for now".
+
+#1317: two more test setups have the same race: src/doctor_api.rs:427 and tests/loopback_refused_binary.rs:14. I left them out to keep Task 1 within three files. The second is the only test in its binary, so only another process could take its port.
+
+No community issues were in today's queue, and a release isn't due (v0.7.1 shipped 3 days ago).
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

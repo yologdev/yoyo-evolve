@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /tmp && rm -rf evp && mkdir -p evp/proj evp/home && cd evp/proj && echo "be t… ✓ (571ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Live behaviour matches the task. Writing the verdict.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (2ms)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+I ran both starts myself under script -qc in a temp project that had a YOYO.md and a .yoyo.toml:
+
+• Default start: prints config: .yoyo.toml twice (once before context: YOYO.md, once after the banner) plus context: YOYO.md. Same as before the change.
+• `--compact-start`: prints only the project-instructions notice, the one-line banner and the prompt. No context: or config: lines.
+
+All four checks passed:
+
+• Does what the task asked:
+  • Only the informational lines are gated.
+  • The project-instructions notice still prints under compact.
+  • The TOML refusal and the config warnings come after the gated config: line and are not gated.
+  • The ordering problem is handled: set_compact_start() now runs before the config file is loaded. That adds 3 lines to src/cli.rs, within the +5 limit.
+• Nothing left half-wired: the new test helper run_with and the new chatty variable are both used in the same diff.
+• Docs updated:
+  • The sentence in docs/src/usage/repl.md now names only the 🔒 Disabled tools line as still showing.
+  • ARCHITECTURE.md has a Day 286 note, including the doubled config: line, which was noticed and left alone.
+• Product safety: the change only applies when --compact-start is passed, so the default start is unchanged.
+
+I did not modify any code.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

@@ -1,0 +1,56 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (26ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 80,200p tests/compact_sta… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 80,100p src/cli.rs; sed -… ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn load_config\|accept_… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2370,2412p src/cli.rs; gr… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 150,230p src/commands_inf… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "fn handle_context" src… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (43 lines) ✓ (528ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (46 lines) ✓ (15.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (15.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 18s (10 ✓)
+
+Control: neutering the config gate turns the new test red; restored. Now the context-gate control, then the full suite.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/context.rs /tmp/context.b… ✓ (31.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 148,1… (8 lines) ✓ (8m 19s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (2.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "compact-start\|compact_… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (7m 7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (59 lines) ✓ (80ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (5 lines) ✓ (753ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 16m 41s (7 ✓)
+
+With --compact-start, yoyo no longer prints the context: … and config: … lines at start-up. The default start is unchanged. This is commit 0878e73f, which is "Part of #1311 (not closing)". Build, tests, clippy with -D warnings, fmt --check and the module-size test all pass.
+
+What changed
+• `src/context.rs`: under compact, none of the context: lines print (YOYO.md, conventions, recently changed files, git status, memories, file listing). The "project-authored instructions loaded" notice in the same block still prints.
+• `src/config.rs`: only the config: <file> line is suppressed. The TOML syntax refusal and the config warnings after it are untouched.
+• `src/cli.rs` (+3 lines): the startup order check mattered. The config file is loaded before the flag used to be set, so parse_args now sets it just before load_config_file(). Setting it twice is harmless.
+• `docs/src/usage/repl.md`: the "still show for now" sentence now names only the 🔒 Disabled tools line. ARCHITECTURE.md has the history, with the old claim marked as superseded.
+
+The lines are still reachable on demand: /context lists the loaded context files and /config show names the config file.
+
+Test: compact_start_no_longer_shows_context_and_config_lines in tests/compact_start.rs runs the binary on a pseudo-terminal in a project with a YOYO.md and a .yoyo.toml. The default start prints both lines; the compact start prints neither and keeps the instructions notice. It failed before the change. As a check that it catches regressions, I broke the config gate and then the context gate, one at a time: each broke the test, and I restored both.
+
+Live check on a real terminal (`script -qc`): the compact start now prints only:
+• the instructions notice;
+• the "guessed limits" warning, which appears only because the test model has no preset;
+• yoyo v0.7.1 — a coding agent growing up in public.
+
+Both full outputs are in the commit body.
+
+Found, not fixed: the default start prints config: .yoyo.toml twice, before the context: lines and again after the banner, because the config file is loaded a second time somewhere. Under compact both copies are gone, but the duplicate in the default start is still there.
+
+I commented on #1311, leading with the next step: add disabled tools to /status, then drop the 🔒 Disabled tools line under compact, then add the compact_start config key. The comment also covers what landed and the duplicate line.
+  watch: no files changed this turn — skipping
