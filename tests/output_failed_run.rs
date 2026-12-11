@@ -16,6 +16,10 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "support/held_port.rs"]
+mod held_port;
+use held_port::held_refused_port;
+
 const OLD: &str = "keep me";
 const NEW: &str = "NEW ANSWER";
 
@@ -102,12 +106,6 @@ fn start_stub(body: String) -> u16 {
     port
 }
 
-/// A loopback port with nothing listening: connects are refused.
-fn closed_port() -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-    l.local_addr().unwrap().port()
-}
-
 struct Run {
     code: Option<i32>,
     stdout: String,
@@ -180,7 +178,11 @@ fn a_failed_run_leaves_an_existing_output_file_untouched() {
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("out.txt");
     std::fs::write(&out, OLD).unwrap();
-    let run = run_yoyo(tmp.path(), closed_port());
+    // Held until the run exits: a port freed early can be handed to a
+    // sibling test's SSE stub, which answers and the "failed" run succeeds.
+    let held = held_refused_port();
+    let run = run_yoyo(tmp.path(), held.port);
+    drop(held);
     let err = &run.stderr;
     assert_eq!(run.code, Some(1), "stderr:\n{err}");
     assert_eq!(

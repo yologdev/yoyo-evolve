@@ -24,6 +24,10 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "support/held_port.rs"]
+mod held_port;
+use held_port::held_refused_port;
+
 const SERVER: &str = r#"
 import json, os, sys
 with open(sys.argv[1], "a") as f:
@@ -60,12 +64,6 @@ fn python3_available() -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
-}
-
-/// A local port nothing listens on: bind an ephemeral one, then drop it.
-fn closed_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    l.local_addr().unwrap().port()
 }
 
 fn read_records(path: &Path) -> Vec<(i64, i64)> {
@@ -151,8 +149,11 @@ fn stdio_mcp_servers_run_outside_yoyos_process_group() {
         eprintln!("SKIPPED stdio_mcp_servers_run_outside_yoyos_process_group: python3 not found");
         return;
     }
+    // A refused port, held until yoyo has exited (dropped below): a port
+    // freed early can be handed to a sibling test's stub.
+    let held = held_refused_port();
     let (_tmp, record, mut child) =
-        spawn_yoyo_with_server(SERVER, &format!("http://127.0.0.1:{}/v1", closed_port()));
+        spawn_yoyo_with_server(SERVER, &format!("http://127.0.0.1:{}/v1", held.port));
     // process_group(0): yoyo's group id is its own pid.
     let yoyo_group = child.id() as i64;
 
@@ -170,6 +171,7 @@ fn stdio_mcp_servers_run_outside_yoyos_process_group() {
     }
     let _ = child.kill();
     let out = child.wait_with_output().expect("collect output");
+    drop(held);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let records = read_records(&record);
 
