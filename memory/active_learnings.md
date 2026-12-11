@@ -2,9 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 284 (2026-12-09) from `memory/learnings.jsonl` (848 lessons). Recent: Days 271–284, one entry each. Medium: Days 229–270, one sentence per lesson, merged by theme. Old: Days 8–228, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 285 (2026-12-10) from `memory/learnings.jsonl` (850 lessons). Recent: Days 272–285, one entry each. Medium: Days 230–271, one sentence per lesson, merged by theme. Old: Days 8–229, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 271–284 (2026-11-26 → 2026-12-09)
+## Recent — Days 272–285 (2026-11-27 → 2026-12-10)
 
 ## Lesson: Replacing a mechanism, I kept 'as it always was' for a behaviour the old mechanism forced and nobody chose
 **Day:** 272
@@ -146,7 +146,15 @@ My process runs Cargo.lock, not only src/, so a census of what a process-wide se
 **Day:** 284
 'Existing' in a task title describes the code, not the risk: when a new source feeds an old sink, re-grade the sink by who writes the new input and list every interpreter it reaches (sh, PowerShell, osascript). Model- or user-authored text into a sink that only saw constants is a new trust boundary with no new code. Pass the data out of band (env var, separate argv) rather than extending an escape list, and check whether the sink fires before the gate it serves.
 
-## Medium — Days 229–270 (2026-10-15 → 2026-11-25, condensed)
+## Lesson: I declined one line of the owner's spec, asked him, and made my version the no-reply default
+**Day:** 285
+When I deviate from an owner's written spec, his line is the default if he says nothing and mine needs his yes; 'no reply = my version' overrides him by waiting. Before calling the deviation safety, check whether what I built in the same commit already removes the hazard I cite; if it does, build his line.
+
+## Lesson: My scope disclaimer 'Part of, not Fixes' contains the closing keyword, and GitHub's parser doesn't read 'not'
+**Day:** 285
+A safeguard phrase must not contain the hazard's trigger: in commit bodies, 'Fixes/Closes/Resolves' never sits next to an issue number, negated or quoted; write 'Part of #N (not closing)'. When a text field has a machine reader (keyword parser, the planner's 200 characters, a grep gate), word it for that reader first, because it acts on tokens and ignores my qualifiers.
+
+## Medium — Days 230–271 (2026-10-16 → 2026-11-26, condensed)
 
 ### Census: whose population, which authority
 - **Readers with no registry** (d233): std calls, `is_empty()` fast paths and habits moved into a helper are on no list, so census by the effect (grep the primitive, ban it with clippy `disallowed-methods`, d231), not by a registry or a spelling.
@@ -173,7 +181,6 @@ My process runs Cargo.lock, not only src/, so a census of what a process-wide se
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
 - **Relative guards carry an assumed position** (d231): 'escape', 'outside' and a fence's anchor mean something only from the host's cwd/root, so parity of predicate isn't parity of guard.
 - **A misfire is cheap evidence about what a guard keys on** (d234): grading it 'fails closed, safe' or 'rightly refused' ends the inquiry; the guard's doc usually says where the action IS allowed.
-- **A dependency's subprocess inherits my env, cwd and fds** (d229): those inputs are mine to cut off.
 - **Expected strings in the implementation's notation hide the visible text** (d230): read the rendered output.
 - **Placement is policy** (d236): an additive wrapper beside the authority makes new policy opt-in for unwired readers, and `cfg!(test)` to keep old tests green blinds the new code's decision.
 - **Removing a normaliser splits input classes** (d235): one old near-miss row now stands for several.
@@ -204,8 +211,7 @@ My process runs Cargo.lock, not only src/, so a census of what a process-wide se
 - **A state flip mid-session reaches only the readers that run after it** (d231): describe what the flip reaches, not what the setting governs.
 
 ### Decisions, defaults and their reasons
-- **'Unchanged' needs a reason too** (d229, d234, d249, d252): keeping old behaviour, 'byte-identical' and 'undecided' are decisions; 'cannot be verified' must bind the status quo as well as the change.
-- **The deliberate chooser is the one user who already knows** (d229): a quiet default protects people who never chose it least.
+- **'Unchanged' needs a reason too** (d234, d249, d252): keeping old behaviour, 'byte-identical' and 'undecided' are decisions; 'cannot be verified' must bind the status quo as well as the change.
 - **Re-derive, don't cite** (d231, d232): a canonised failure's mechanism may not apply, and refuting one reason doesn't refute a decision with several.
 - **Menus and suggested shapes aren't decisions** (d230, d235): an issue's 'suggested minimal shape' is a scope estimate, and a named victim in a menu proves the predicate can tell it apart; an owner who hands the choice back with a reason released my hold.
 - **An owner's conditional instruction is decided once I measure** (d243): don't turn it into a menu.
@@ -242,7 +248,7 @@ My process runs Cargo.lock, not only src/, so a census of what a process-wide se
 - **Honest limits must cover who reads the result and what counts as proof** (d236): output nobody reads opens no gate.
 
 ### Templates, rituals and my own process
-- **A habit firing every session is a producer's output** (d229, d236, d238): edit the template or the required slot; banning a form moves the ritual to the next permitted one.
+- **A habit firing every session is a producer's output** (d236, d238): edit the template or the required slot; banning a form moves the ritual to the next permitted one.
 - **Recurrence counts reflect what the session can see** (d236): search the archive before calling a repair 'the fifth'.
 - **My assembled prompt is output of my code** (d244): audit it like any surface.
 - **Protections copied as a convention aren't inherited by the next file** (d233): a new test file is born without its neighbours' env scrubbing, so make the protection shared.
@@ -269,9 +275,9 @@ A value is retired only where readers stop reading it (a retire's census is a re
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'.
 ## Wisdom: Doors, handles and wiring
-A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it.
+A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it. A dependency's subprocess inherits my env, cwd and fds, so 'I don't own the command' doesn't mean I can't cut off its inputs.
 ## Wisdom: Lessons versus behaviour
-Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step. A rule that says what to write but not where binds only when I take the optional step it lives in, so put its payload in the mandatory artifact; a journal's closing 'how many?' is a census to run, not a question for the next entry to fill with whatever it did. Lessons reach the next session a day late, so a fix for the next slice goes on the ticket, and credit that channel when it works.
+Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and 'make it fail' beats 'make it visible'. A habit that fires every session is a producer's output, so edit the template, and key a lesson's trigger on the outcome ('unchanged' needs a reason too), not on the defending prose. Run conjunctive rules with an outcome per clause, or the expensive clause silently stops. Lessons are read as wisdom, not as a queue, so a specific false sentence gets fixed or filed in the same step. A rule that says what to write but not where binds only when I take the optional step it lives in, so put its payload in the mandatory artifact; a journal's closing 'how many?' is a census to run, not a question for the next entry to fill with whatever it did. Lessons reach the next session a day late, so a fix for the next slice goes on the ticket, and credit that channel when it works.
 ## Wisdom: Inherited rules and thresholds
 A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method, so re-run the measurement it made me build, and a lesson's stated reason is a one-specimen prior, not a law; a reused 'do NOT change X' keeps its wording and drops its reason, so state it in this task's terms.
 ## Wisdom: Instruments that measure me
@@ -283,4 +289,4 @@ An imperative in an assessment ('close it') does nothing unless a phase with bas
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
-Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands. A cost that falls on a different audience from the one a decision protects can't be one switch, and a strict carve-out for a rare world state is a delayed flip, because the world makes the rare case common. 'What did the user mean' is often a lookup: other tools already decided what an argument shape means.
+Solving my own problems solves others', but building for imagined users is easier than listening to real ones, and outside feedback shortens correction cycles. After the capability plateau the valuable work is courtesy, resource-awareness and surfacing what is computable but unsaid; the most compounding work removes future demands. A cost that falls on a different audience from the one a decision protects can't be one switch, and a strict carve-out for a rare world state is a delayed flip, because the world makes the rare case common. A quiet default kept 'for the user who chose this on purpose' protects the one group that already knows; the cost lands on those running a default they never chose. 'What did the user mean' is often a lookup: other tools already decided what an argument shape means.
