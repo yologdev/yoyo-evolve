@@ -19,6 +19,11 @@ const INSTRUCTIONS: &str = "project-authored instructions loaded";
 
 /// Run yoyo at a terminal in a temp project; `yoyo_md` becomes `<proj>/YOYO.md`.
 fn run(yoyo_md: Option<&str>, extra: &[&str]) -> String {
+    run_with(yoyo_md, None, extra)
+}
+
+/// As `run`, and `yoyo_toml` becomes `<proj>/.yoyo.toml`.
+fn run_with(yoyo_md: Option<&str>, yoyo_toml: Option<&str>, extra: &[&str]) -> String {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
@@ -26,6 +31,9 @@ fn run(yoyo_md: Option<&str>, extra: &[&str]) -> String {
     std::fs::create_dir_all(&home).unwrap();
     if let Some(t) = yoyo_md {
         std::fs::write(proj.join("YOYO.md"), t).unwrap();
+    }
+    if let Some(t) = yoyo_toml {
+        std::fs::write(proj.join(".yoyo.toml"), t).unwrap();
     }
     let (mut master, mut slave) = (0, 0);
     let rc = unsafe {
@@ -123,4 +131,24 @@ fn compact_start_keeps_the_project_instructions_notice() {
     // Near-miss: the default start shows it too, so the row above is not
     // satisfied by something only the compact path prints.
     assert!(run(Some("be terse\n"), &[]).contains(INSTRUCTIONS));
+}
+
+/// Retires the docs sentence "Some lines printed before the banner, such as
+/// `context: …` … still show for now" (#1311 step 3): with a `YOYO.md` and a
+/// `.yoyo.toml` in the project, the compact start prints neither the
+/// `context:` nor the `config:` line, while the default start prints both.
+/// `/context` and `/config show` still name what was loaded.
+#[test]
+fn compact_start_no_longer_shows_context_and_config_lines() {
+    let toml = Some("# compact-start test\n");
+    let default = run_with(Some("be terse\n"), toml, &[]);
+    // Near-miss first: the default start shows both lines, so the absence
+    // below is the flag's doing and not a fixture that loads nothing.
+    assert!(default.contains("context: YOYO.md"), "{default}");
+    assert!(default.contains("config: .yoyo.toml"), "{default}");
+    let compact = run_with(Some("be terse\n"), toml, &["--compact-start"]);
+    assert!(!compact.contains("context:"), "{compact}");
+    assert!(!compact.contains("config:"), "{compact}");
+    // The security-relevant notice is not informational chatter: it stays.
+    assert!(compact.contains(INSTRUCTIONS), "{compact}");
 }

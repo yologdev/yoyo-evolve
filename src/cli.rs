@@ -2391,6 +2391,9 @@ pub fn parse_args(args: &[String]) -> Option<Config> {
         crate::format::enable_quiet();
     }
 
+    if compact_start_from(args) {
+        set_compact_start(); // before the load, so its `config:` line is gated too
+    }
     // Load config file defaults (CLI flags override these)
     // Read the file once and reuse raw content for permissions + directory parsing
     let (file_config, raw_config_content) = load_config_file();

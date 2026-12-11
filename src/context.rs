@@ -408,7 +408,7 @@ fn load_project_context_inner(
         }
         context.push_str("## Project Files\n\n");
         context.push_str(&file_listing);
-        if found.is_empty() && !is_quiet() {
+        if found.is_empty() && !is_quiet() && !crate::cli::is_compact_start() {
             // Even without context files, file listing alone is useful
             eprintln!("{DIM}  context: project file listing{RESET}");
         }
@@ -481,8 +481,14 @@ fn load_project_context_inner(
         None
     } else {
         if !is_quiet() {
-            for (name, _) in &found {
-                eprintln!("{DIM}  context: {name}{RESET}");
+            // The `context:` lines are informational, so `--compact-start`
+            // drops them (#1311; `/context` still lists the files). The
+            // instruction-provenance note below is not, and always prints.
+            let chatty = !crate::cli::is_compact_start();
+            if chatty {
+                for (name, _) in &found {
+                    eprintln!("{DIM}  context: {name}{RESET}");
+                }
             }
             // Disclose the provenance of the instruction files, once per
             // process. Inside the existing `!is_quiet()` block, so `--quiet`
@@ -498,16 +504,16 @@ fn load_project_context_inner(
                     eprintln!("{DIM}{note}{RESET}");
                 }
             }
-            if conventions_injected {
+            if chatty && conventions_injected {
                 eprintln!("{DIM}  context: {project_type} conventions{RESET}");
             }
-            if context.contains("## Recently Changed Files") {
+            if chatty && context.contains("## Recently Changed Files") {
                 eprintln!("{DIM}  context: recently changed files{RESET}");
             }
-            if let Some(branch) = &git_branch_name {
+            if let Some(branch) = git_branch_name.as_ref().filter(|_| chatty) {
                 eprintln!("{DIM}  context: git status (branch: {branch}){RESET}");
             }
-            if !memory.entries.is_empty() {
+            if chatty && !memory.entries.is_empty() {
                 eprintln!(
                     "{DIM}  context: {} project memories{RESET}",
                     memory.entries.len()

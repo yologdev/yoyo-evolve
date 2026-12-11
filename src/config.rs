@@ -1791,7 +1791,9 @@ fn accept_loaded_config(
     path: std::path::PathBuf,
     content: String,
 ) -> (HashMap<String, String>, String) {
-    if !is_quiet() {
+    // Informational only, so `--compact-start` drops it (#1311); `/config show`
+    // still names the file. The refusals and warnings below are not gated.
+    if !is_quiet() && !crate::cli::is_compact_start() {
         eprintln!("{DIM}  config: {shown}{RESET}");
     }
     refuse_if_not_toml(shown, &content); // #1184 slice 1: the real parser is the gate

@@ -12,7 +12,7 @@ cargo run
 
 ### A quieter start (`--compact-start`)
 
-`yoyo --compact-start` replaces the start-up banner with one line, `yoyo v<version> — a coding agent growing up in public`. It leaves out the project line, the `/help` hint, the provider/model/base_url/cwd block, the update and resume hints, the web-search key hint and the auto-watch suggestion. Important notices still print: project-authored instructions being loaded, an untrusted project's ignored settings, failed MCP or tool connections, a missing API key or unknown model, the auto-loaded-skills line, and an armed auto-watch. `/status` shows the model and working directory. Some lines printed before the banner, such as `context: …` and `🔒 Disabled tools: …`, still show for now.
+`yoyo --compact-start` replaces the start-up banner with one line, `yoyo v<version> — a coding agent growing up in public`. It leaves out the project line, the `/help` hint, the provider/model/base_url/cwd block, the update and resume hints, the web-search key hint and the auto-watch suggestion. Important notices still print: project-authored instructions being loaded, an untrusted project's ignored settings, failed MCP or tool connections, a missing API key or unknown model, the auto-loaded-skills line, and an armed auto-watch. `/status` shows the model and working directory. `/context` lists the loaded context files and `/config show` names the loaded config file, so the `context: …` and `config: …` lines are left out too. The `🔒 Disabled tools: …` line still shows for now.
 
 ## The prompt
 
