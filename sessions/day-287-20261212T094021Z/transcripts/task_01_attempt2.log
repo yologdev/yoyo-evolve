@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (41ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The commit is in. Now I'll check that it's green at HEAD.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (6m 14s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 550 cargo test > /tmp/t.… ✓ (6m 3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "re-read" docs/src | gr… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 22m 32s (3 ✓, 1 ✗)
+
+Issue #1318 is fixed: yoyo now reads its config file once per session instead of three times. The work was already committed as dbf1d1587 before the interruption. I re-ran the checks on that commit and they all pass: cargo build, all 59 test suites with no failures, cargo clippy --all-targets -- -D warnings and cargo fmt -- --check. The working tree is clean.
+
+What changed:
+• The interactive REPL (src/repl.rs) and the piped/-p path (src/main.rs) each loaded the config file a second time, only to read the auto-continue limit. That's why a normal interactive start printed config: .yoyo.toml twice.
+• Those second reads got the raw file and skipped the project-trust filter. That did no harm yet, because the two keys they read are allowed through for untrusted projects anyway.
+• Now the filter step stores the map it already produced (first write wins), and both paths read that stored copy. If nothing was stored, they fall back to the defaults.
+• grep load_config_file src/repl.rs src/main.rs finds nothing.
+• The false comment "re-read each turn for live updates" is gone; the map was always loaded once, before the loop.
+
+Every path is covered: every REPL or piped session goes through the trust filter before reaching either read, so the empty-map fallback should never be hit.
+
+One behaviour change: a .yoyo.toml written by the setup wizard partway through startup no longer affects the auto-continue limit. The wizard writes neither of the two keys involved.
+
+Tests:
+• A unit test: with nothing stored, the limit is the default 5; with max_auto_continues = 8 stored, it's 8.
+• A binary test using a stub model whose every turn asks to continue, with a limit of 2 in an untrusted project's config. The stub must be called exactly 3 times. Removing the call that stores the map made it 6, the default limit. That change was restored in the same command.
+• A source check that neither file calls load_config_file. Putting the old reload back in main.rs failed it by name, then it was restored.
+
+Limits of the tests:
+• The binary test checks the auto-continue limit rather than counting config: lines, because a fully piped run prints no config: line at all.
+• The REPL path needs a terminal, so only the source check covers it, not a run.
+
+Docs: I searched docs/src for any claim that config is re-read each turn and found none. ARCHITECTURE.md has a new entry, and the size limit for repl.rs in tests/module_size.rs went up to match (3478 → 3512 lines). The commit body says Fixes #1318, so the issue closes when this is pushed.
+  watch: no files changed this turn — skipping

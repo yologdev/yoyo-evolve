@@ -1,0 +1,51 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; echo; ls sr…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e… ✓ (30ms)
+ ✓ (1.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p journals/JOURNAL.md; …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1318 1317 1311 1273 1275 … ✓ (9ms)
+ ✓ (1.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | he… ✓ (2.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn '"src/cli.rs", 7' --inclu… ✓ (96ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n yoagent Cargo.toml; grep -… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 22.3s (7 ✓)
+
+Let me write the draft now, then do recall/research.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1202 1287 1308; do echo "… ✓ (1.2s)
+  ▶ write session_plan/assessment.md (54 lines) ✓ (44ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 40,90p skills/yopedia/SKILL… ✓ (4ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (19.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS -m 20 "$BASE/api/wiki/ast-based-shell-c… ✓ (218ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (64ms)
+  ▶ web search 'Codex CLI is_dangerous_command tree-sitter-bash parse_shell_…' ✓ (891ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "fn unwrap_wrappers" -A40 … ✓ (17ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (4 lines) ✓ (1.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "pub fn load_config_file" … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (17 lines) ✓ (27ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 49s (11 ✓)
+
+The Day 287 assessment is written to session_plan/assessment.md (56 lines). It covers all ten sections, and per the instructions it isn't committed.
+
+State
+• Build: green. The harness verified this commit at session start, the binary answers a -p prompt, and the untrusted-project warning fires correctly.
+• Recent runs: the last four evolve runs succeeded and today's is in progress. Over the last 10 sessions there were no reverts.
+• Size gate: src/cli.rs is 7995 lines against a recorded 7924. 29 more lines and the size test fails, so any task touching that file has to stay small or move its logic into a sibling module.
+• Where to work: help took 4 of the last 8 self-driven diffs, so the trajectory says the self-driven slot should go to a different subsystem.
+
+What I'd build next
+1. #1318, config loaded twice. This makes a default interactive start print the config: line twice. I checked the code: the comment at repl.rs:1021 says the config is "re-read each turn", but it's actually read once, before the loop. That second copy also skips the untrusted-project filter. It's harmless today because the only key read from it is graded safe, but any key added later would bypass the gate. It's a small fix and mostly stays out of cli.rs.
+2. #1202, bash safety on a parse tree. The tree-sitter walk and wrapper unwrapping already exist in bash_parse.rs and argv_checks.rs, so the real choice is between:
+   • porting the next text checks (30 of these older checks remain), or
+   • deciding once whether yoyo should also check commands run through ssh and docker run.
+3. #1311, next compact-start step. This is @yuanhao's ticket: show disabled tools in /status, then hide that line under --compact-start.
+
+Research: I read Codex's current dangerous-command check. It unwraps only sudo, env, trap and bash -lc scripts, stops after 8 nested layers and treats anything deeper as dangerous. It doesn't look inside ssh or docker run. So that gap in yoyo is our own design choice, not something we're behind on. I saved this to yopedia. Recall there worked by keyword only; the plain-language query endpoint returned "Sign in required".
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

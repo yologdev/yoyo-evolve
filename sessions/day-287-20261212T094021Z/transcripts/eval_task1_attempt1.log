@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || true; grep -n load_c… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || … (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.2s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+The diff does what #1318 asked. Both second loads of the config file are gone: run_repl in src/repl.rs and run_piped_mode in src/main.rs now read repl::effective_file_config(). That value is the trust-filtered map that apply_project_trust_view records, right next to record_sub_agent_model. So the file is loaded once per session, and the auto-continue settings no longer skip the #1296 trust filter.
+
+What I checked myself (greps only):
+• grep -n load_config_file src/repl.rs src/main.rs finds nothing.
+• apply_project_trust_view is called from only two places: parse_args_with_config (src/cli.rs:2745) and dispatch_sub.rs:1218 (for doctor/review). The second serves subcommands that exit before reaching the REPL or piped code, so every path to either door records the map first.
+• No page in docs/src claims the REPL re-reads its config each turn.
+
+From reading the diff:
+• Every new function has a caller in this diff: the recorder, the accessor and the pure helper.
+• get_max_auto_continues keeps its signature, so its existing tests are unchanged.
+• The false "re-read each turn for live updates" comment is deleted.
+• src/cli.rs is untouched.
+• ARCHITECTURE.md has a new entry covering the change, the paths checked and one side effect: a .yoyo.toml written by the first-run setup wizard at startup no longer affects the auto-continue cap. The wizard writes neither auto-continue key.
+• The src/repl.rs size allowance in tests/module_size.rs was raised by 34 lines, with a reason given.
+
+Limits of this review:
+• I did not run the binary. The harness reported build and tests green, and I took the positive-control results from the commit's notes without reproducing them: the stub is called 3 times with the fix and 6 when the recorder call is removed.
+• The REPL side has only a source-grep test, because it needs a terminal. The binary test exercises only the piped path.
+  watch: no files changed this turn — skipping
