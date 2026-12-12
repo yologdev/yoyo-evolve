@@ -1001,7 +1001,7 @@ async fn run_piped_mode(
     // #1016: nor after a dead agent task (stream closed before `AgentEnd`).
     if !should_exit_error && !prompt::was_interrupted() && !prompt::stream_cut_short() {
         let opted_in = cli::is_continue_on_silence();
-        let piped_file_config = crate::config::load_config_file().0;
+        let piped_file_config = crate::repl::effective_file_config(); // #1318: no reload
         let max_continues = crate::repl::get_max_auto_continues(
             &piped_file_config,
             crate::commands::is_plan_apply_active(),

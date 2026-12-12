@@ -1,5 +1,6 @@
 //! Interactive REPL loop and related helpers (tab-completion, multi-line input).
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::cli::*;
@@ -1018,8 +1019,8 @@ pub async fn run_repl(
     let mut undo_context: Option<String> = None;
     let mut checkpoint_store = commands::CheckpointStore::new();
 
-    // Load config for auto-continue settings (re-read each turn for live updates)
-    let repl_file_config = crate::config::load_config_file().0;
+    // Auto-continue settings come from the map parse_args loaded and trust-filtered (#1318).
+    let repl_file_config = effective_file_config();
 
     // Double-Ctrl+C exit (#689): armed by one Ctrl+C at the idle prompt,
     // cleared by any other event. Consecutive-press semantics, no timers.
@@ -1579,6 +1580,29 @@ pub async fn run_repl(
 
 /// Default maximum number of automatic follow-up prompts per user turn.
 pub(crate) const DEFAULT_MAX_AUTO_CONTINUES: u32 = 5;
+
+/// The session's config map, trust-filtered (#1318). Recorded once by
+/// `config_paths::apply_project_trust_view`, so the REPL and the piped
+/// auto-continue path read the file `parse_args` loaded instead of loading
+/// it again (a second `config:` line, and a raw map that skipped #1296).
+static EFFECTIVE_FILE_CONFIG: std::sync::OnceLock<HashMap<String, String>> =
+    std::sync::OnceLock::new();
+
+/// Record the trust-filtered map; the first writer wins, as for `sub_agent_model`.
+pub(crate) fn record_effective_file_config(map: &HashMap<String, String>) {
+    let _ = EFFECTIVE_FILE_CONFIG.set(map.clone());
+}
+
+/// The recorded map, or an empty one (every key at its default) when none was.
+pub(crate) fn effective_file_config() -> HashMap<String, String> {
+    recorded_or_empty(&EFFECTIVE_FILE_CONFIG)
+}
+
+fn recorded_or_empty(
+    cell: &std::sync::OnceLock<HashMap<String, String>>,
+) -> HashMap<String, String> {
+    cell.get().cloned().unwrap_or_default()
+}
 
 /// Compute the effective auto-continue limit for the current turn.
 ///
@@ -3348,6 +3372,16 @@ mod tests {
         assert_eq!(step_x_of_y_incomplete("全部完成 — 没有更多步骤"), None);
         // Emoji right before "step"
         assert_eq!(step_x_of_y_incomplete("🔧step 1 of 3"), Some(true));
+    }
+
+    #[test]
+    fn recorded_config_map_feeds_max_auto_continues() {
+        // #1318: what the REPL and piped paths read instead of reloading the file.
+        let cell = std::sync::OnceLock::new();
+        assert_eq!(get_max_auto_continues(&recorded_or_empty(&cell), false), 5);
+        let map = HashMap::from([("max_auto_continues".to_string(), "8".to_string())]);
+        cell.set(map).unwrap();
+        assert_eq!(get_max_auto_continues(&recorded_or_empty(&cell), false), 8);
     }
 
     #[test]

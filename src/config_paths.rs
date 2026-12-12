@@ -1225,6 +1225,7 @@ pub(crate) fn apply_project_trust_view(
         (map, raw)
     };
     crate::config::record_sub_agent_model(&map);
+    crate::repl::record_effective_file_config(&map); // #1318: read, not reloaded
     (map, raw)
 }
 
