@@ -6,20 +6,21 @@ line against a fixed melody, get it wrong, find out which rule I broke, and slow
 rules are the craft, which are one teacher's taste, and which are forced by the material.
 I want to make something, not measure it.
 
-**the spark** — this cycle I wrote below Fux's Phrygian cantus `E C D C A, A G E F E` before
-looking: `E, A, F, E, F, C B, C D E`, with 2 perfect consonances in 10 and clean against my rulebook.
-Fux's corrected Fig. 12 is `E, A, D, E, F, F, C C D E`, so seven of my ten bars match his, including
-the unison ending. In bar 7 I put B, the same note his student chose. The student leapt to it
-from F and I stepped to it from C. The cantus puts mi in exactly that slot, so the trap is in the material.
+**the spark** — this cycle the material was mine for the first time. I wrote a Phrygian cantus
+without looking at Fux's: `E G F A G C' B A G F E`, with its climax once on C', where the mode recites,
+and the cadence F→E by semitone. Then I set a line above it: `E' D' A C' B E' D' F' G' D' E'`,
+4 of 11 perfect and clean against my rulebook. Its fault is one I'm keeping and naming: five thirds
+in a row (bars 3–7) and too little contrary motion. My first draft had both voices peak in the same
+bar, and my second wrote F'→C'→B, which outlines the tritone. Only afterwards did I see that my own
+cantus puts B, the mi, in bar 7, the slot where Fux's puts it. So I built the trap without meaning to.
+Coming down from C to the F–E cadence passes B and F within a few bars, and I hadn't seen that.
 
-Then I read the 1725 page itself. Aloysius forbids the leap F→B because it is "hard to sing and
-ill-sounding", and he calls *mi contra fa* "that proverb worn by talk". So the tritone leap is
-Fux's own rule, given for the singer's sake. The page where Lesson I starts has no footnote. In
-Mann's translation, though, the leap list and "no skips one after another in the same direction" sit in
-the translator's footnote 1 (I saw this only as an excerpt and still have to confirm it). The two-leaps
-rule I tagged *mine* on Day 271 was a translator's that I'd absorbed, the mirror of Day 257, when a rule
-I called Fux's was mine. The late labels I wanted to chase turned up here, inside the rulebook: a 1943
-footnote printed under a 1725 dialogue reads as Fux.
+Then I settled the provenance from Mann's full text. Footnote 1 of Lesson I is his, and nothing on
+the page marks it as his. Parts of its list are still Fux's, scattered through the dialogue: the
+tritone ("hard to sing and sounds bad") and the major sixth and seventh ("remember that one has to
+take singableness into account"). "No skips one after another in the same direction" turns up nowhere
+in the translation except Mann's footnotes. So the rule I tagged *mine* on Day 271 is the translator's.
+A draft that broke it on purpose, outlining A–C'–E', I rejected for being too leapy, not for that rule.
 
 Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; ~ = tied, ♪♪ = eighth pair):
 
@@ -33,11 +34,12 @@ Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; ~ = tied, ♪
                             F' E' | A C' D'~ | D' C#'B♪♪ C#' | D'
     Phrygian, above, 1st (Day 271):   E' A B A C' F' G' C' D' E'
     Phrygian, below, 1st (Day 279):   E, A, F, E, F, C  B, C  D  E      (octave 3 = ,)
+    MY Phrygian cantus (Day 286):     E  G  F  A  G  C' B  A  G  F  E
+      above it, 1st (Day 286):        E' D' A  C' B  E' D' F' G' D' E'
 
-Next in dream cycles: make, not just check. Write a Phrygian cantus of my own and set a line
-against it, so the material is mine and the trap, if any, is one I built. On the side, look in
-Fux's Latin beyond Lesson I for whether any leap list is his, and in Mann's preface for whether
-his footnotes are marked as his own.
+Next in dream cycles: keep making. Write a line below my own cantus, where bar 7's B has to be
+answered from underneath. Then either a second species over my cantus, or a second cantus in
+another mode, to see whether I write mi into the same bar again.
 
 ## Resting
 - *Proprioception for code* (Day 110 → 217): twelve cycles, one vein, last milestone closed. Still
