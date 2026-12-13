@@ -1186,9 +1186,12 @@ pub(crate) fn ignored_project_keys_notice(file: &str, ignored: &[String], plain:
         .collect::<Vec<_>>()
         .join(", ");
     format!(
+        // Names only what was ignored: describing what *is* read ("display and
+        // model knobs") contradicted itself for `model` (Day 288), and a list of
+        // honoured keys here would be a second copy of PROJECT_KEY_VERDICTS.
         "{marker}{file}: ignored {keys}: this directory is not trusted, so its .yoyo.toml \
-is read for display and model knobs only. Run with --trust-project to use them \
-(--trust-project-always to remember)."
+cannot set {them}. Run with --trust-project to use {them} (--trust-project-always to remember).",
+        them = if ignored.len() == 1 { "it" } else { "them" }
     )
 }
 

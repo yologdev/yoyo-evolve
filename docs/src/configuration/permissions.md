@@ -598,7 +598,8 @@ to run. It can also widen what bash commands run without asking, via `[permissio
 ### An untrusted project's `.yoyo.toml` is read through an allowlist
 
 **Breaking change (#1296).** When the directory you start yoyo in is not trusted, its
-`.yoyo.toml` is read for display and model knobs only. These keys are honoured:
+`.yoyo.toml` is read only for the keys below, which change display or tuning and nothing else.
+These keys are honoured:
 
 | Honoured untrusted | Why it is harmless |
 |---|---|
@@ -623,7 +624,7 @@ from an untrusted project until someone puts it on that list.
 When it ignores keys, an untrusted run prints **one** line on stderr naming them and the remedy:
 
 ```
-⚠ /home/me/proj/.yoyo.toml: ignored model, provider: this directory is not trusted, so its .yoyo.toml is read for display and model knobs only. Run with --trust-project to use them (--trust-project-always to remember).
+⚠ /home/me/proj/.yoyo.toml: ignored model, provider: this directory is not trusted, so its .yoyo.toml cannot set them. Run with --trust-project to use them (--trust-project-always to remember).
 ```
 
 Unlike the other notices on this page, this line is printed under `quiet = true`, `--quiet`,

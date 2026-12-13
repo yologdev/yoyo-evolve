@@ -1580,6 +1580,34 @@ fn ignored_keys_notice_names_the_keys_and_the_remedy() {
     assert!(!plain.contains('⚠'), "{plain}");
 }
 
+// Day 288: the notice for an ignored `model` said the file "is read for
+// display and model knobs only", so `model` was both ignored and, to any
+// reader, a model knob that is read. The notice may name only the ignored
+// keys; it must not describe what *is* read, or a verdict change makes it lie.
+#[test]
+fn ignored_keys_notice_does_not_claim_model_settings_are_read() {
+    let keys = vec!["model".to_string()];
+    let msg = ignored_project_keys_notice("/p/.yoyo.toml", &keys, true);
+    for wrong in ["model knob", "is read for", "only."] {
+        assert!(
+            !msg.contains(wrong),
+            "contradicts itself ({wrong:?}): {msg}"
+        );
+    }
+    assert!(msg.contains("ignored model:"), "{msg}");
+    // No honoured (Harmless) key is named, so no verdict can leave it stale.
+    let honoured = PROJECT_KEY_VERDICTS
+        .iter()
+        .filter(|(_, v, _)| *v == ProjectKeyTrust::Harmless)
+        .map(|(k, _, _)| *k);
+    let words: Vec<&str> = msg
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .collect();
+    for key in honoured {
+        assert!(!words.contains(&key), "names honoured key {key:?}: {msg}");
+    }
+}
+
 // === #1299: the hostile-project fixture sets every Gated key ===
 // `tests/hostile_project_trust.rs` runs the built binary in a project whose
 // `.yoyo.toml` is `tests/fixtures/hostile_project/.yoyo.toml` and checks that

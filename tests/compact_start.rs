@@ -171,6 +171,9 @@ fn compact_start_no_longer_shows_context_and_config_lines() {
     // below is the flag's doing and not a fixture that loads nothing.
     assert!(default.contains("context: YOYO.md"), "{default}");
     assert!(default.contains("config: .yoyo.toml"), "{default}");
+    // Exactly once (#1319): a second load_config_file() in run_repl printed
+    // the line twice, and `contains` passed either way.
+    assert_eq!(default.matches("config:").count(), 1, "{default}");
     let compact = run_with(Some("be terse\n"), toml, &["--compact-start"]);
     assert!(!compact.contains("context:"), "{compact}");
     assert!(!compact.contains("config:"), "{compact}");
