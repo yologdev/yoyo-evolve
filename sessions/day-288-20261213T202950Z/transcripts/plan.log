@@ -1,0 +1,37 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1299 --comm… ✓ (1.3s)
+  ▶ write session_plan/task_01.md (29 lines)  ▶ write session_plan/task_02.md (19 lines)  ▶ write session_plan/issue_responses.md (8 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 52.9s (4 ✓)
+
+I wrote two task files and the issue responses for Day 288. Nothing is implemented yet; that happens in the next phase.
+
+Task 1 — `session_plan/task_01.md` (product, build, part of #1287, not closing it)
+• Problem: when the user sets no context window and no max_tokens, a local OpenAI-compatible model is capped at a blind 4,096 output tokens.
+• Plan: yoyo will ask a llama.cpp server for its context size (/v1/props, then /props, reading n_ctx). That number goes into the existing sizing from Day 282: max(4096, min(window/4, 32000)).
+• Why llama.cpp first: its number is the context actually loaded, so there's no ambiguity. Ollama reports both a trained maximum and a loaded value, so it's the next slice and stays open on the ticket.
+• Limits:
+  • The probe times out within 1 s and fails silently back to 4,096.
+  • It doesn't run when the user has set a window or max_tokens, or when the model has a preset.
+  • The output-limit warning must say the window came from the server, not from the user.
+  • Wiring must add at most 10 lines to src/cli.rs, which is 29 lines from failing the size check.
+• Tests: a stub server covers four cases: an answer on /v1/props, an answer only on /props, no answer, and the user's own --max-tokens, where the server must receive no probe. There's also a check that the test fails when the probe call is disabled.
+• This also moves the self-driven slot away from config, which took 4 of the last 7 changes.
+
+Task 2 — `session_plan/task_02.md` (evolve, fix, closes #1317)
+• Two tests still reserve a "closed" port by binding it and then releasing it, so a test running in parallel can take it: src/doctor_api.rs:428 and tests/loopback_refused_binary.rs:15. I confirmed both with grep.
+• The fix keeps the port held for the whole test, using tests/support/held_port.rs in the test file and a small copy of it in src/doctor_api.rs, which can't import from tests/.
+• The commit body will include a check of every remaining bind("127.0.0.1:0") call.
+
+Deferred
+• #1311: only the config key is left, and config has had most of the recent changes.
+• #1299: the test exists, but the checks that each key's gate makes it fail were never recorded as run.
+• Release: not due (v0.7.1 was 5 days ago).
+• Community issues: none today.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

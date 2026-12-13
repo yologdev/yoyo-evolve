@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "FromWindow\|FromServer… ✓ (41ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17.3s (2 ✓)
+
+Verdict: PASS. The diff does what the task asked, and I wrote the verdict to session_plan/eval_task_1.md.
+
+I judged the diff and did one grep for the new label and its uses. I did not re-run the suite or start the binary myself. The harness already reported the build and tests as passing, and the new tests run the built binary against a stub server.
+
+• What it does: when you set no window and no output cap, yoyo now asks a llama.cpp server for the context it actually loaded (n_ctx). It tries /v1/props first, then /props, once at startup, within 1 second, with no retry and no message on failure. That number then sets both the output cap and the compaction window, the same way a window you gave would.
+• When it runs: only in the case that used to fall back to the blind 4,096 cap. That means provider custom or openai, a model yoyo has no preset for, and a plain http:// base URL. Hosted vendors such as openrouter or groq are never asked, and neither is https://.
+• Warning wording: a new label makes the cut-off warning say "sized from the server's reported context (n_ctx = N)", never "your context window". Both places that read the label handle it, and src/cli.rs was not touched.
+• Tests: rows (a)–(d) from the task pass, plus three extras:
+  • (e) a --context-window you give skips the probe.
+  • (f) the cut-off warning credits the server.
+  • (g) the startup note on the openai arm credits the server.
+
+  Test (a) also checks that the probe sends the same Authorization header as the chat request. Two existing test files were changed to ignore the new probe requests, and their checks are not weakened.
+• Docs: docs/src/configuration/models.md and ARCHITECTURE.md describe the probe, its cost at startup, and the next slice (Ollama, LM Studio).
+
+Limits, documented: yoyo has no HTTP client of its own and the task allowed no new dependency, so the probe is hand-written HTTP. That is why https:// servers are not probed. Only the custom and openai providers trigger it.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
