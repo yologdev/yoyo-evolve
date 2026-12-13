@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve 2>/dev/null || true; git log -1 --f… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format='%B' | sed -n … ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.0s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I judged the diff and the commit message and did not re-run the suite or the binary; the build and tests had already passed. The new terminal test (compact_start_moves_disabled_tools_to_status) runs the real binary and covers both behaviours.
+
+• What the task asked for: /status now prints a disabled: line from one new method, session_disabled_tools(). The start-up 🔒 Disabled tools line reads the same method, so the list is never worked out twice. Under --compact-start that start-up line is no longer printed, and the default start is unchanged.
+• The new test: it first checks that a default start shows Disabled tools: bash, so the compact-start check can't pass on a session with nothing disabled. Then it types /status in a compact start and finds disabled: bash there.
+• No loose ends: the new /status argument is passed at its only real call site (src/dispatch.rs, confirmed by grep) and at every test call. Each new helper has a caller in the same diff, and src/cli.rs was not touched.
+• Docs: docs/src/usage/repl.md, the /status row in docs/src/usage/commands.md and the ARCHITECTURE.md entries were all updated.
+• Commit message: it says "Part of #1311 (not closing)", explains why the line is left out rather than printing none when nothing is disabled, and names the compact_start config key as the next step.
+• Correction to the plan: the plan said web_search is disabled whenever no Exa key is set. The commit says that is false: web search falls back to DuckDuckGo, so most users will see neither line. That is why the test disables bash instead.
+• Product surface: the start-up change applies only when the user passes --compact-start, and /status adds a line only when tools are disabled.
+  watch: no files changed this turn — skipping

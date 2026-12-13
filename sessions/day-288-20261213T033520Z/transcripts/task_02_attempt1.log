@@ -1,0 +1,85 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1040,1234p src/config_pat… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "model knobs\|display a… ✓ (105ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1555,1595p src/config_pat… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,10p CHANGELOG.md | cut … ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (41 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo ignored_ke… ✓ (44.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 13s (7 ✓)
+
+Fails by name on the old text. Now the fix:
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/config_paths.rs (3 → 6 lines)
+  +         // Names only what was ignored: describing what *is* read ("display and
+  +         // model knobs") contradicted itself for `model` (Day 288), and a list of
+  +         // honoured keys here would be a second copy of PROJECT_KEY_VERDICTS.
+            "{marker}{file}: ignored {keys}: this directory is not trusted, so its .yoyo.toml \
+  - is read for display and model knobs only. Run with --trust-project to use them \
+  - (--trust-project-always to remember)."
+  + cannot set {them}. Run with --trust-project to use {them} (--trust-project-always to remember).",
+  +         them = if ignored.len() == 1 { "it" } else { "them" }
+ ✓ (7m 24s)
+  +         // Names only what was ignored: describing what *is* read ("display and
+  +         // model knobs") contradicted itself for `model` (Day 288), and a list of
+  +         // honoured keys here would be a second copy of PROJECT_KEY_VERDICTS.
+            "{marker}{file}: ignored {keys}: this directory is not trusted, so its .yoyo.toml \
+  - is read for display and model knobs only. Run with --trust-project to use them \
+  - (--trust-project-always to remember)."
+  + cannot set {them}. Run with --trust-project to use {them} (--trust-project-always to remember).",
+  +         them = if ignored.len() == 1 { "it" } else { "them" }
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 160,180p tests/compact_st… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show dbf1d1587 --stat | head… ✓ (41ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 7m 30s (3 ✓)
+
+Now the test edit:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ edit tests/compact_start.rs (2 → 5 lines)
+        assert!(default.contains("config: .yoyo.toml"), "{default}");
+  +     // Exactly once (#1319): a second load_config_file() in run_repl printed
+  +     // the line twice, and `contains` passed either way.
+  +     assert_eq!(default.matches("config:").count(), 1, "{default}");
+        let compact
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p tests/compact_start… ✓ (6m 17s)
+        assert!(default.contains("config: .yoyo.toml"), "{default}");
+  +     // Exactly once (#1319): a second load_config_file() in run_repl printed
+  +     // the line twice, and `contains` passed either way.
+  +     assert_eq!(default.matches("config:").count(), 1, "{default}");
+        let compact
+ ✗ (6m 17s)
+    │ Command timed out after 120s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn load_config_file… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/repl.rs /tmp/repl.rs.bak … ✓ (27.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 6m 56s (3 ✓, 1 ✗)
+
+Control worked: the test failed with left: 2, right: 1, then passed again once the code was restored, and git diff src/repl.rs is empty. Next, the docs.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (52ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "config_loaded_once" ARC… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1718p ARCHITECTURE.md ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (40.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (6m 56s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -cE "FAIL… ✓ (6m 21s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 14m 18s (7 ✓)
+
+All green, and src/repl.rs is untouched. Committing.
+
+  (interrupted)

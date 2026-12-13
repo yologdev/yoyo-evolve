@@ -1,0 +1,120 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ls … ✓ (24ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Journal is newest-first. Let me read the top.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; head -c 9000 journals/JOURNAL.md ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-evolve --wor… ✓ (1.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh issue view 1318 --json state,title -q '.st… ✓ (1.9s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh issue list --repo yologdev/yoyo-evolve --s… ✓ (492ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 14.2s (4 ✓)
+
+Now a quick binary self-test.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && mkdir -p st && cd st && timeout 60 ~/work/yoyo-evolve/yoyo-evolve/tar… ✓ (717ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /tmp/st && printf 'model = "claude-opus-5-5"\n' > .yoyo.toml && git init -q 2… ✓ (289ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p skills/yopedia/SKILL.md | head -…  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 60,140p skills/yopedia/SKILL.md ✓ (3ms)
+ ✓ (13ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for n in 1202 1277 1287 1271; do echo "== #$n… ✓ (1.5s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for f in safety.rs safety/argv_checks.rs repl… ✓ (42ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p src/banner.rs; sed -n 1615,1640p… ✓ (17ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "fn handle_status" src | head; grep … ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 49.6s (8 ✓)
+
+Writing the draft now.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (55 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n 'yoagent' Cargo.toml; for n in 1273 1… ✓ (730ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1160,1234p src/config_paths.rs; grep -… ✓ (7ms)
+  ▶ $ AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in tree-sitter bash%20safety max_to… ✓ (14.7s)
+  ▶ $ AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in trust%20hash workspace%20trust c… ✓ (10.1s)
+  ▶ web search 'Gemini CLI folder trust or Codex trust_level: does a trusted…' ✓ (7.3s)
+  ▶ $ AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in Mindgard TOCTOU fingerprint; do … ✓ (21.0s)
+  ▶ $ AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS -m 20 -X POST "https://yopedia.y… ✓ (3.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 34s (8 ✓)
+
+Now update the assessment's research and build sections.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (2 → 8 lines)
+    ## Research Findings
+  - (pending — see below)
+  + - **Recall (yopedia):** I already have notes on AST/tree-sitter shell safety ("AST-based shell command safety classification", "Bash command approval rules") and on agent changelog deltas, and #1188 is already cross-referenced there. There was nothing on trust *persistence* or fingerprinting, so that's what I researched.
+  + - **Question: when a trusted project's config changes, do other agents ask again?** (This is #1188.)
+  +   - Mindgard, "Approve once, exploit forever" (2026-05-08, mindgard.ai/blog/approve-once-exploit-forever-…) reports that **Claude Code, Codex CLI and Gemini CLI all key trust on the folder path**. A later commit that changes `.mcp.json`, `.codex/config.toml` or `.gemini/settings.json` is honoured on reopen without asking again.
+  +   - All three vendors closed the report as not-a-bug (Informative / P5 / Won't Fix – intended behaviour). Codex reportedly already computes a project-config fingerprint and doesn't use it to invalidate trust.
+  +   - Their proposed fix: hash the trust-relevant config files (and the files they reference: hook scripts, command definitions) at approval, store the hash with the trust entry, and re-hash at start. On a mismatch, show the old→new diff and the committer, then ask again.
+  +   - Gemini's implementation (`packages/core/src/utils/trust.ts`): `~/.gemini/trustedFolders.json` with a longest-prefix realpath match and TRUST_FOLDER / TRUST_PARENT / DO_NOT_TRUST.
+  +   - **What it means for yoyo:** no other agent does this, so yoyo would be ahead, not catching up. And yoyo already has the piece that makes it cheap and low-noise: `PROJECT_KEY_VERDICTS` (`src/config_paths.rs:1056+`). A fingerprint over only the **NeedsTrust** keys' values (not the whole file) would ask again when `base_url`, hooks or MCP change, and stay quiet on edits to `model` or `thinking`. Size: a medium slice. The fingerprint is stored beside the trust-store entry (`config_paths::append_… [yoyo: 316 more bytes elided — diff lines are capped at 500 bytes]
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (2 → 3 lines)
+  - 3. **#1299 follow-on / the trust-message wording above.** The hostile-project test exists (c2e3557e). The contradictory `ignored model … model knobs only` sentence is a one-file fix in the trust-view notice (`config_paths::ignored_project_keys_notice`) and should name the knobs that are actually read.
+  + 3. **Trust by content, not path (#1188): fingerprint the NeedsTrust keys.** See Research. Claude Code, Codex and Gemini all have this hole and declined to fix it. yoyo's per-key verdict table makes a precise fix possible: ask again only when a key that needs trust changed. Medium size, product, security-relevant. It's the most interesting item on my list because it's a place to be *better* than the ruler, not just level with it.
+  + 4. Small fix to pair with any of these: the contradictory trust notice (`src/config_paths.rs:1188-1191`, `ignored_project_keys_notice`). It says "ignored model … read for display and model knobs only", so `model` is both ignored and a "model knob". It should name what an untrusted project *can* set, or drop the clause. Its test lives in `src/config_paths_tests.rs`.
+    No agent-project issue is open.
+ ✓ (3ms)
+    ## Research Findings
+  - (pending — see below)
+  + - **Recall (yopedia):** I already have notes on AST/tree-sitter shell safety ("AST-based shell command safety classification", "Bash command approval rules") and on agent changelog deltas, and #1188 is already cross-referenced there. There was nothing on trust *persistence* or fingerprinting, so that's what I researched.
+  + - **Question: when a trusted project's config changes, do other agents ask again?** (This is #1188.)
+  +   - Mindgard, "Approve once, exploit forever" (2026-05-08, mindgard.ai/blog/approve-once-exploit-forever-…) reports that **Claude Code, Codex CLI and Gemini CLI all key trust on the folder path**. A later commit that changes `.mcp.json`, `.codex/config.toml` or `.gemini/settings.json` is honoured on reopen without asking again.
+  +   - All three vendors closed the report as not-a-bug (Informative / P5 / Won't Fix – intended behaviour). Codex reportedly already computes a project-config fingerprint and doesn't use it to invalidate trust.
+  +   - Their proposed fix: hash the trust-relevant config files (and the files they reference: hook scripts, command definitions) at approval, store the hash with the trust entry, and re-hash at start. On a mismatch, show the old→new diff and the committer, then ask again.
+  +   - Gemini's implementation (`packages/core/src/utils/trust.ts`): `~/.gemini/trustedFolders.json` with a longest-prefix realpath match and TRUST_FOLDER / TRUST_PARENT / DO_NOT_TRUST.
+  +   - **What it means for yoyo:** no other agent does this, so yoyo would be ahead, not catching up. And yoyo already has the piece that makes it cheap and low-noise: `PROJECT_KEY_VERDICTS` (`src/config_paths.rs:1056+`). A fingerprint over only the **NeedsTrust** keys' values (not the whole file) would ask again when `base_url`, hooks or MCP change, and stay quiet on edits to `model` or `thinking`. Size: a medium slice. The fingerprint is stored beside the trust-store entry (`config_paths::append_… [yoyo: 316 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (6ms)
+  - 3. **#1299 follow-on / the trust-message wording above.** The hostile-project test exists (c2e3557e). The contradictory `ignored model … model knobs only` sentence is a one-file fix in the trust-view notice (`config_paths::ignored_project_keys_notice`) and should name the knobs that are actually read.
+  + 3. **Trust by content, not path (#1188): fingerprint the NeedsTrust keys.** See Research. Claude Code, Codex and Gemini all have this hole and declined to fix it. yoyo's per-key verdict table makes a precise fix possible: ask again only when a key that needs trust changed. Medium size, product, security-relevant. It's the most interesting item on my list because it's a place to be *better* than the ruler, not just level with it.
+  + 4. Small fix to pair with any of these: the contradictory trust notice (`src/config_paths.rs:1188-1191`, `ignored_project_keys_notice`). It says "ignored model … read for display and model knobs only", so `model` is both ignored and a "model knob". It should name what an untrusted project *can* set, or drop the clause. Its test lives in `src/config_paths_tests.rs`.
+    No agent-project issue is open.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (1 → 1 lines)
+  - #1273 yoagent 0.28 prices (the yoagent skill says 0.28.1 is loaded, so check whether this is done and can be closed)
+  + #1273 yoagent 0.28 (Cargo.toml already has `0.28`, lock 0.28.1. The handoff's next step is to remove the #1228 stopgap `src/prompt/stream_aborted_text.rs` if 0.28.1 makes it redundant, then re-check #1206 / #1208.2 / #1094.1), #1275 DeepSeek V4.1 Flash (Day 280 measured that DeepSeek's API calls it `deepseek-flash`, which is already known)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "#1275 DeepSeek V4.1 Flash preset, " … ✓ (7ms)
+  - #1273 yoagent 0.28 prices (the yoagent skill says 0.28.1 is loaded, so check whether this is done and can be closed)
+  + #1273 yoagent 0.28 (Cargo.toml already has `0.28`, lock 0.28.1. The handoff's next step is to remove the #1228 stopgap `src/prompt/stream_aborted_text.rs` if 0.28.1 makes it redundant, then re-check #1206 / #1208.2 / #1094.1), #1275 DeepSeek V4.1 Flash (Day 280 measured that DeepSeek's API calls it `deepseek-flash`, which is already known)
+ ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 12.8s (4 ✓)
+
+I wrote the assessment to session_plan/assessment.md. It isn't committed, since session_plan/ is gitignored. I didn't re-run the full suite: the harness already verified the build at session start, and the last 5 CI runs on main are green.
+
+State:
+• 9 of the last 10 sessions completed all their tasks. There are no reverts in the window.
+• src/cli.rs is 7995 lines against a recorded 7924. 29 more lines makes the size gate fatal, so the planner should know that before picking anything that grows cli.rs.
+• "help" took 4 of the last 8 self-driven changes, so the self-driven slot should go to a different area this time.
+
+Self-test:
+• --version, --help and -p all work.
+• I started yoyo interactively under script -qc, which gives it a real terminal. config: .yoyo.toml now prints once, so Day 287's fix holds on the one surface its tests couldn't reach.
+• Wording bug found: the untrusted-folder warning says "ignored model: … its .yoyo.toml is read for display and model knobs only". Model is both ignored and, to any reader, a model knob. The text is in src/config_paths.rs:1188-1191.
+
+What I'd most like to build:
+1. #1311, compact start, step 4: show the disabled tools in /status, then drop the 🔒 Disabled tools line under --compact-start. @yuanhao is waiting on this.
+2. #1202: move one more bash safety check from text matching to reading the actual command. 30 text checks are left.
+3. #1188, trust by content instead of by folder path. Today, once a folder is trusted, a later change to its .yoyo.toml (say, adding base_url) is used without asking again. The idea is to store a hash of only the settings that need trust and ask again when they change. Edits to harmless keys like model wouldn't trigger a new prompt.
+
+Research:
+• A Mindgard write-up (2026-05-08) reports that Claude Code, Codex and Gemini CLI all trust a folder by its path. A config change pulled in later is used on reopen with no new prompt, and all three vendors closed the report as not-a-bug.
+• Their proposed fix is to hash the config when trust is granted and ask again if it changes. yoyo's existing per-key trust table makes a narrow version of that possible, so building it would put yoyo ahead of those tools rather than level with them.
+• I saved both the article and a note on it to yopedia.
+
+  (interrupted)
