@@ -129,6 +129,13 @@ pub(crate) fn output_limit_note(
             ),
             raise.to_string(),
         ),
+        (None, Some(OutputCapSource::FromServerWindow { cap, n_ctx })) => (
+            format!(
+                "max_tokens = {cap}, sized from the server's reported context (n_ctx = {n_ctx}): \
+                 a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP}"
+            ),
+            raise.to_string(),
+        ),
         (None, Some(OutputCapSource::Guessed(n))) => (
             format!("max_tokens = {n}, a guess: no preset is known for this model"),
             "raise --max-tokens, or give --context-window and yoyo sizes the output \

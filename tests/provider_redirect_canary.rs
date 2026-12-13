@@ -55,6 +55,23 @@ impl Seen {
     fn carries_key(&self) -> bool {
         self.headers.iter().any(|h| h.contains(KEY))
     }
+
+    /// Since Day 288 (#1287) the `openai` and `custom` arms, given an `http`
+    /// base URL and an id with no preset, first ask the same origin for its
+    /// window (`GET <root>/v1/props`, `GET <root>/props`), with the run's key.
+    /// Same origin, so not what this file is about; the probe never follows a
+    /// redirect, which B's zero (counted over every request) still checks.
+    fn is_window_probe(&self) -> bool {
+        self.line.starts_with("GET ") && self.line.contains("/props ")
+    }
+}
+
+/// The requests that are not the startup window probe.
+fn api_requests(seen: &[Seen]) -> Vec<Seen> {
+    seen.iter()
+        .filter(|s| !s.is_window_probe())
+        .cloned()
+        .collect()
 }
 
 fn render(seen: &[Seen]) -> String {
@@ -261,15 +278,16 @@ fn cross_origin_redirect_sends_nothing_to_the_other_origin() {
             }
             // Exactly one: the refused redirect is not retried. A retry would
             // show here as more requests to A, each refused the same way.
-            if r.a.len() != 1 {
+            let a_api = api_requests(&r.a);
+            if a_api.len() != 1 {
                 problems.push(format!(
-                    "A received {} request(s), expected exactly 1",
-                    r.a.len()
+                    "A received {} API request(s), expected exactly 1",
+                    a_api.len()
                 ));
             }
             // A's one request did carry the key: the row exercised a keyed
             // request, so B's zero is about the redirect, not a missing key.
-            if !r.a.iter().any(Seen::carries_key) {
+            if !a_api.iter().any(Seen::carries_key) {
                 problems
                     .push("A's request carried no key (row did not exercise a credential)".into());
             }
@@ -345,6 +363,7 @@ fn recorder_sees_a_keyed_request_sent_to_it_directly() {
             render(&seen),
             String::from_utf8_lossy(&out.stderr)
         );
+        let seen = api_requests(&seen);
         assert!(!seen.is_empty(), "{provider}: recorder saw nothing\n{ctx}");
         assert!(
             seen[0].carries_key(),

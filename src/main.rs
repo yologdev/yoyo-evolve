@@ -221,6 +221,7 @@ mod repl;
 mod restricted;
 mod rtk;
 mod safety;
+mod server_window_probe;
 mod session;
 mod session_store;
 mod setup;
@@ -1598,6 +1599,10 @@ async fn main() {
     format::set_xai_us_region(format::is_xai_us_endpoint(agent_config.base_url.as_deref()));
 
     apply_bedrock_credentials(&mut agent_config);
+
+    // #1287: a llama.cpp server is asked for its loaded window when the user
+    // gave none (≤1 s, silent on failure, skipped otherwise).
+    server_window_probe::probe_and_record(&agent_config).await;
 
     // Record the resolved provider so error diagnosis names the *configured*
     // provider's env var (not one guessed from the model name) on auth failures (#590).

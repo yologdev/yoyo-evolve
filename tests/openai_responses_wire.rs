@@ -70,10 +70,16 @@ fn start_capturing_stub() -> (u16, Arc<Mutex<Vec<Captured>>>) {
                 .nth(1)
                 .unwrap_or_default()
                 .to_string();
-            store.lock().unwrap().push(Captured {
-                path,
-                body: String::from_utf8_lossy(&body).into_owned(),
-            });
+            // POSTs only: since Day 288 (#1287) an unknown id on an http
+            // base URL first GETs `/v1/props` and `/props` (the llama.cpp
+            // window probe); this stub answers those 400 and they are not
+            // the wire this file checks.
+            if request_line.starts_with("POST") {
+                store.lock().unwrap().push(Captured {
+                    path,
+                    body: String::from_utf8_lossy(&body).into_owned(),
+                });
+            }
             let payload = r#"{"error":{"message":"stub: captured","type":"invalid_request_error","code":"stub"}}"#;
             let resp = format!(
                 "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",

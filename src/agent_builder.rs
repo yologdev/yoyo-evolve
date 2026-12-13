@@ -1482,7 +1482,11 @@ impl AgentConfig {
         accepts_sampling_params: bool,
     ) -> Agent {
         // User override takes precedence; otherwise use the model's actual context window
-        let effective_window = self.context_window.unwrap_or(model_context_window);
+        // #1287: then the window a llama.cpp server at this base URL reported.
+        let effective_window = self
+            .context_window
+            .or_else(|| crate::server_window_probe::server_window_for(self.base_url.as_deref()))
+            .unwrap_or(model_context_window);
         let effective_tokens = (effective_window as u64) * 80 / 100;
 
         // Store for display by /tokens and /status commands
@@ -1854,7 +1858,9 @@ impl AgentConfig {
                 &self.model,
                 &model_config,
                 self.max_tokens,
-                self.context_window,
+                self.context_window.or_else(|| {
+                    crate::server_window_probe::server_window_for(self.base_url.as_deref())
+                }),
             );
             let sampling = model_config.accepts_sampling_params;
             let agent = openai_family_agent(model_config);
@@ -1950,15 +1956,31 @@ impl AgentConfig {
         model: &str,
         config: &mut ModelConfig,
     ) -> Option<crate::model_limits_note::OutputCapSource> {
+        use crate::model_limits_note::OutputCapSource;
+        // A window the user gave wins; else the one a llama.cpp server at
+        // this base URL reported at startup (`server_window_probe`).
+        let server = self
+            .context_window
+            .is_none()
+            .then(|| crate::server_window_probe::server_window_for(self.base_url.as_deref()))
+            .flatten();
         let source = crate::model_limits_note::output_cap_source(
             &self.provider,
             model,
             config.max_tokens,
             self.max_tokens,
-            self.context_window,
-        );
-        if let Some(crate::model_limits_note::OutputCapSource::FromWindow(n)) = source {
-            config.max_tokens = n;
+            self.context_window.or(server),
+        )
+        .map(|s| match (s, server) {
+            (OutputCapSource::FromWindow(cap), Some(n_ctx)) => {
+                OutputCapSource::FromServerWindow { cap, n_ctx }
+            }
+            (s, _) => s,
+        });
+        match source {
+            Some(OutputCapSource::FromWindow(n))
+            | Some(OutputCapSource::FromServerWindow { cap: n, .. }) => config.max_tokens = n,
+            Some(OutputCapSource::Guessed(_)) | None => {}
         }
         source
     }

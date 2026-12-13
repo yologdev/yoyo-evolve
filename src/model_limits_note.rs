@@ -103,6 +103,9 @@ pub(crate) enum OutputCapSource {
     Guessed(u32),
     /// Sized from the context window the user gave: [`window_sized_max_tokens`].
     FromWindow(u32),
+    /// Sized the same way from the window a llama.cpp server reported
+    /// (`n_ctx`, `server_window_probe`), never described as the user's.
+    FromServerWindow { cap: u32, n_ctx: u32 },
 }
 
 /// Decide the output cap source for an OpenAI-compatible build.
@@ -230,6 +233,15 @@ the model's window differs."
     let assumed = match user_context_window {
         // #1287: on the OpenAI-compatible arms the cap was sized from the
         // window the user gave; say so rather than call it a bare guess.
+        Some(w)
+            if window_sizes_output(provider)
+                && crate::server_window_probe::reported_window() == Some(w) =>
+        {
+            format!(
+                "max_tokens = {max_tokens}, sized from the server's reported context (n_ctx = {w}; \
+a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP})"
+            )
+        }
         Some(_) if window_sizes_output(provider) => format!(
             "max_tokens = {max_tokens}, sized from your context window (a quarter of it, at most \
 {WINDOW_SIZED_MAX_TOKENS_CAP})"

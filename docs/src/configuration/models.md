@@ -230,6 +230,19 @@ default drew 400s from a strict gateway in another agent, opencode #1735). When 
 at the output limit, the warning says which cap it hit: one you set, one sized from your window,
 or the 4,096 guess, and for the guess it names both fixes, `--max-tokens` or `--context-window`.
 
+**With no window given, yoyo asks a llama.cpp server for its own** (#1287). When the same
+conditions hold (provider `custom` or `openai`, a model with no preset, neither `context_window` nor
+`max_tokens` set) and `base_url` is plain `http://`, yoyo sends one `GET <root>/v1/props`, then
+`<root>/props` (`<root>` is `base_url` without a trailing `/v1`), with the same `Authorization`
+header its chat requests carry, and reads `default_generation_settings.n_ctx`: the context the
+server actually loaded. That number then works exactly like a `--context-window` you gave, for
+both the output cap and compaction, and the cut-off warning says "sized from the server's
+reported context (n_ctx = N)". The probe runs once at startup, takes at most one second in total,
+does not retry, and any failure (another kind of server, a 404, a timeout, an `https` URL, which is
+not probed at all) is silent and leaves the 4,096 guess as before. Hosted vendors behind a
+`base_url` (openrouter, groq, ...) are never asked. Ollama and LM Studio report
+their windows elsewhere and are not asked yet; give them `--context-window`.
+
 `deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for
 example `claude-made-up-9`) run on a 200,000 / `max_tokens = 16000` guess, and yoyo warns about
