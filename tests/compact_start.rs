@@ -24,6 +24,17 @@ fn run(yoyo_md: Option<&str>, extra: &[&str]) -> String {
 
 /// As `run`, and `yoyo_toml` becomes `<proj>/.yoyo.toml`.
 fn run_with(yoyo_md: Option<&str>, yoyo_toml: Option<&str>, extra: &[&str]) -> String {
+    run_typing(yoyo_md, yoyo_toml, extra, None)
+}
+
+/// As `run_with`; `typed` is (keys ending in `\r`, text their output prints),
+/// sent before `/quit`.
+fn run_typing(
+    yoyo_md: Option<&str>,
+    yoyo_toml: Option<&str>,
+    extra: &[&str],
+    typed: Option<(&[u8], &str)>,
+) -> String {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
@@ -73,21 +84,34 @@ fn run_with(yoyo_md: Option<&str>, yoyo_toml: Option<&str>, extra: &[&str]) -> S
         .stderr(unsafe { Stdio::from(File::from_raw_fd(slave_err)) })
         .spawn()
         .expect("spawn yoyo");
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = captured.clone();
     let reader = std::thread::spawn(move || {
-        let mut out = Vec::new();
         let mut buf = [0u8; 4096];
         while let Ok(n) = master.read(&mut buf) {
             if n == 0 {
                 break;
             }
-            out.extend_from_slice(&buf[..n]);
+            sink.lock().unwrap().extend_from_slice(&buf[..n]);
         }
-        out
     });
+    let seen = |needle: &str| String::from_utf8_lossy(&captured.lock().unwrap()).contains(needle);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     // A terminal stdin, so this is the REPL and not piped mode; `\r` is the
     // Enter key in the raw mode the line editor puts the terminal in.
+    if let Some((bytes, done)) = typed {
+        // Typed ahead together with `/quit`, the second line was lost, so
+        // wait for the first command's output before sending `/quit`.
+        writer.write_all(bytes).unwrap();
+        while !seen(done) {
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("{done:?} never printed");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     writer.write_all(b"/quit\r").unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while child.try_wait().expect("wait").is_none() {
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
@@ -96,7 +120,8 @@ fn run_with(yoyo_md: Option<&str>, yoyo_toml: Option<&str>, extra: &[&str]) -> S
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     drop(writer);
-    let out = String::from_utf8_lossy(&reader.join().expect("reader")).into_owned();
+    reader.join().expect("reader");
+    let out = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
     // Every row below means something only if the start was captured.
     assert!(out.contains(INTRO), "no banner captured:\n{out}");
     out
@@ -151,4 +176,29 @@ fn compact_start_no_longer_shows_context_and_config_lines() {
     assert!(!compact.contains("config:"), "{compact}");
     // The security-relevant notice is not informational chatter: it stays.
     assert!(compact.contains(INSTRUCTIONS), "{compact}");
+}
+
+/// #1311 step 4: the `🔒 Disabled tools` line goes under --compact-start,
+/// and `/status` names the same tools, so the information stays reachable.
+#[test]
+fn compact_start_moves_disabled_tools_to_status() {
+    let disable = ["--disallowed-tools", "bash"];
+    // Near-miss first: the default start prints the line for this fixture, so
+    // its absence below is the flag's doing, not a session with nothing off.
+    let default = run(None, &disable);
+    assert!(default.contains("Disabled tools: bash"), "{default}");
+    let compact = run_typing(
+        None,
+        None,
+        &["--compact-start", disable[0], disable[1]],
+        Some((b"/status\r", "session total")),
+    );
+    assert!(
+        !compact.contains("Disabled tools"),
+        "compact start still prints the disabled-tools line:\n{compact}"
+    );
+    assert!(
+        compact.contains("disabled: bash"),
+        "/status does not name the disabled tool:\n{compact}"
+    );
 }

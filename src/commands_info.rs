@@ -156,10 +156,23 @@ fn count_session_file_changes() -> Option<(usize, usize)> {
     Some((modified, added))
 }
 
+/// The `/status` line naming the tools this session runs without (#1311), or
+/// `None` when nothing is disabled: like `goal:` and `watch:`, an absent line
+/// means the default (every tool on). `disabled` is
+/// `AgentConfig::session_disabled_tools`, the list the start-up
+/// `🔒 Disabled tools` line prints, so `--compact-start` loses nothing.
+pub fn format_disabled_tools_line(disabled: &[String]) -> Option<String> {
+    if disabled.is_empty() {
+        return None;
+    }
+    Some(format!("  disabled: {}", disabled.join(", ")))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn handle_status(
     model: &str,
     cwd: &str,
+    disabled_tools: &[String],
     session_total: &Usage,
     elapsed: std::time::Duration,
     turns: usize,
@@ -172,6 +185,9 @@ pub fn handle_status(
         println!("  git:     {branch}");
     }
     println!("  cwd:     {cwd}");
+    if let Some(line) = format_disabled_tools_line(disabled_tools) {
+        println!("{line}");
+    }
     // Show active modes
     if crate::commands_config::is_teach_mode() {
         println!("  mode:    {GREEN}teach{DIM}");
@@ -1928,6 +1944,7 @@ mod tests {
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(0),
             0,
@@ -1938,6 +1955,7 @@ mod tests {
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(125),
             1,
@@ -1948,6 +1966,7 @@ mod tests {
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(7200),
             42,
@@ -1958,12 +1977,25 @@ mod tests {
     }
 
     #[test]
+    fn disabled_tools_line_names_every_disabled_tool_and_is_absent_when_none() {
+        let disabled = vec!["bash".to_string(), "web_search".to_string()];
+        assert_eq!(
+            format_disabled_tools_line(&disabled).as_deref(),
+            Some("  disabled: bash, web_search")
+        );
+        // Near-miss: nothing disabled is the default, and it prints no line
+        // (not `disabled: ` with an empty list).
+        assert_eq!(format_disabled_tools_line(&[]), None);
+    }
+
+    #[test]
     fn test_handle_status_context_line() {
         use std::time::Duration;
         // When context_max > 0, the context line should appear (no panic)
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(60),
             3,
@@ -1980,6 +2012,7 @@ mod tests {
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(60),
             3,
@@ -3394,6 +3427,7 @@ More text.
         handle_status(
             "test-model",
             "/tmp",
+            &[],
             &Usage::default(),
             Duration::from_secs(30),
             2,

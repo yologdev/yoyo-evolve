@@ -437,6 +437,7 @@ async fn dispatch_info_command(
             commands::handle_status(
                 &ctx.agent_config.model,
                 &current_cwd_display(ctx.cwd),
+                &ctx.agent_config.session_disabled_tools(),
                 ctx.session_total,
                 ctx.session_start.elapsed(),
                 ctx.turn_count,

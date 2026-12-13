@@ -1454,6 +1454,14 @@ pub(crate) fn main_agent_execution_limits(max_turns: Option<usize>) -> Execution
 }
 
 impl AgentConfig {
+    /// The tools this session's agent is built without (#1311): the ONE list
+    /// both the start-up `🔒 Disabled tools` line and `/status` read, so the
+    /// two cannot disagree. It is the effective list, pairing rule included
+    /// (`effective_disallowed_tools`).
+    pub(crate) fn session_disabled_tools(&self) -> Vec<String> {
+        effective_disallowed_tools(&self.disallowed_tools)
+    }
+
     /// Apply common configuration to an agent (system prompt, model, API key,
     /// thinking level, skills, tools, and optional limits).
     ///
@@ -1613,7 +1621,7 @@ impl AgentConfig {
 
             // Filter out disallowed tools (--disallowed-tools flag, --lite, or
             // --restricted). ONE statement, covering every tool in the list.
-            let disallowed = effective_disallowed_tools(&self.disallowed_tools);
+            let disallowed = self.session_disabled_tools();
             if !disallowed.is_empty() {
                 tools.retain(|t| !tool_name_disallowed(t.name(), &disallowed));
                 if self.lite {
@@ -1622,10 +1630,11 @@ impl AgentConfig {
                         cli::LITE_TOOLS.len(),
                         cli::LITE_TOOLS.join(", ")
                     );
-                } else {
+                } else if !cli::is_compact_start() {
                     // The EFFECTIVE list, not the caller's: if `shared_state`
                     // was removed by the pairing rule the user must be told, or
-                    // it is a silent removal.
+                    // it is a silent removal. #1311: --compact-start drops the
+                    // line; `/status` shows the same list (`disabled:`).
                     eprintln!("{DIM}  🔒 Disabled tools: {}{RESET}", disallowed.join(", "));
                 }
             }
