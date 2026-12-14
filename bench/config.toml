@@ -1,0 +1,28 @@
+# The weekly benchmark: .github/workflows/bench.yml runs scripts/run_bench.py, which runs the one suite
+# named here and commits bench/results/. scripts/yoyo_context.sh shows the result to every session as facts.
+#
+# To change the benchmark, change `suite` (a file under bench/suites/, '-' read as '_'). To add one, write
+# bench/suites/<name>.py with a run(ctx) function (see bench/suites/__init__.py for the contract) and a
+# [suites.<name>] table below.
+#
+# provider and model are the benchmark's own, and deliberately not .yoyo.toml's: a cheaper model shows the
+# failures the harness causes instead of the frontier model hiding them, and a full run costs a few dollars.
+# Change them together, as with .yoyo.toml. The workflow exports the provider's key.
+suite = "terminal-bench"
+provider = "deepseek"
+model = "deepseek-flash"
+thinking = "high"
+
+[suites.terminal-bench]
+dataset = "terminal-bench@2.0"
+sample = 0          # tasks per run, drawn at random each run; 0 = every task
+concurrency = 4     # tasks at once (a hosted runner: 4 CPUs, 16 GB)
+max_turns = 150
+
+[suites.polyglot]
+# Saturated on 2026-12-14 (225 of 225 on deepseek-flash): a regression check, not a measure of skill.
+repo = "https://github.com/Aider-AI/polyglot-benchmark"
+commit = "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f"
+sample = 0          # exercises per language; 0 = all 225
+concurrency = 4
+max_turns = 40

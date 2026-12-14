@@ -1,0 +1,182 @@
+name: Bench
+
+# The outside benchmark: once a week, the suite bench/config.toml names (Terminal-Bench by default) runs
+# against yoyo built from main, with the benchmark's own provider and model from that file. The result is
+# committed to bench/results/, and scripts/yoyo_context.sh shows it to every session as OUTSIDE TESTS.
+# Not part of an evolve session: a full run takes hours. See scripts/run_bench.py and ARCHITECTURE.md.
+
+on:
+  schedule:
+    # Sunday 01:00 UTC: after the 22:00 evolve session (170 min at most) and with room before 04:00.
+    # A run takes about three hours; the record job queues behind any evolve session either way.
+    - cron: '0 1 * * 0'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Suite to run (a file under bench/suites/); empty = bench/config.toml'
+        required: false
+        default: ''
+      sample:
+        description: 'Tasks to draw (polyglot: per language); empty = the config; 0 = all'
+        required: false
+        default: ''
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        # Task images for Terminal-Bench run to tens of GB over a full run; a hosted runner has ~14 GB free.
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Which suite
+        id: suite
+        env:
+          IN_SUITE: ${{ inputs.suite }}
+          IN_SAMPLE: ${{ inputs.sample }}
+        run: |
+          suite="${IN_SUITE:-$(python3 -c 'import tomllib; print(tomllib.load(open("bench/config.toml","rb"))["suite"])')}"
+          [ -f "bench/suites/${suite//-/_}.py" ] || { echo "::error::no suite bench/suites/${suite//-/_}.py"; exit 1; }
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "sample=$IN_SAMPLE" >> "$GITHUB_OUTPUT"
+          echo "suite: $suite, sample: ${IN_SAMPLE:-from the config}"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build yoyo (static Linux, for task containers)
+        if: steps.suite.outputs.suite == 'terminal-bench'
+        # musl and statically linked, so it runs in any task image whatever its libc.
+        run: |
+          mkdir -p "$RUNNER_TEMP/target-linux"
+          docker run --rm -v "$PWD":/src:ro -v "$RUNNER_TEMP/target-linux":/target -e CARGO_TARGET_DIR=/target -w /src \
+            ghcr.io/rust-cross/rust-musl-cross:x86_64-musl \
+            sh -c 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=/usr/local/musl/bin/x86_64-unknown-linux-musl-gcc cargo build --release --locked --target x86_64-unknown-linux-musl'
+          echo "YOYO_LINUX_BIN=$RUNNER_TEMP/target-linux/x86_64-unknown-linux-musl/release/yoyo" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/target-linux/x86_64-unknown-linux-musl/release/yoyo" --version
+
+      - name: Build yoyo (for this machine)
+        if: steps.suite.outputs.suite != 'terminal-bench'
+        run: |
+          cargo build --release --locked
+          echo "YOYO_HOST_BIN=$PWD/target/release/yoyo" >> "$GITHUB_ENV"
+
+      - name: Install Harbor
+        if: steps.suite.outputs.suite == 'terminal-bench'
+        run: |
+          python -m pip install -q 'harbor==0.28.0'
+          # yoyo needs a CA store and some task images have none (yoyo's own bug, filed separately); this
+          # bundle is copied in beside yoyo and used only where the image has no store of its own.
+          echo "YOYO_CA_BUNDLE=$(python -m certifi)" >> "$GITHUB_ENV"
+          harbor --version
+
+      - name: Install toolchains (polyglot)
+        if: steps.suite.outputs.suite == 'polyglot'
+        run: |
+          python -m pip install -q pytest
+          sudo apt-get update -q && sudo apt-get install -y -q libboost-date-time-dev >/dev/null
+
+      - name: Run the benchmark
+        env:
+          # The key of whichever provider bench/config.toml names (CLAUDE.md: every workflow that runs
+          # yoyo exports its provider's key).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SUITE: ${{ steps.suite.outputs.suite }}
+          SAMPLE: ${{ steps.suite.outputs.sample }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python scripts/run_bench.py run --suite "$SUITE" ${SAMPLE:+--sample "$SAMPLE"} \
+            ${YOYO_HOST_BIN:+--yoyo-bin "$YOYO_HOST_BIN"} ${YOYO_LINUX_BIN:+--yoyo-linux-bin "$YOYO_LINUX_BIN"} \
+            --work "$RUNNER_TEMP/bench" --transcripts "$RUNNER_TEMP/transcripts" --run-url "$RUN_URL"
+          python scripts/run_bench.py --render
+
+      - name: Upload transcripts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-transcripts
+          path: ${{ runner.temp }}/transcripts
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench/results/
+          retention-days: 30
+
+  record:
+    # Commit the result to main. It shares the evolve workflow's concurrency group, so it never lands in
+    # the middle of a session (whose protected-path check would take bench/ back off main).
+    needs: bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: evolution
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Generate bot token
+        id: bot-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ steps.bot-token.outputs.token }}
+          fetch-depth: 50
+
+      - name: Fetch the results
+        uses: actions/download-artifact@v4
+        with:
+          name: bench-results
+          path: bench/results/
+
+      - name: Commit
+        env:
+          SLUG: ${{ steps.bot-token.outputs.app-slug }}
+        run: |
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${SLUG}[bot]@users.noreply.github.com"
+          git add bench/results/
+          if git diff --cached --quiet; then echo "nothing to record"; exit 0; fi
+          msg=$(python3 - <<'PY'
+          import json
+          r = json.load(open("bench/results/latest.json"))
+          print(f"bench: {r['suite']} {r['date']}: {r['counts']['solved']}/{r['scored']} solved")
+          PY
+          )
+          git commit -q -m "$msg"
+          for i in 1 2 3; do
+            if git pull -q --rebase origin main && git push -q origin HEAD:main; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::could not push the bench result"; exit 1

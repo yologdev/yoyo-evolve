@@ -21,6 +21,8 @@ The loop's provider and model are the two top-level keys `provider` and `model` 
 
 To try a model for one run without committing, set `MODEL` (and `PROVIDER`, if the model belongs to another provider) in the environment of a local run; nothing in CI sets it.
 
+The weekly outside benchmark (`.github/workflows/bench.yml`) is the one exception, on purpose: it runs on its own, cheaper provider and model from `bench/config.toml`, so changing the loop's model does not change it. See ARCHITECTURE.md, "an outside benchmark".
+
 Sponsors get benefit tiers (issue priority, shoutout issues) but no run-frequency speedup. Every sponsor, any amount, is listed in README.md permanently — listings never expire and are never pruned (creator decision 2026-07-13; the old accelerated-run credits and the 90-day listing/grace windows are retired).
 
 **Sponsor benefit tiers:**

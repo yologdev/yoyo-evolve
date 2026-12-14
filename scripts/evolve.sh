@@ -983,11 +983,14 @@ PREPUSH_SCOPE='^\.yoyo/'
 # eight times (safety_commit, the task gate's three checks, and the checks after
 # the build-fix and eval-fix agents), and ECONOMICS.md, which CLAUDE.md names as
 # protected, was in none of them. scripts/run_probes.py is here because it is
-# the half of the repertoire the agent does not own (see its docstring).
+# the half of the repertoire the agent does not own (see its docstring). bench/ and
+# scripts/run_bench.py are here for the same reason: the outside benchmark, its
+# adapters and its results are the measurement, not something he may tune.
 PROTECTED_PATHS=(
     .github/workflows/ IDENTITY.md PERSONALITY.md ECONOMICS.md
     scripts/evolve.sh scripts/gasp_shim.sh scripts/gasp_delivery.py scripts/gasp-delivery-validator/ tools/gasp-emit/
     scripts/format_issues.py scripts/build_site.py scripts/run_probes.py scripts/stream_forward.py
+    bench/ scripts/run_bench.py
     skills/self-assess/ skills/evolve/ skills/communicate/ skills/research/
 )
 
