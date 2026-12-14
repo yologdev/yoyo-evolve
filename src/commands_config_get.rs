@@ -165,7 +165,8 @@ pub(crate) fn run_reading(key: &str, value: &str, provider: &str) -> Option<RunR
         | "lite"
         | "no_bell"
         | "quiet"
-        | "no_color" => {
+        | "no_color"
+        | "compact_start" => {
             let used = config_flag(&one, key, false);
             if used != config_flag(&one, key, true) {
                 Unset

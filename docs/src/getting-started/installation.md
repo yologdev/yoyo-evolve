@@ -126,6 +126,7 @@ no_bell = false
 hints = true      # false = no contextual tips after REPL turns
 quiet = false
 no_color = false
+compact_start = false  # true = one-line REPL start, like --compact-start
 
 # Run a command when a long prompt finishes (opt-in; empty/absent = disabled)
 # notify_command = "notify-send 'yoyo' 'done'"

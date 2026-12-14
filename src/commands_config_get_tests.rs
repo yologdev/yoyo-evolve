@@ -399,6 +399,7 @@ fn run_reading_census_over_every_settable_key() {
         ("no_bell", "yes", as_("true")),
         ("quiet", "maybe", Unset),
         ("no_color", "1", as_("true")),
+        ("compact_start", "on", as_("true")),
         ("notify_command", "  ", Unset),
         ("cost_warn_usd", "-1", Unset),
     ];

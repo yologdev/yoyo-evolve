@@ -1421,6 +1421,10 @@ fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
             Gated("sub_agent_model = \"m\"\n", "sub_agent_model"),
         ),
         (
+            "compact_start",
+            Gated("compact_start = true\n", "compact_start"),
+        ),
+        (
             "hooks",
             Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks"),
         ),

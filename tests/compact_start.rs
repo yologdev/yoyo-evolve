@@ -35,6 +35,17 @@ fn run_typing(
     extra: &[&str],
     typed: Option<(&[u8], &str)>,
 ) -> String {
+    run_all(yoyo_md, yoyo_toml, None, extra, typed)
+}
+
+/// As `run_typing`; `user_toml` becomes `$HOME/.config/yoyo/config.toml`.
+fn run_all(
+    yoyo_md: Option<&str>,
+    yoyo_toml: Option<&str>,
+    user_toml: Option<&str>,
+    extra: &[&str],
+    typed: Option<(&[u8], &str)>,
+) -> String {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
@@ -45,6 +56,11 @@ fn run_typing(
     }
     if let Some(t) = yoyo_toml {
         std::fs::write(proj.join(".yoyo.toml"), t).unwrap();
+    }
+    if let Some(t) = user_toml {
+        let dir = home.join(".config").join("yoyo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), t).unwrap();
     }
     let (mut master, mut slave) = (0, 0);
     let rc = unsafe {
@@ -204,4 +220,63 @@ fn compact_start_moves_disabled_tools_to_status() {
         compact.contains("disabled: bash"),
         "/status does not name the disabled tool:\n{compact}"
     );
+}
+
+/// #1311's last piece: the `compact_start` key. Each test checks the default
+/// start first, so a compact assertion cannot pass on a fixture that never
+/// printed the full block.
+const KEY: &str = "compact_start = true\n";
+
+/// The compact start, as `compact_start_drops_the_informational_block` pins it.
+fn assert_compact(out: &str) {
+    assert!(!out.contains(HELP_HINT), "{out}");
+    assert!(!out.contains("model: gpt-5"), "{out}");
+    assert!(!out.contains("cwd:"), "{out}");
+    assert!(!out.contains("config:"), "{out}");
+}
+
+fn assert_default(out: &str) {
+    assert!(out.contains(HELP_HINT), "{out}");
+    assert!(out.contains("model: gpt-5"), "{out}");
+    assert!(out.contains("cwd:"), "{out}");
+}
+
+#[test]
+fn compact_start_key_in_user_config_starts_compact() {
+    // Near-miss: the same user config without the key shows the full start,
+    // `config:` line included, so the absence below is the key's doing.
+    let default = run_all(None, None, Some("# no key\n"), &[], None);
+    assert_default(&default);
+    assert!(default.contains("config:"), "{default}");
+    assert_compact(&run_all(None, None, Some(KEY), &[], None));
+}
+
+#[test]
+fn compact_start_key_in_untrusted_project_is_ignored_and_named() {
+    // Gated keys are listed by the trust prompt (#1296 B); answer it "no".
+    let out = run_all(
+        None,
+        Some(KEY),
+        None,
+        &[],
+        Some((b"n\n", "ignored compact_start")),
+    );
+    assert!(out.contains("compact_start (a one-line start-up"), "{out}");
+    assert_default(&out);
+    assert!(out.contains("config: .yoyo.toml"), "{out}");
+    assert!(
+        out.contains("ignored compact_start"),
+        "the ignored-keys notice does not name compact_start:\n{out}"
+    );
+}
+
+#[test]
+fn compact_start_key_in_trusted_project_starts_compact() {
+    // Near-miss: trusted, without the key, the start is the default one.
+    let default = run_with(None, Some("# no key\n"), &["--trust-project"]);
+    assert_default(&default);
+    assert!(default.contains("config: .yoyo.toml"), "{default}");
+    let out = run_with(None, Some(KEY), &["--trust-project"]);
+    assert_compact(&out);
+    assert!(!out.contains("ignored"), "{out}");
 }

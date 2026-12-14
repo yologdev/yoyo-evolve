@@ -43,6 +43,7 @@ pub(crate) const TOP_LEVEL_KEYS: &[&str] = &[
     "auto_edit",
     "auto_watch",
     "base_url",
+    "compact_start",
     "context_window",
     "continue_on_silence",
     "cost_warn_usd",

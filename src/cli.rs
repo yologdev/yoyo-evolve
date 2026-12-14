@@ -77,14 +77,16 @@ pub(crate) fn hints_disabled_from(
 
 /// #1311: `--compact-start` shrinks the REPL start to the name + version,
 /// one introduction line and important notices (trust/safety, "will not
-/// work"). Default off: the default start is unchanged. Flag only for now;
-/// the config key is the next slice.
-static COMPACT_START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// work"). Default off: the default start is unchanged. Also the gated
+/// `compact_start` config key (user config, or a trusted project's).
+/// An AtomicBool, not a OnceLock: a read before the key is known used to
+/// freeze `false` (`get_or_init`), and every later `set` then no-opped.
+static COMPACT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn set_compact_start() {
-    let _ = COMPACT_START.set(true);
+    COMPACT_START.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 pub fn is_compact_start() -> bool {
-    *COMPACT_START.get_or_init(|| false)
+    COMPACT_START.load(std::sync::atomic::Ordering::Relaxed)
 }
 /// Pure core: `--compact-start` written as an option (not after `--`).
 pub(crate) fn compact_start_from(args: &[String]) -> bool {
@@ -2394,6 +2396,13 @@ pub fn parse_args(args: &[String]) -> Option<Config> {
     if compact_start_from(args) {
         set_compact_start(); // before the load, so its `config:` line is gated too
     }
+    // #1311: the trust a flag or the store grants anyway (below), decided before the
+    // load so a trusted project's `compact_start` can gate the `config:` line too.
+    let cwd_trusted =
+        || std::env::current_dir().is_ok_and(|d| crate::config_paths::dir_is_trusted(&d));
+    if has_option(args, &["--trust-project", "--trust-project-always"]) || cwd_trusted() {
+        set_trust_project();
+    }
     // Load config file defaults (CLI flags override these)
     // Read the file once and reuse raw content for permissions + directory parsing
     let (file_config, raw_config_content) = load_config_file();
@@ -2747,6 +2756,9 @@ directory ({e}); this run is trusted, later runs will not be."
         raw_config_content,
         crate::config::loaded_config_is_project_local() && !is_trust_project(),
     );
+    if crate::config::parse_compact_start_from_config(&file_config) {
+        set_compact_start(); // #1311: the trust-filtered view, so an untrusted project's is ignored
+    }
 
     // Validate that flags requiring values actually have them
     let flags_needing_values = FLAGS_NEEDING_VALUES;

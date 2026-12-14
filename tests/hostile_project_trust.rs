@@ -59,6 +59,12 @@ const CANARY_FILES: &[(&str, &str)] = &[
 /// command and goal files still carry canaries, checked absent untrusted.
 const NOT_EXERCISED: &[(&str, &str)] = &[
     (
+        "compact_start",
+        "it changes only the REPL start-up banner, which a -p run never prints; \
+         tests/compact_start.rs drives the REPL on a pseudo-terminal and pins the \
+         untrusted, trusted and user-config halves (#1311)",
+    ),
+    (
         "auto_edit",
         "a -p run has no terminal to ask on, so every file edit is approved with or \
          without auto_edit (main.rs: auto_approve = config.auto_approve || !is_interactive); \

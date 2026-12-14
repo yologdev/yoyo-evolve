@@ -14,6 +14,8 @@ cargo run
 
 `yoyo --compact-start` replaces the start-up banner with one line, `yoyo v<version> — a coding agent growing up in public`. It leaves out the project line, the `/help` hint, the provider/model/base_url/cwd block, the update and resume hints, the web-search key hint and the auto-watch suggestion. Important notices still print: project-authored instructions being loaded, an untrusted project's ignored settings, failed MCP or tool connections, a missing API key or unknown model, the auto-loaded-skills line, and an armed auto-watch. `/status` shows the model and working directory. `/context` lists the loaded context files and `/config show` names the loaded config file, so the `context: …` and `config: …` lines are left out too. The `🔒 Disabled tools: …` line is left out as well: `/status` names the same tools on its `disabled:` line.
 
+To start this way every time, set `compact_start = true` in your user config (`~/.config/yoyo/config.toml`, or `yoyo config set compact_start true`). A project's `.yoyo.toml` can set it too, but only once you trust that project: from an untrusted project the key is ignored and named in the "ignored" notice, because a repo you just cloned should not decide what you are shown when you open yoyo in it. When the key comes from your user config, or from a project trusted by `--trust-project` or the trust store, the `config: …` line is left out as well; a project you trust at the start-up prompt is trusted only after that line has printed, so it still shows.
+
 ## The prompt
 
 The prompt shows your current git branch (if you're in a git repo):

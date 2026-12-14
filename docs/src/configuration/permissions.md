@@ -613,7 +613,8 @@ These keys are honoured:
 
 **Every other key is ignored until you trust the folder**, including `provider`, `model`,
 `sub_agent_model`, `api_key`, `fallback`, `base_url`, `mcp`, `[mcp_servers]`, hooks,
-`[permissions] allow`, `notify_command`, `auto_watch`, `auto_edit` and `auto_commit`. A
+`[permissions] allow`, `notify_command`, `auto_watch`, `auto_edit`, `auto_commit` and
+`compact_start` (a repo you just cloned should not decide what you are shown at start-up). A
 project choosing the provider, key, fallback or endpoint would choose where your conversation
 and your key go. `model` is ignored with `provider`: model ids belong to a provider, so a
 project's model sent to yours would fail on every call (the 404s of Days 210-211), and which

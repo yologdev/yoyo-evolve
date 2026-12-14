@@ -602,6 +602,12 @@ pub(crate) fn project_trust_grants(
     if set("fallback") {
         grants.push("fallback (a second provider your conversation and key go to on failure)");
     }
+    // #1311: gated so a cloned repo cannot hide the start-up details. Keyed on
+    // the value yoyo would act on, so `compact_start = false` asks nothing.
+    if crate::config::parse_compact_start_from_config(&parsed) {
+        grants
+            .push("compact_start (a one-line start-up that hides the model, cwd and config lines)");
+    }
 
     if goal_verify_exists {
         grants.push(".yoyo/goal_verify.md (a shell command /goal check runs)");
@@ -672,7 +678,7 @@ pub(crate) fn project_trust_grants(
 /// the per-key trust census: a newly gated key missing here fails that test by name.
 const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
 notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nauto_commit = true\nhooks.pre.bash = \"x\"\n\
-provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\n\
+provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\ncompact_start = true\n\
 [permissions]\nallow = [\"x\"]\n";
 
 /// What trusting a project turns on, as one comma list (#1292): each
@@ -1075,6 +1081,7 @@ pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
         ("auto_edit", T, "approves every file edit without asking"),
         ("auto_watch", T, "runs the project's test command after every edit"),
         ("base_url", T, "sends the conversation, and the key, to a host the project chose"),
+        ("compact_start", T, "a repo you just cloned should not decide what you are shown when you open yoyo in it (#1294 is the same shape: an untrusted `quiet` silencing a trust message)"),
         ("context_window", H, "how much history is kept before compaction; a model knob"),
         ("continue_on_silence", H, "whether an empty reply is retried; a model knob"),
         ("cost_warn_usd", H, "when the cost warning prints; display only"),

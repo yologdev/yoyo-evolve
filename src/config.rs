@@ -995,6 +995,13 @@ pub fn parse_quiet_from_config(config: &std::collections::HashMap<String, String
     config_flag(config, "quiet", false)
 }
 
+/// #1311: the `compact_start` key, the config twin of `--compact-start`.
+/// Default `false`. Gated (`PROJECT_KEY_VERDICTS`): read from a project's
+/// `.yoyo.toml` only once that project is trusted.
+pub fn parse_compact_start_from_config(config: &std::collections::HashMap<String, String>) -> bool {
+    config_flag(config, "compact_start", false)
+}
+
 /// Check whether color output should be disabled via config.
 ///
 /// Reads `no_color` from the given config map. Defaults to `false`
@@ -1169,6 +1176,10 @@ pub const SETTABLE_KEYS: &[(&str, &str)] = &[
         "warn once when session cost crosses this many US dollars (empty = disabled)",
     ),
     ("quiet", "suppress informational output (true/false)"),
+    (
+        "compact_start",
+        "start the REPL with one line instead of the full banner (true/false)",
+    ),
     ("no_color", "disable colored output (true/false)"),
 ];
 
@@ -1346,12 +1357,12 @@ pub fn validate_config_value_for(key: &str, value: &str, provider: &str) -> Resu
                 )),
             }
         }
-        "quiet" => {
+        "quiet" | "compact_start" => {
             let lower = value.to_ascii_lowercase();
             match lower.as_str() {
                 "true" | "1" | "yes" | "on" => Ok("true".to_string()),
                 "false" | "0" | "no" | "off" => Ok("false".to_string()),
-                _ => Err(format!("invalid quiet value '{value}' — use true or false")),
+                _ => Err(format!("invalid {key} value '{value}' — use true or false")),
             }
         }
         "no_color" => {
@@ -1793,6 +1804,17 @@ fn accept_loaded_config(
 ) -> (HashMap<String, String>, String) {
     // Informational only, so `--compact-start` drops it (#1311); `/config show`
     // still names the file. The refusals and warnings below are not gated.
+    // A file already trusted here (the user's own, or a project `cli::parse_args`
+    // trusted by flag or store before this load) is its own trust-filtered view,
+    // so its `compact_start` can gate this line too. A project trusted only later,
+    // at the prompt, is read after the trust view in `parse_args_with_config`.
+    if !crate::cli::is_compact_start()
+        && (crate::cli::is_trust_project() || !loaded_path_is_project_local(&path))
+        && toml_parse_error(shown, &content).is_none()
+        && parse_compact_start_from_config(&parse_config_file(&content))
+    {
+        crate::cli::set_compact_start();
+    }
     if !is_quiet() && !crate::cli::is_compact_start() {
         eprintln!("{DIM}  config: {shown}{RESET}");
     }
@@ -1908,6 +1930,11 @@ pub fn loaded_config_is_project_local() -> bool {
     let Some(path) = LOADED_CONFIG_PATH.get() else {
         return false;
     };
+    loaded_path_is_project_local(path)
+}
+
+/// `config_path_is_project_local` against this process's cwd and `HOME`.
+fn loaded_path_is_project_local(path: &std::path::Path) -> bool {
     let Ok(cwd) = std::env::current_dir() else {
         return false;
     };
