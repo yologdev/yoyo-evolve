@@ -4,6 +4,14 @@ import ast
 import json
 import re
 
+# Which environment variable holds each provider's key (yoyo's own lookup, src/cli.rs).
+KEY_VARS = {"anthropic": "ANTHROPIC_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openrouter": "OPENROUTER_API_KEY",
+            "openai": "OPENAI_API_KEY", "google": "GOOGLE_API_KEY"}
+
+
+def key_var(provider: str) -> str:
+    return KEY_VARS.get(provider, provider.upper() + "_API_KEY")
+
 
 def agent_end_stats(path) -> dict | None:
     """The stats of yoyo's agentEnd event (usage, turns, costUsd), or None."""
@@ -27,8 +35,21 @@ def agent_end_stats(path) -> dict | None:
 
 
 def error_messages(path) -> list[str]:
-    """Every errorMessage yoyo reported, oldest first."""
+    """Every errorMessage yoyo reported, oldest first, JSON escapes decoded."""
     try:
-        return re.findall(r'"errorMessage":"((?:[^"\\]|\\.)*)"', open(path, errors="replace").read())
+        raw = re.findall(r'"errorMessage":"((?:[^"\\]|\\.)*)"', open(path, errors="replace").read())
     except OSError:
         return []
+    out = []
+    for m in raw:
+        try:
+            out.append(json.loads(f'"{m}"'))
+        except ValueError:
+            out.append(m)
+    return out
+
+
+def stderr_tail(text: str) -> str:
+    """The last line yoyo printed to stderr, skipping the harness's own lines."""
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith(("yoyo exit", "bench:"))]
+    return lines[-1] if lines else ""

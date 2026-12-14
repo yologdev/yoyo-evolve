@@ -13,12 +13,15 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from yoyo_stats import error_messages
+from yoyo_stats import error_messages, stderr_tail
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-# Harbor's failures that are the machinery's, not the agent's.
+# Harbor's failures that are the machinery's, not the agent's. NonZeroAgentExitCodeError is among them
+# because the adapter's command ends with `echo "yoyo exit $?"`: it exits non-zero only when the container
+# command itself was killed (exit 255 when Docker's storage went read-only in the 2026-12-14 pilot).
 ENV_EXCEPTIONS = {"RuntimeError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierTimeoutError",
-                  "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError"}
+                  "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError",
+                  "NonZeroAgentExitCodeError"}
 
 
 def run(ctx: dict) -> list[dict]:
@@ -46,13 +49,20 @@ def run(ctx: dict) -> list[dict]:
     for k in ("agent_timeout_multiplier", "verifier_timeout_multiplier"):
         if s.get(k):
             cmd += ["--" + k.replace("_", "-"), str(s[k])]
+    job = work / "jobs" / "bench"
+    shutil.rmtree(job, ignore_errors=True)  # a reused work dir must not lend this run an old run's trials
     # Harbor exits non-zero when trials fail; the trials are read below either way.
-    subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL)
+    p = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    results = sorted(job.glob("*/result.json"))
+    if not results:
+        raise RuntimeError(f"harbor run exited {p.returncode} and wrote no trial: {p.stderr.strip()[-600:]}")
 
     rows, seen = [], set()
-    for res in sorted((work / "jobs" / "bench").glob("*/result.json")):
+    for res in results:
         trial = res.parent
         row = classify(json.loads(res.read_text()), trial)
+        if row["task"] not in names:
+            raise RuntimeError(f"a trial for {row['task']!r}, which is not one of the tasks asked for")
         seen.add(row["task"])
         rows.append(row)
         dest = Path(ctx["transcripts_dir"]) / row["task"]
@@ -87,20 +97,22 @@ def classify(r: dict, trial: Path) -> dict:
         secs = round((datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds())
 
     # yoyo stopped on its own error before getting anywhere: a harness finding, whatever the checker says.
-    if yoyo_exit not in (None, 0) and (turns or 0) <= 1 and msgs:
-        outcome, detail = "yoyo_error", msgs[-1]
+    # With no errorMessage (a missing key, a panic) the reason is the last line it printed to stderr.
+    if yoyo_exit not in (None, 0) and (turns or 0) <= 1:
+        outcome, detail = "yoyo_error", (msgs[-1] if msgs else stderr_tail(err) or f"exited {yoyo_exit}, no message")
     elif reward is not None:
         outcome = "solved" if reward >= 1 else "failed"
         detail = "" if outcome == "solved" else ("ran out of time" if exc_type == "AgentTimeoutError" else "the task's checks failed")
         if outcome == "failed" and yoyo_exit not in (None, 0):
-            last = (msgs[-1] if msgs else [l for l in err.splitlines() if l.strip() and not l.startswith(("yoyo exit", "bench:"))][-1:] or [""])
-            detail = f"yoyo exited {yoyo_exit}: " + (last if isinstance(last, str) else last[0])
+            detail = f"yoyo exited {yoyo_exit}: " + (msgs[-1] if msgs else stderr_tail(err))
     elif exc_type == "AgentTimeoutError":
         outcome, detail = "failed", "ran out of time"
     elif exc_type in ENV_EXCEPTIONS or "No space left" in exc_msg or "is not running" in exc_msg:
         known = next((k for k in ("No space left on device", "is not running", "No reward file found") if k in exc_msg), None)
         outcome, detail = "env_error", f"{exc_type}: {known or exc_msg.strip()[:160]}"
     else:
-        outcome, detail = "env_error", f"{exc_type or 'no verdict'}: {exc_msg.strip()[:160]}"
+        # Not a failure we know to be the machinery's (yoyo's own install, the adapter): counted, so a new
+        # kind of breakage lowers the score where it shows instead of leaving the denominator unseen.
+        outcome, detail = "yoyo_error", f"unclassified {exc_type or 'no verdict'}: {exc_msg.strip()[:160]}"
     return {"task": task, "outcome": outcome, "detail": detail[:240], "cost_usd": agent.get("cost_usd"),
             "turns": turns, "seconds": secs}

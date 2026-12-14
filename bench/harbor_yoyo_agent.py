@@ -17,10 +17,8 @@ from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_templat
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-from yoyo_stats import agent_end_stats
+from yoyo_stats import agent_end_stats, key_var
 
-KEY_VARS = {"anthropic": "ANTHROPIC_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "openrouter": "OPENROUTER_API_KEY",
-            "openai": "OPENAI_API_KEY", "google": "GOOGLE_API_KEY"}
 CA_IN_IMAGE = "/usr/local/share/yoyo-cacert.pem"
 
 
@@ -45,11 +43,15 @@ class Yoyo(BaseInstalledAgent):
         provider, _, model = (self.model_name or "").partition("/")
         if not provider or not model:
             raise ValueError("pass the model as provider/model")
-        var = KEY_VARS.get(provider, provider.upper() + "_API_KEY")
+        var = key_var(provider)
+        if not os.environ.get(var):
+            raise ValueError(f"{var} is not set: yoyo would stop on its first turn and the task would read as failed")
         ca = ""
         if os.environ.get("YOYO_CA_BUNDLE"):
-            ca = ("if ! ls /etc/ssl/certs/*.pem /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt "
-                  f">/dev/null 2>&1; then export SSL_CERT_FILE={CA_IN_IMAGE}; "
+            # A store counts if any one of these exists (`ls A B C` fails when any one is missing).
+            ca = ("if ! { [ -s /etc/ssl/certs/ca-certificates.crt ] || [ -s /etc/pki/tls/certs/ca-bundle.crt ] || "
+                  "ls /etc/ssl/certs/*.pem >/dev/null 2>&1; }; "
+                  f"then export SSL_CERT_FILE={CA_IN_IMAGE}; "
                   "echo 'bench: no system CA store in this image; using the bundled one' >> /logs/agent/yoyo.err; fi; ")
         await self.exec_as_agent(
             environment,

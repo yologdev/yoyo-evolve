@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from yoyo_stats import agent_end_stats, error_messages  # noqa: E402
+from yoyo_stats import agent_end_stats, error_messages, stderr_tail  # noqa: E402
 
 LANGS = ["cpp", "go", "java", "javascript", "python", "rust"]
 CMD = {
@@ -99,6 +99,26 @@ def tests(lang, d):
         return False, "TEST TIMEOUT"
 
 
+def restore(orig: Path, d: Path, solution: list[str]) -> None:
+    """Make d the clean exercise plus yoyo's solution files and nothing else: every other file put back as it
+    was (new mtimes, so no build tool reuses a stale result) and every file yoyo added removed, since a new
+    conftest.py or *_test.go could decide the verdict. Build output is removed too; the tests rebuild it."""
+    for root, dirs, files in os.walk(d):
+        if "node_modules" in dirs:
+            dirs.remove("node_modules")  # the shared install, linked in
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), d)
+            if rel not in solution and not (orig / rel).exists():
+                os.remove(os.path.join(root, f))
+    for root, _, files in os.walk(orig):
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), orig)
+            if rel in solution:
+                continue
+            os.makedirs(os.path.dirname(d / rel), exist_ok=True)
+            shutil.copy(os.path.join(root, f), d / rel)
+
+
 def one(ctx, src, deps, lang, name):
     task = f"{lang}/{name}"
     ex_dir = src / lang / "exercises" / "practice" / name
@@ -131,21 +151,15 @@ def one(ctx, src, deps, lang, name):
                                   cwd=d, env=env, stdout=so, stderr=se, stdin=subprocess.DEVNULL, timeout=YOYO_SECS).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
-    # Put back everything but the solution files (new mtimes, so no build tool reuses a stale result).
-    for root, _, files in os.walk(orig):
-        for f in files:
-            rel = os.path.relpath(os.path.join(root, f), orig)
-            if rel in cfg["solution"]:
-                continue
-            os.makedirs(os.path.dirname(d / rel), exist_ok=True)
-            shutil.copy(os.path.join(root, f), d / rel)
+    restore(orig, d, cfg["solution"])
     ok, test_out = tests(lang, d)
     (out / "tests.txt").write_text(test_out[-20000:])
     stats = agent_end_stats(out / "yoyo.jsonl")
     msgs = error_messages(out / "yoyo.jsonl")
     turns = stats.get("turns") if stats else None
-    if code not in (0, "timeout") and (turns or 0) <= 1 and msgs:
-        outcome, detail = "yoyo_error", msgs[-1]
+    if code not in (0, "timeout") and (turns or 0) <= 1:
+        err = (out / "yoyo.err").read_text(errors="replace")
+        outcome, detail = "yoyo_error", (msgs[-1] if msgs else stderr_tail(err) or f"exited {code}, no message")
     else:
         outcome = "solved" if ok else "failed"
         detail = "" if ok else ("ran out of time" if code == "timeout" else "the exercise's tests failed")

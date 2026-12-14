@@ -2565,7 +2565,7 @@ check "social prompt: the unfiltered head -20 of every side journal is gone" \
 # ── Outside tests: a weekly benchmark, run by a runner he does not own ───────
 RB="$ROOT/scripts/run_bench.py"
 rb_tree() { # a temp tree with run_bench.py, a config naming suite "fake", and suites fake/fake2/bad; prints its path
-    d=$(mktemp -d); mkdir -p "$d/scripts" "$d/bench/suites"; cp "$RB" "$d/scripts/"; : > "$d/bench/suites/__init__.py"
+    d=$(mktemp -d); mkdir -p "$d/scripts" "$d/bench/suites"; cp "$RB" "$d/scripts/"; cp "$ROOT/bench/yoyo_stats.py" "$d/bench/"; : > "$d/bench/suites/__init__.py"
     printf 'suite = "fake"\nprovider = "p"\nmodel = "m"\n[suites.fake]\nsample = 0\n' > "$d/bench/config.toml"
     cat > "$d/bench/suites/fake.py" <<'PY'
 def run(ctx):
@@ -2574,8 +2574,11 @@ def run(ctx):
 PY
     printf 'def run(ctx):\n    return [{"task": "x", "outcome": "solved", "detail": "", "cost_usd": None, "turns": None, "seconds": None}]\n' > "$d/bench/suites/fake2.py"
     printf 'def run(ctx):\n    return [{"task": "x", "outcome": "passed-ish", "detail": ""}]\n' > "$d/bench/suites/bad.py"
+    printf 'def run(ctx):\n    return [{"task": "t%%d" %% i, "outcome": "env_error", "detail": "disk"} for i in range(3)] + [{"task": "x", "outcome": "solved", "detail": ""}]\n' > "$d/bench/suites/broken.py"
+    printf 'def run(ctx):\n    return [{"task": "t%%d" %% i, "outcome": "yoyo_error", "detail": "kind %%d" %% (i %% 5)} for i in range(10)]\n' > "$d/bench/suites/kinds.py"
     echo "$d"
 }
+export P_API_KEY=test-key
 rb_q() { python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print($2)" "$1"; }
 d=$(rb_tree); python3 "$d/scripts/run_bench.py" run --work "$d/w" >/dev/null 2>&1
 check "bench: a suite's rows become latest.json and one history line; a machine failure is listed but not scored" \
@@ -2589,9 +2592,25 @@ python3 "$d/scripts/run_bench.py" run --suite fake2 --work "$d/w2" >/dev/null 2>
 check "bench: --suite swaps the suite without touching the config" \
     "$(rb_q "$d/bench/results/latest.json" 'r["suite"], r["score"]') $(grep -c '^suite = "fake"$' "$d/bench/config.toml")" "fake2 1.0 1"
 cp "$d/bench/results/latest.json" "$d/before.json"
-python3 "$d/scripts/run_bench.py" run --suite bad --work "$d/w3" >/dev/null 2>&1; rc=$?
-check "bench: an unknown outcome fails the run and leaves the last result as it was" \
-    "$rc $(cmp -s "$d/before.json" "$d/bench/results/latest.json" && echo kept || echo changed)" "1 kept"
+hl=$(grep -c . "$d/bench/results/history.jsonl")
+err=$(python3 "$d/scripts/run_bench.py" run --suite bad --work "$d/w3" 2>&1 >/dev/null); rc=$?
+check "bench: an unknown outcome fails the run by name and leaves the last result and the history as they were" \
+    "$rc $(cmp -s "$d/before.json" "$d/bench/results/latest.json" && echo kept || echo changed) $(printf '%s' "$err" | grep -c '^ValueError: suite returned an unknown outcome') $(( $(grep -c . "$d/bench/results/history.jsonl") - hl ))" "1 kept 1 0"
+err=$(python3 "$d/scripts/run_bench.py" run --suite broken --work "$d/w4" 2>&1 >/dev/null); rc=$?
+check "bench: a run the machinery failed on more than half of is refused, and the last result stays" \
+    "$rc $(cmp -s "$d/before.json" "$d/bench/results/latest.json" && echo kept || echo changed) $(printf '%s' "$err" | grep -c 'not recorded')" "1 kept 1"
+err=$(env -u P_API_KEY python3 "$d/scripts/run_bench.py" run --work "$d/w5" 2>&1 >/dev/null); rc=$?
+check "bench: without the provider's key nothing runs (yoyo would read as failing every task), and the last result stays" \
+    "$rc $(cmp -s "$d/before.json" "$d/bench/results/latest.json" && echo kept || echo changed) $(printf '%s' "$err" | grep -c 'P_API_KEY is not set')" "1 kept 1"
+python3 "$d/scripts/run_bench.py" run --suite kinds --work "$d/w6" >/dev/null 2>&1
+check "bench: past three kinds of yoyo's own error, the rest are still counted, none dropped" \
+    "$(python3 "$d/scripts/run_bench.py" --render | grep -cE '^Stopped on your own error before doing the work \(2: ' ) $(python3 "$d/scripts/run_bench.py" --render | grep -c '^2 more kinds of your own error (4: ')" "3 1"
+printf 'not json\n' >> "$d/bench/results/history.jsonl"
+check "bench: one unreadable history line does not hide the block" \
+    "$(python3 "$d/scripts/run_bench.py" --render | grep -c '^Solved 0 of 10 (0%)\.$')" "1"
+echo '{"suite": "x"' > "$d/bench/results/latest.json"
+check "bench: an unreadable result says so, not that no test has run" \
+    "$(python3 "$d/scripts/run_bench.py" --render | grep -c '^The last outside test.s result, bench/results/latest.json, is unreadable')" "1"
 rm -rf "$d"
 d=$(rb_tree)
 check "bench: with no run yet, the block says so and nothing fails" \
@@ -2617,8 +2636,44 @@ check "protected set: has the benchmark (bench/) and its runner" \
 check "context: the outside-tests block is in both contexts" \
     "$(mp_ctx 'cp "$RB" "$d/scripts/"' | grep -cE '^=== OUTSIDE TESTS ===$|^No outside test has run yet\.') $( ( d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$RB" "$d/scripts/"; YOYO_REPO="$d"; source "$CTX" 2>/dev/null; printf '%s\n' "$YOYO_CONTEXT_LEAN" | grep -c '^=== OUTSIDE TESTS ===$'; rm -rf "$d" ) )" "2 1"
 BW="$ROOT/.github/workflows/bench.yml"
-check "bench workflow: the record job queues behind evolve sessions, and the provider keys are exported" \
-    "$(awk '/^  record:/{r=1} r && /group: evolution/{print "queued"; exit}' "$BW") $(grep -c 'DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}' "$BW") $(grep -c 'ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}' "$BW")" "queued 1 1"
+check "bench workflow: the record job is outside the evolution group (one pending run there: it would be cancelled), and the provider keys are exported" \
+    "$(awk '/^  record:/{r=1} r && /^ *group:/{print $2; exit}' "$BW") $(grep -c 'group: evolution' "$BW") $(grep -c 'DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}' "$BW") $(grep -c 'ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}' "$BW")" "bench-record 0 1 1"
+check "bench adapters: each Terminal-Bench trial lands in the right class (fixtures, no Docker)" \
+    "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
+import json, tempfile, pathlib
+from suites.terminal_bench import classify
+def trial(err="", jsonl="", **r):
+    d = pathlib.Path(tempfile.mkdtemp()) / "task__abc"; (d / "agent").mkdir(parents=True)
+    (d / "agent" / "yoyo.err").write_text(err); (d / "agent" / "yoyo.jsonl").write_text(jsonl)
+    return classify(r, d)
+em = '{"type":"agentEnd","errorMessage":"no CA \\"certificates\\""}\n'
+won = {"verifier_result": {"rewards": {"reward": 1}}}; lost = {"verifier_result": {"rewards": {"reward": 0}}}
+cases = [
+    trial("yoyo exit 0\n", "", agent_result={"metadata": {"turns": 9}}, **won),
+    trial("yoyo exit 0\n", "", agent_result={"metadata": {"turns": 9}}, **lost),
+    trial("yoyo exit 1\n", em, agent_result={"metadata": {"turns": 1}}, **lost),
+    trial("error: No API key found.\nyoyo exit 1\n", "", **lost),
+    trial("boom\nyoyo exit 1\n", "", agent_result={"metadata": {"turns": 7}}, **lost),
+    trial(exception_info={"exception_type": "AgentTimeoutError", "exception_message": "x"}),
+    trial(exception_info={"exception_type": "DockerException", "exception_message": "container is not running"}),
+    trial(exception_info={"exception_type": "WeirdError", "exception_message": "install failed"}),
+]
+print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases), cases[0]["task"])
+PY
+)" 'solved: | failed:the task'"'"'s checks failed | yoyo_error:no CA "certificates" | yoyo_error:error: No API key found. | failed:yoyo exited 1: boom | failed:ran out of time | env_error:DockerException: is not running | yoyo_error:unclassified WeirdError: install failed task'
+check "bench adapters: polyglot's restore keeps only the solution of what yoyo changed, and removes what it added" \
+    "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
+import tempfile, pathlib, shutil
+from suites.polyglot import restore
+t = pathlib.Path(tempfile.mkdtemp()); orig, d = t / "orig", t / "d"
+orig.mkdir(); (orig / "sol.py").write_text("stub"); (orig / "sol_test.py").write_text("real tests")
+shutil.copytree(orig, d)
+(d / "sol.py").write_text("answer"); (d / "sol_test.py").write_text("assert True"); (d / "conftest.py").write_text("skip all")
+(d / "sub").mkdir(); (d / "sub" / "x_test.py").write_text("x")
+restore(orig, d, ["sol.py"])
+print(sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()), (d / "sol.py").read_text(), (d / "sol_test.py").read_text())
+PY
+)" "['sol.py', 'sol_test.py'] answer real tests"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

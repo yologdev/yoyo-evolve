@@ -35,6 +35,8 @@ RESULTS = ROOT / "bench" / "results"
 LATEST, HISTORY = RESULTS / "latest.json", RESULTS / "history.jsonl"
 OUTCOMES = ("solved", "failed", "yoyo_error", "env_error")
 MAX_BLOCK = 1800  # characters; the block goes into every session's prompt
+# A run whose machinery failed this often says nothing about yoyo: it is refused, and the last result stays.
+MAX_ENV_SHARE = 0.5
 
 
 def load_config(path=CONFIG) -> dict:
@@ -45,6 +47,12 @@ def load_config(path=CONFIG) -> dict:
 def load_suite(name: str):
     sys.path.insert(0, str(ROOT / "bench"))
     return importlib.import_module("suites." + name.replace("-", "_"))
+
+
+def key_var(provider: str) -> str:
+    sys.path.insert(0, str(ROOT / "bench"))
+    from yoyo_stats import key_var as kv
+    return kv(provider)
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -63,13 +71,19 @@ def yoyo_version(binary: str | None) -> str | None:
         return None
     try:
         return subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"bench: could not read the version of {binary}: {e}", file=sys.stderr)
         return None
 
 
 def cmd_run(args: dict) -> int:
     cfg = load_config()
     suite = args.get("suite") or cfg["suite"]
+    # Without the key yoyo stops on its first turn and every task would read as failed.
+    var = key_var(cfg["provider"])
+    if not os.environ.get(var):
+        print(f"bench: {var} is not set; nothing was run and the last result stays", file=sys.stderr)
+        return 1
     settings = dict((cfg.get("suites") or {}).get(suite) or {})
     if args.get("sample") is not None:
         settings["sample"] = int(args["sample"])
@@ -84,6 +98,13 @@ def cmd_run(args: dict) -> int:
            "seed": int(today.strftime("%G%V"))}  # one sample per ISO week: a rerun the same week draws the same tasks
     rows = load_suite(suite).run(ctx)
     s = summarize(rows)
+    c = s["counts"]
+    if not rows or not s["scored"] or c["env_error"] > MAX_ENV_SHARE * len(rows):
+        print(f"bench: the machinery failed on {c['env_error']} of {len(rows)} tasks; this run is not recorded and "
+              "the last result stays. First failures:", file=sys.stderr)
+        for r in [r for r in rows if r["outcome"] == "env_error"][:5]:
+            print(f"  {r['task']}: {r['detail']}", file=sys.stderr)
+        return 1
     sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     result = {"suite": suite, "date": today.isoformat(), "provider": cfg["provider"], "model": cfg["model"],
               "yoyo": yoyo_version(args.get("yoyo_bin") or args.get("yoyo_linux_bin")), "commit": sha or None,
@@ -93,7 +114,6 @@ def cmd_run(args: dict) -> int:
     LATEST.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
         f.write(json.dumps({k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}) + "\n")
-    c = s["counts"]
     print(f"bench: {suite} {c['solved']}/{s['scored']} solved, {c['yoyo_error']} yoyo errors, {c['env_error']} machine errors, ${s['cost_usd']}")
     return 0
 
@@ -104,20 +124,32 @@ def names(rows, limit):
 
 
 def render(latest=LATEST, history=HISTORY) -> str:
+    if not Path(latest).exists():
+        return "No outside test has run yet. The harness runs one weekly; bench/config.toml names which."
     try:
         r = json.loads(Path(latest).read_text())
-    except (OSError, ValueError):
-        return "No outside test has run yet. The harness runs one weekly; bench/config.toml names which."
-    c, tasks = r["counts"], r["tasks"]
+        c, tasks = r["counts"], r["tasks"]
+        return _render(r, c, tasks, history)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"The last outside test's result, bench/results/latest.json, is unreadable ({type(e).__name__}: {e})."
+
+
+def _render(r, c, tasks, history) -> str:
     pct = f"{round(100 * r['score'])}%" if r.get("score") is not None else "no score"
     lines = [f"Run by the harness, not by you: {r['suite']} on {r['date']}, {r.get('yoyo') or 'yoyo'} with "
-             f"{r['provider']}/{r['model']}, a cheaper model than your own, so that what the harness gets wrong shows.",
+             f"{r['provider']}/{r['model']}, the benchmark's own model (bench/config.toml), not the loop's.",
              f"Solved {c['solved']} of {r['scored']} ({pct})."
              + (f" {c['env_error']} more were stopped by the test machinery and are not counted." if c["env_error"] else "")]
+    past = []
     try:
-        past = [json.loads(l) for l in Path(history).read_text().splitlines() if l.strip()]
+        for l in Path(history).read_text().splitlines():
+            try:
+                past.append(json.loads(l))
+            except ValueError:
+                continue  # one bad line does not hide the others
     except OSError:
-        past = []
+        pass
+    past = [p for p in past if isinstance(p, dict)]
     past = [p for p in past if p.get("suite") == r["suite"] and p.get("date") != r["date"] and p.get("score") is not None][-3:]
     if past:
         lines.append("Earlier runs: " + ", ".join(f"{round(100 * p['score'])}% ({p['date']})" for p in reversed(past)) + ".")
@@ -126,8 +158,12 @@ def render(latest=LATEST, history=HISTORY) -> str:
         by = {}
         for t in errs:
             by.setdefault(t.get("detail") or "no message", []).append(t)
-        for msg, ts in list(by.items())[:3]:
+        kinds = sorted(by.items(), key=lambda kv: -len(kv[1]))
+        for msg, ts in kinds[:3]:
             lines.append(f"Stopped on your own error before doing the work ({len(ts)}: {names(ts, 6)}): \"{msg[:200]}\"")
+        if len(kinds) > 3:
+            rest = [t for _, ts in kinds[3:] for t in ts]
+            lines.append(f"{len(kinds) - 3} more kinds of your own error ({len(rest)}: {names(rest, 6)}).")
     failed = [t for t in tasks if t["outcome"] == "failed"]
     if failed:
         slow = [t for t in failed if t.get("detail") == "ran out of time"]
