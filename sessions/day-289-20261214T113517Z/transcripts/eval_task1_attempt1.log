@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash list | head -2; git lo… ✓ (164ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 25 cargo tree -e feature… ✓ (132ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 19.2s (3 ✓)
+
+The verdict is PASS, and it's written to session_plan/eval_task_1.md. Build and tests had already passed in the harness, so I didn't re-run them. I made one extra check with cargo tree and read test (a).
+
+• Transport: the probe now uses reqwest. The client is built with Client::builder() and a failed build counts as "no window"; Client::new() is never called. One tokio::time::timeout(PROBE_BUDGET) covers both paths, and redirects are refused. The env proxy is honoured, with the reason in a comment.
+• https: an https:// base URL is now probed. There are new unit rows for that in props_urls and should_probe.
+• Dead code: the hand-written HTTP code (dechunk, remaining, the spawn_blocking wrapper) is gone, and the dechunk test went with it.
+• Dependency: Cargo.lock gained one line, reqwest in yoyo's own dependency list, and no new package. cargo tree confirms the requested features are ones yoagent's default set already turns on.
+• Departure from the plan: the bearer key is still sent, although the task said "no Authorization header". I accepted this because the existing end-to-end test (a), which the task said must pass unchanged, checks that the probe sends the same auth header as the chat request. A llama.cpp server started with --api-key also refuses /props without the key. Since redirects are refused, the key only goes to the server the chat request already sends it to. The departure is written up in ARCHITECTURE.md.
+• Docs: models.md and ARCHITECTURE.md are updated. The ARCHITECTURE.md entry records the line count (360 → 333), the positive-control result, and that no https end-to-end run was done.
+
+I didn't check the handoff comment on #1287 because it isn't part of the diff.
+  watch: no files changed this turn — skipping

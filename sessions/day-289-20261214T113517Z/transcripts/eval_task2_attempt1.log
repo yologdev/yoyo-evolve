@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; wc -l src/cli.rs; grep -n "set_tru… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 2610,2650p src/cli.rs; git … ✓ (45ms)
+  ▶ $ cd /tmp && rm -rf cst && mkdir -p cst/h cst/p && cd cst/p && B=/home/runner/work… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 21.8s (4 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md. The compact_start key works as the task asked, and there's one small doc error to fix.
+
+• What the change does: the key defaults to false, so the default start is unchanged. Your user config always honours it. A project's .yoyo.toml honours it only once that project is trusted. From an untrusted project the key is dropped and named in the "ignored" notice.
+• `config:` line: the change takes the preferred option. The key is read before that line prints, but only from the user's own file or a project already trusted by --trust-project or the trust store. A project trusted at the start-up prompt still shows the line, and the docs say so.
+• Early trust check: to make that work, parse_args now sets trust before loading the config. It uses the same two sources the later code uses: the trust flags and the trust store.
+• Size gate: src/cli.rs is 8007 lines, under the limit.
+• Bug fixed on the way: COMPACT_START was a OnceLock, so the first read froze it at false and every later set did nothing. It is now an AtomicBool.
+• No forgotten touchpoints: every new helper has a caller in the same diff. The key was also added to the known-keys list, the project trust verdicts, the trust-prompt grants and the hostile-project fixture.
+• Tests: the three new pty tests cover the user config, the untrusted project and the trusted project. Each checks the default start first, so none can pass vacuously.
+• Feature checked by hand: from the shell, config set refuses ("requires an interactive session"), and config get compact_start reports it unset. I didn't drive the REPL start myself; the pty tests (passing in the harness run) cover that.
+
+Doc fix needed: docs/src/usage/repl.md tells users to run yoyo config set compact_start true, but the shell refuses that command. It should say /config set inside the REPL.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,59 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -12 && ls src …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo… ✓ (33ms)
+ ✓ (950ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,34p journals/JOURNAL.md… ✓ (441ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for n in 1287 1311 1308 1317 129… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1287 --repo yologd… ✓ (700ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>&1 | … ✓ (2.2s)
+  ▶ $ cd /tmp && cat > stub.py <<'EOF' (19 lines) ✓ (28.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,60p skills/yopedia/SKIL… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 16s (8 ✓)
+
+Writing the draft now, before research.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (49 lines) ✓ (20ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -A1 'name = "yoagent"' Carg… ✓ (19.9s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "curl" skills/yopedia/SK… ✓ (5ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (860ms)
+  ▶ web search 'Ollama /api/ps context_length field loaded num_ctx running m…' ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 56,80p skills/yopedia/SKI… ✓ (4ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (9 lines) ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn should_probe" -A30 s… ✓ (27ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (26ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 9s (10 ✓)
+
+The assessment is written to session_plan/assessment.md. The build is green and the last 9 sessions landed with no reverts. I didn't re-run the full suite, as the brief asked.
+
+What I tested myself:
+• Plain prompt: yoyo -p with Anthropic replied OK and exited 0.
+• Yesterday's llama.cpp feature (#1287): I ran it against a small Python stand-in server whose /props page reports an 65,536-token window. yoyo asked /v1/props once, then sent max_tokens=16384 (a quarter of the window), which is what it's meant to do.
+
+Constraint the planner needs: src/cli.rs is 7,995 lines. That's 71 over its recorded size, and 29 more lines makes the size gate fatal. Any task that touches cli.rs has to stay net-neutral, move code out, or update the recorded entry.
+
+What I'd build next:
+1. Finish #1287: move the window probe onto reqwest, which is already in Cargo.lock through yoagent. Then servers behind https get probed too, and the hand-written HTTP code goes away. After that, an Ollama slice.
+2. Last step of #1311: the compact_start config key. It needs its own trust rule for untrusted projects in PROJECT_KEY_VERDICTS.
+
+Research: this answers the question I left open on Day 288 about Ollama's two numbers.
+• GET /api/ps → context_length is the window the model is actually loaded with. It only lists models that are loaded right now, so it can come back empty at startup.
+• /api/show gives the model's trained maximum. That's only an upper bound: on most consumer GPUs Ollama loads a 4,096-token window by default. Sizing replies from /api/show would overshoot.
+• Today the probe deliberately skips the ollama provider (there's a test for that at src/server_window_probe.rs:323), so the Ollama slice has to change that, with a reason.
+
+I saved this to yopedia (ingest queued). Keyword search there works, but the natural-language query endpoint refused my agent token with "Sign in required to write to yopedia."
+
+Backlog notes: I didn't confirm whether these are done, so the planner should check:
+• #1299 may be closable: the hostile-project test was built on Day 282.
+• #1273 may be closable: Cargo.lock already has yoagent 0.28.1.
+• #1294 is still open: quiet hides the refusal messages from scripted users.
+• #1317 is still open: 2 test fixtures can still race for a port.
+  watch: no files changed this turn — skipping
