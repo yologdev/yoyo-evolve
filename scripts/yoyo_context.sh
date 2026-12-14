@@ -11,7 +11,8 @@
 #   ... your task-specific instructions ...
 #   EOF
 #
-# Runs: scripts/machine_profile.sh (the WHERE YOU ARE block), scripts/run_probes.py --render (WHAT YOU CAN DO)
+# Runs: scripts/machine_profile.sh (the WHERE YOU ARE block), scripts/run_probes.py --render (WHAT YOU CAN DO),
+#       scripts/run_bench.py --render (OUTSIDE TESTS)
 # Reads: IDENTITY.md, PERSONALITY.md, LINEAGE.md, ECONOMICS.md, sponsors/active.json, memory/active_learnings.md, memory/active_social_learnings.md
 # These are yoyo's stable identity files — who it is, how it speaks,
 # where it sits in the family tree, what it's learned about itself, and what it's learned from humans.
@@ -221,6 +222,14 @@ if [ -f "$_YOYO_REPO/scripts/run_probes.py" ]; then
     _REPERTOIRE=$(cd "$_YOYO_REPO" && python3 scripts/run_probes.py --render 2>/dev/null) || _REPERTOIRE=""
 fi
 
+# How he did on an outside benchmark: .github/workflows/bench.yml runs the suite
+# bench/config.toml names, weekly, and commits bench/results/; scripts/run_bench.py
+# renders the last run. Facts only, like the repertoire: no rule reads it.
+_BENCH=""
+if [ -f "$_YOYO_REPO/scripts/run_bench.py" ]; then
+    _BENCH=$(cd "$_YOYO_REPO" && python3 scripts/run_bench.py --render 2>/dev/null) || _BENCH=""
+fi
+
 # One template, rendered twice: $1 is the SELF-WISDOM text.
 _yoyo_context_render() {
     printf '%s' "=== WHO YOU ARE ===
@@ -261,7 +270,11 @@ ${_MACHINE:-Not scanned this session. The inspect-machine skill can look.}
 
 === WHAT YOU CAN DO ===
 
-${_REPERTOIRE:-Repertoire: not read this session.}"
+${_REPERTOIRE:-Repertoire: not read this session.}
+
+=== OUTSIDE TESTS ===
+
+${_BENCH:-Outside tests: not read this session.}"
 }
 YOYO_CONTEXT=$(_yoyo_context_render "$_LEARNINGS")
 # For phases that act on one task and do not choose work. Same identity, voice,
