@@ -12,10 +12,11 @@
 //!
 //! The probe runs once at startup, only when [`should_probe`] holds: no user
 //! window, no user cap, a base URL, an arm whose output a window sizes, and
-//! an id with no preset. It is plain HTTP/1.1 over `std::net` (yoyo has no
-//! HTTP client of its own; adding one was out of scope), bounded by
-//! [`PROBE_BUDGET`] in total, with no retry. Every failure (https, refused,
-//! timeout, non-200, non-JSON, missing or non-positive `n_ctx`) is `None`
+//! an id with no preset. It is a reqwest GET (the client and TLS stack
+//! yoagent's provider requests already use, so `http` and `https` alike),
+//! bounded by [`PROBE_BUDGET`] in total, with no retry. Every failure
+//! (refused, TLS error, timeout, non-200, redirect, non-JSON, missing or
+//! non-positive `n_ctx`) is `None`
 //! and silent, so every server that is not llama.cpp behaves exactly as
 //! before, at the price of at most one budget at startup.
 //!
@@ -23,10 +24,8 @@
 //! into `AgentConfig::context_window`, so a later switch to another provider
 //! or endpoint cannot inherit a window that described a different server.
 
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The whole probe, both paths together, connect and read: at most this long.
 pub(crate) const PROBE_BUDGET: Duration = Duration::from_millis(1000);
@@ -49,13 +48,13 @@ pub(crate) fn parse_llamacpp_props(body: &str) -> Option<u64> {
 /// The two props URLs for `base_url`, in the order they are tried:
 /// `<root>/v1/props`, then `<root>/props`, where `<root>` is the base URL's
 /// path with a trailing `/v1` removed. Query, fragment and credentials are
-/// dropped. Only `http` is probed: there is no TLS client here, so an
-/// `https` base URL yields no URLs (and today's behaviour).
+/// dropped. `http` and `https` are probed (the transport is reqwest, with
+/// the provider requests' TLS); any other scheme yields no URLs.
 pub(crate) fn props_urls(base_url: &str) -> Vec<url::Url> {
     let Ok(mut u) = url::Url::parse(base_url.trim()) else {
         return Vec::new();
     };
-    if u.scheme() != "http" || u.host_str().is_none() {
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
         return Vec::new();
     }
     u.set_query(None);
@@ -74,109 +73,82 @@ pub(crate) fn props_urls(base_url: &str) -> Vec<url::Url> {
         .collect()
 }
 
-/// Time left before `deadline`, or `None` once it has passed.
-fn remaining(deadline: Instant) -> Option<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|d| !d.is_zero())
+/// The probe's own HTTP client: the same reqwest (and TLS stack) yoagent's
+/// provider requests use, so an `https` base URL is asked exactly like an
+/// `http` one. Built with `Client::builder()`, never `Client::new()`, which
+/// panics when the TLS roots cannot load (`src/tls_preflight.rs`, Day 249);
+/// a build error is "no window".
+///
+/// Proxy: honoured. reqwest reads `HTTP(S)_PROXY`/`NO_PROXY` (and the system
+/// proxy) by default, as yoagent's provider client does, so the probe takes
+/// the route the chat request will take; a probe that bypassed the proxy
+/// would ask a different path to the server than the one the model uses, or
+/// fail where chat succeeds.
+///
+/// Redirects: refused. Only a 200 from the base URL's own origin counts (as
+/// before the swap), and the bearer key never follows a `Location`.
+fn probe_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(PROBE_BUDGET)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()
 }
 
-/// Decode a `Transfer-Encoding: chunked` body. `None` on a malformed one.
-fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    loop {
-        let line_end = body.windows(2).position(|w| w == b"\r\n")?;
-        let size_text = std::str::from_utf8(&body[..line_end]).ok()?;
-        let size_text = size_text.split(';').next()?.trim();
-        let size = usize::from_str_radix(size_text, 16).ok()?;
-        body = body.get(line_end + 2..)?;
-        if size == 0 {
-            return Some(out);
-        }
-        out.extend_from_slice(body.get(..size)?);
-        body = body.get(size + 2..)?;
+/// One `GET` with the run's bearer key. The body of a 200 response under
+/// [`MAX_RESPONSE_BYTES`], else `None`.
+async fn http_get(client: &reqwest::Client, url: &url::Url, api_key: &str) -> Option<String> {
+    let mut req = client
+        .get(url.as_str())
+        .header(reqwest::header::ACCEPT, "application/json");
+    // The same auth header the chat requests to this origin carry, and
+    // nothing else of the run's: llama.cpp started with `--api-key` answers
+    // `/props` with 401 without it (PR #9776: only `/health` and `/models`
+    // are public). A key with a control character is not sent at all (it
+    // could not be a valid header).
+    if !api_key.is_empty() && !api_key.chars().any(|c| c.is_control()) {
+        req = req.bearer_auth(api_key);
     }
-}
-
-/// One `GET` with the run's bearer key, before `deadline`. The body of a 200
-/// response, else `None`.
-fn http_get(url: &url::Url, api_key: &str, deadline: Instant) -> Option<String> {
-    let host = url.host_str()?;
-    let host_header = match url.port() {
-        Some(p) => format!("{host}:{p}"),
-        None => host.to_string(),
-    };
-    let addrs = url.socket_addrs(|| None).ok()?;
-    let mut stream = addrs
-        .iter()
-        .find_map(|a| TcpStream::connect_timeout(a, remaining(deadline)?).ok())?;
-    stream.set_write_timeout(remaining(deadline)).ok()?;
-    // The same auth header the chat requests to this host carry, and nothing
-    // else of the run's. A key with a control character is not sent at all
-    // (it could not be a valid header and must not split the request).
-    let auth = if !api_key.is_empty() && !api_key.chars().any(|c| c.is_control()) {
-        format!("Authorization: Bearer {api_key}\r\n")
-    } else {
-        String::new()
-    };
-    let request = format!(
-        "GET {} HTTP/1.1\r\nHost: {host_header}\r\n{auth}Accept: application/json\r\nConnection: close\r\n\r\n",
-        url.path()
-    );
-    stream.write_all(request.as_bytes()).ok()?;
-    let mut raw = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        stream.set_read_timeout(Some(remaining(deadline)?)).ok()?;
-        let n = stream.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        raw.extend_from_slice(&buf[..n]);
-        if raw.len() > MAX_RESPONSE_BYTES {
-            return None;
-        }
-        // Stop as soon as a Content-Length body is complete, rather than
-        // waiting for a server that ignores `Connection: close`.
-        if let Some(head_end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&raw[..head_end]).to_ascii_lowercase();
-            let len = head.lines().find_map(|l| {
-                l.strip_prefix("content-length:")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-            });
-            if len.is_some_and(|len| raw.len() >= head_end + 4 + len) {
-                break;
-            }
-        }
-    }
-    let head_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let head = String::from_utf8_lossy(&raw[..head_end]).to_ascii_lowercase();
-    let status = head.lines().next()?.split_whitespace().nth(1)?;
-    if status != "200" {
+    let mut resp = req.send().await.ok()?;
+    if resp.status() != reqwest::StatusCode::OK {
         return None;
     }
-    let mut body = raw[head_end + 4..].to_vec();
-    if head
-        .lines()
-        .any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked"))
+    if resp
+        .content_length()
+        .is_some_and(|n| n > MAX_RESPONSE_BYTES as u64)
     {
-        body = dechunk(&body)?;
-    } else if let Some(len) = head.lines().find_map(|l| {
-        l.strip_prefix("content-length:")
-            .and_then(|v| v.trim().parse::<usize>().ok())
-    }) {
-        body.truncate(len.min(body.len()));
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_RESPONSE_BYTES {
+            return None;
+        }
     }
     String::from_utf8(body).ok()
 }
 
 /// Ask the server at `base_url` for its loaded context: `/v1/props`, then
-/// `/props`. Blocking, bounded by [`PROBE_BUDGET`] in total, no retry.
-pub(crate) fn probe_llamacpp_window(base_url: &str, api_key: &str) -> Option<u64> {
-    let deadline = Instant::now() + PROBE_BUDGET;
-    props_urls(base_url)
-        .iter()
-        .find_map(|u| http_get(u, api_key, deadline).and_then(|b| parse_llamacpp_props(&b)))
+/// `/props`. Bounded by [`PROBE_BUDGET`] in total (both paths, name
+/// resolution, connect, TLS and read), no retry.
+pub(crate) async fn probe_llamacpp_window(base_url: &str, api_key: &str) -> Option<u64> {
+    let client = probe_client()?;
+    let both = async {
+        for u in props_urls(base_url) {
+            if let Some(n) = http_get(&client, &u, api_key)
+                .await
+                .and_then(|b| parse_llamacpp_props(&b))
+            {
+                return Some(n);
+            }
+        }
+        None
+    };
+    tokio::time::timeout(PROBE_BUDGET, both)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// The arms a user points at their own server. A hosted vendor's arm
@@ -234,13 +206,7 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
     ) {
         return;
     }
-    let key = config.api_key.clone();
-    let url = base_url.clone();
-    let task = tokio::task::spawn_blocking(move || probe_llamacpp_window(&url, &key));
-    // The blocking half enforces the budget on connect and read; this outer
-    // bound also covers name resolution, which std cannot time out.
-    let margin = Duration::from_millis(100);
-    if let Ok(Ok(Some(n))) = tokio::time::timeout(PROBE_BUDGET + margin, task).await {
+    if let Some(n) = probe_llamacpp_window(&base_url, &config.api_key).await {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
         let _ = SERVER_WINDOW.set((base_url, n));
     }
@@ -249,6 +215,7 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn parser_reads_the_real_llamacpp_shape() {
@@ -294,17 +261,18 @@ mod tests {
                 "http://host:9/llm/props".to_string()
             ]
         );
-        assert!(shown("https://api.example.com/v1").is_empty());
-        assert!(shown("not a url").is_empty());
-    }
-
-    #[test]
-    fn chunked_bodies_decode() {
+        // https is probed since the transport moved to reqwest (Day 289):
+        // a llama.cpp behind a TLS proxy or on a remote box has the same
+        // `/props`, and the provider requests' TLS stack reaches it.
         assert_eq!(
-            dechunk(b"4\r\nWiki\r\n5;x=y\r\npedia\r\n0\r\n\r\n").as_deref(),
-            Some(&b"Wikipedia"[..])
+            shown("https://llm.example.com/v1"),
+            vec![
+                "https://llm.example.com/v1/props".to_string(),
+                "https://llm.example.com/props".to_string()
+            ]
         );
-        assert_eq!(dechunk(b"zz\r\n"), None);
+        assert!(shown("ftp://host/v1").is_empty());
+        assert!(shown("not a url").is_empty());
     }
 
     #[test]
@@ -325,29 +293,34 @@ mod tests {
         // arm (an OpenAI-compatible server behind --base-url) does not.
         assert!(!should_probe("openai", "gpt-6-sol", url, None, None));
         assert!(should_probe("openai", "zz-local", url, None, None));
+        // An https base URL is asked too (it was not before Day 289, when the
+        // probe was hand-written HTTP/1.1 with no TLS).
+        let tls = Some("https://llm.example.com/v1");
+        assert!(should_probe("custom", "zz-local", tls, None, None));
+        assert!(should_probe("openai", "zz-local", tls, None, None));
     }
 
-    #[test]
-    fn a_closed_port_is_none_and_quick() {
+    #[tokio::test]
+    async fn a_closed_port_is_none_and_quick() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let start = Instant::now();
         assert_eq!(
-            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k"),
+            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
             None
         );
         assert!(start.elapsed() <= PROBE_BUDGET + Duration::from_millis(200));
     }
 
-    #[test]
-    fn a_silent_server_costs_at_most_the_budget() {
+    #[tokio::test]
+    async fn a_silent_server_costs_at_most_the_budget() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         // Accepts (the kernel backlog does) but never answers.
         let start = Instant::now();
         assert_eq!(
-            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k"),
+            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
             None
         );
         let took = start.elapsed();
