@@ -48,9 +48,9 @@ struct Seen {
     posts: Vec<String>,
 }
 
-/// A stub on 127.0.0.1:0. `props` maps a GET path to the n_ctx it answers;
-/// any other GET is a 404.
-fn start_stub(props: &'static [(&'static str, u64)]) -> (u16, Arc<Mutex<Seen>>) {
+/// A stub on 127.0.0.1:0 that answers each GET path in `routes` with its
+/// JSON body; any other GET is a 404.
+fn start_stub_routes(routes: Vec<(String, String)>) -> (u16, Arc<Mutex<Seen>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -100,8 +100,7 @@ fn start_stub(props: &'static [(&'static str, u64)]) -> (u16, Arc<Mutex<Seen>>) 
                     reply.len(),
                     reply
                 )
-            } else if let Some((_, n)) = props.iter().find(|(p, _)| *p == path) {
-                let b = props_body(*n);
+            } else if let Some((_, b)) = routes.iter().find(|(p, _)| *p == path) {
                 format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                     b.len(),
@@ -117,7 +116,7 @@ fn start_stub(props: &'static [(&'static str, u64)]) -> (u16, Arc<Mutex<Seen>>) 
             };
             {
                 let mut s = store.lock().unwrap();
-                if path.ends_with("props") {
+                if path.ends_with("props") || path == "/api/ps" {
                     s.props_headers.push(headers);
                 } else if line.starts_with("POST") {
                     s.post_headers.push(headers);
@@ -193,13 +192,28 @@ fn run_in(
     props: &'static [(&'static str, u64)],
     extra: &[&str],
 ) -> Run {
-    let (port, seen) = start_stub(props);
+    let routes = props
+        .iter()
+        .map(|(p, n)| (p.to_string(), props_body(*n)))
+        .collect();
+    run_routes(proj, home, provider, "zz-local-reasoner", routes, extra)
+}
+
+fn run_routes(
+    proj: &Path,
+    home: &Path,
+    provider: &str,
+    model: &str,
+    routes: Vec<(String, String)>,
+    extra: &[&str],
+) -> Run {
+    let (port, seen) = start_stub_routes(routes);
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut args: Vec<&str> = vec![
         "--provider",
         provider,
         "--model",
-        "zz-local-reasoner",
+        model,
         "--base-url",
         &base_url,
         "--max-turns",
@@ -342,6 +356,32 @@ fn g_the_guessed_limits_note_names_the_server_window() {
 /// never "your context window".
 #[test]
 fn f_a_cut_names_the_server_window() {
+    let (stderr, ctx) = run_cut("custom");
+    assert!(
+        stderr.contains(
+            "max_tokens = 8192, sized from the server's reported context (n_ctx = 32768)"
+        ),
+        "{ctx}"
+    );
+    assert!(!stderr.contains("sized from your context window"), "{ctx}");
+}
+
+/// Row (f) on the ollama arm: the note quotes Ollama's own field name
+/// (`context_length`), not llama.cpp's `n_ctx`.
+#[test]
+fn f_ollama_a_cut_names_context_length() {
+    let (stderr, ctx) = run_cut("ollama");
+    assert!(
+        stderr.contains(
+            "max_tokens = 8192, sized from the server's reported context (context_length = 32768)"
+        ),
+        "{ctx}"
+    );
+    assert!(!stderr.contains("n_ctx"), "{ctx}");
+}
+
+/// One prompt against [`start_cut_stub`] on `provider`: (stderr, context).
+fn run_cut(provider: &str) -> (String, String) {
     let (port, seen) = start_cut_stub();
     let tmp = tempfile::tempdir().expect("tempdir");
     let home = tmp.path().join("home");
@@ -350,7 +390,7 @@ fn f_a_cut_names_the_server_window() {
     let out = Command::new(env!("CARGO_BIN_EXE_yoyo"))
         .args([
             "--provider",
-            "custom",
+            provider,
             "--model",
             "zz-local-reasoner",
             "--base-url",
@@ -370,19 +410,15 @@ fn f_a_cut_names_the_server_window() {
         .stdin(Stdio::null())
         .output()
         .expect("run yoyo");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let lines = seen.lock().unwrap().clone();
     let ctx = format!("lines={lines:?}\nstderr:\n{stderr}");
-    assert!(
-        stderr.contains(
-            "max_tokens = 8192, sized from the server's reported context (n_ctx = 32768)"
-        ),
-        "{ctx}"
-    );
-    assert!(!stderr.contains("sized from your context window"), "{ctx}");
+    (stderr, ctx)
 }
 
-/// Answers `/v1/props` with 32768 and every POST with a `length` stop.
+/// Answers `/v1/props` (llama.cpp) and `/api/ps` (Ollama, with
+/// `zz-local-reasoner:latest` loaded) with a 32768 window, and every POST
+/// with a `length` stop.
 fn start_cut_stub() -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
@@ -424,6 +460,12 @@ fn start_cut_stub() -> (u16, Arc<Mutex<Vec<String>>>) {
                 ("200 OK", "text/event-stream", reply.clone())
             } else if line.starts_with("GET /v1/props ") {
                 ("200 OK", "application/json", props_body(32768))
+            } else if line.starts_with("GET /api/ps ") {
+                (
+                    "200 OK",
+                    "application/json",
+                    ollama_ps_body(&[("zz-local-reasoner:latest", 32768)]),
+                )
             } else {
                 ("404 Not Found", "application/json", "{}".to_string())
             };
@@ -436,4 +478,93 @@ fn start_cut_stub() -> (u16, Arc<Mutex<Vec<String>>>) {
         }
     });
     (port, seen)
+}
+
+/// The shape of Ollama's `GET /api/ps` (trimmed from a real reply): one
+/// entry per model currently loaded, `context_length` being the window it
+/// was loaded with (not the trained maximum `/api/show` reports).
+fn ollama_ps_body(entries: &[(&str, u64)]) -> String {
+    let models: Vec<String> = entries
+        .iter()
+        .map(|(name, n)| {
+            format!(
+                "{{\"name\":\"{name}\",\"model\":\"{name}\",\"size\":6654289920,\
+\"digest\":\"500a1f0\",\"details\":{{\"format\":\"gguf\",\"family\":\"qwen3\"}},\
+\"expires_at\":\"2026-12-15T21:30:00Z\",\"size_vram\":6654289920,\"context_length\":{n}}}"
+            )
+        })
+        .collect();
+    format!("{{\"models\":[{}]}}", models.join(","))
+}
+
+fn run_ollama(model: &str, ps: String, extra: &[&str]) -> Run {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    run_routes(
+        &proj,
+        &home,
+        "ollama",
+        model,
+        vec![("/api/ps".to_string(), ps)],
+        extra,
+    )
+}
+
+fn ps_requests(run: &Run) -> Vec<&String> {
+    run.seen
+        .lines
+        .iter()
+        .filter(|l| l.contains("/api/"))
+        .collect()
+}
+
+/// Ollama slice, loaded row: the configured model (no tag) is loaded as
+/// `zz-local-reasoner:latest` with a 40960 window, so the cap is a quarter
+/// of it, and only `/api/ps` was asked (never `/api/show` or a load).
+#[test]
+fn ollama_loaded_model_window_sizes_max_tokens() {
+    let ps = ollama_ps_body(&[("other:7b", 8192), ("zz-local-reasoner:latest", 40960)]);
+    let run = run_ollama("zz-local-reasoner", ps, &[]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(10240), "{ctx}");
+    assert_eq!(
+        ps_requests(&run),
+        vec!["GET /api/ps HTTP/1.1"],
+        "only /api/ps may be asked\n{ctx}"
+    );
+    assert!(run.props_requests().is_empty(), "{ctx}");
+}
+
+/// Ollama slice, cold row: nothing is loaded yet (`models: []`), so nothing
+/// is recorded and the 4096 guess goes out exactly as before; silent.
+#[test]
+fn ollama_cold_server_keeps_the_blind_guess() {
+    let run = run_ollama("zz-local-reasoner", ollama_ps_body(&[]), &[]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
+    assert_eq!(ps_requests(&run), vec!["GET /api/ps HTTP/1.1"], "{ctx}");
+    assert!(!run.stderr.contains("context_length"), "{ctx}");
+}
+
+/// Ollama slice: a different model loaded is not this model's window.
+#[test]
+fn ollama_other_model_loaded_keeps_the_blind_guess() {
+    let ps = ollama_ps_body(&[("zz-local-reasoner:14b", 40960)]);
+    let run = run_ollama("zz-local-reasoner", ps, &[]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
+}
+
+/// Ollama slice: a user window skips the probe on this arm too.
+#[test]
+fn ollama_user_context_window_skips_the_probe() {
+    let ps = ollama_ps_body(&[("zz-local-reasoner:latest", 40960)]);
+    let run = run_ollama("zz-local-reasoner", ps, &["--context-window", "65536"]);
+    let ctx = run.ctx();
+    assert!(ps_requests(&run).is_empty(), "probe ran\n{ctx}");
+    // The user's window, not the server's 40960: a quarter of 65536.
+    assert_eq!(run.max_tokens(), serde_json::json!(16384), "{ctx}");
 }

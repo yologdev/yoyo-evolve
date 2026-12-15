@@ -978,6 +978,12 @@ fn openai_family_agent(config: ModelConfig) -> Agent {
     }
 }
 
+/// The ollama arm's base URL when the user gives none. One authority: the
+/// chat requests (`create_model_config`) and the window probe's key
+/// (`server_window_probe::probe_base_url`) both read it, so the server asked
+/// at startup is the server the chat goes to (#1287).
+pub(crate) const OLLAMA_DEFAULT_BASE_URL: &str = "http://localhost:11434/v1";
+
 /// Create a ModelConfig for a provider, honoring an optional custom base URL.
 pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) -> ModelConfig {
     ensure_bundled_prices();
@@ -1031,7 +1037,7 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             config
         }
         "ollama" => {
-            let url = base_url.unwrap_or("http://localhost:11434/v1");
+            let url = base_url.unwrap_or(OLLAMA_DEFAULT_BASE_URL);
             ModelConfig::ollama(url, model)
         }
         "openrouter" => {
@@ -1482,10 +1488,16 @@ impl AgentConfig {
         accepts_sampling_params: bool,
     ) -> Agent {
         // User override takes precedence; otherwise use the model's actual context window
-        // #1287: then the window a llama.cpp server at this base URL reported.
+        // #1287: then the window the server at this arm's base URL reported
+        // (llama.cpp `/props`, Ollama `/api/ps`).
         let effective_window = self
             .context_window
-            .or_else(|| crate::server_window_probe::server_window_for(self.base_url.as_deref()))
+            .or_else(|| {
+                crate::server_window_probe::server_window_for_arm(
+                    &self.provider,
+                    self.base_url.as_deref(),
+                )
+            })
             .unwrap_or(model_context_window);
         let effective_tokens = (effective_window as u64) * 80 / 100;
 
@@ -1859,7 +1871,10 @@ impl AgentConfig {
                 &model_config,
                 self.max_tokens,
                 self.context_window.or_else(|| {
-                    crate::server_window_probe::server_window_for(self.base_url.as_deref())
+                    crate::server_window_probe::server_window_for_arm(
+                        &self.provider,
+                        self.base_url.as_deref(),
+                    )
                 }),
             );
             let sampling = model_config.accepts_sampling_params;
@@ -1957,12 +1972,17 @@ impl AgentConfig {
         config: &mut ModelConfig,
     ) -> Option<crate::model_limits_note::OutputCapSource> {
         use crate::model_limits_note::OutputCapSource;
-        // A window the user gave wins; else the one a llama.cpp server at
+        // A window the user gave wins; else the one the server at
         // this base URL reported at startup (`server_window_probe`).
         let server = self
             .context_window
             .is_none()
-            .then(|| crate::server_window_probe::server_window_for(self.base_url.as_deref()))
+            .then(|| {
+                crate::server_window_probe::server_window_for_arm(
+                    &self.provider,
+                    self.base_url.as_deref(),
+                )
+            })
             .flatten();
         let source = crate::model_limits_note::output_cap_source(
             &self.provider,

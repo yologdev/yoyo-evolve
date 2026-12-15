@@ -8,7 +8,18 @@
 //! server already knows its window: `GET /props` (newer builds also serve
 //! `/v1/props`) returns `default_generation_settings.n_ctx`, the context the
 //! server actually LOADED, not a trained maximum, so there is no "which
-//! window is real" question (Ollama has one; that is the next slice).
+//! window is real" question.
+//!
+//! Ollama slice (Day 290): the `ollama` arm asks `GET <root>/api/ps`
+//! instead, which lists the models currently LOADED with the
+//! `context_length` each was loaded with (the VRAM-based default or
+//! `OLLAMA_CONTEXT_LENGTH`). `/api/show`'s `<arch>.context_length` is only
+//! the trained ceiling and is never read. A cold server (the model not
+//! loaded yet) lists nothing for it; Ollama's own launcher would load the
+//! model with an empty generate to measure, but a startup probe must not
+//! cost a model load, so cold means "record nothing" and the guess stays,
+//! exactly as before. A lazy re-probe after the first reply is the
+//! follow-up for the cold case (#1287).
 //!
 //! The probe runs once at startup, only when [`should_probe`] holds: no user
 //! window, no user cap, a base URL, an arm whose output a window sizes, and
@@ -51,11 +62,19 @@ pub(crate) fn parse_llamacpp_props(body: &str) -> Option<u64> {
 /// dropped. `http` and `https` are probed (the transport is reqwest, with
 /// the provider requests' TLS); any other scheme yields no URLs.
 pub(crate) fn props_urls(base_url: &str) -> Vec<url::Url> {
-    let Ok(mut u) = url::Url::parse(base_url.trim()) else {
-        return Vec::new();
-    };
+    ["/v1/props", "/props"]
+        .iter()
+        .filter_map(|suffix| server_url(base_url, suffix))
+        .collect()
+}
+
+/// `suffix` appended to the server root of `base_url`: the path with a
+/// trailing `/v1` removed, query, fragment and credentials dropped. `None`
+/// for anything but an `http`/`https` URL with a host.
+fn server_url(base_url: &str, suffix: &str) -> Option<url::Url> {
+    let mut u = url::Url::parse(base_url.trim()).ok()?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
-        return Vec::new();
+        return None;
     }
     u.set_query(None);
     u.set_fragment(None);
@@ -63,14 +82,48 @@ pub(crate) fn props_urls(base_url: &str) -> Vec<url::Url> {
     let _ = u.set_password(None);
     let path = u.path().trim_end_matches('/').to_string();
     let root = path.strip_suffix("/v1").unwrap_or(&path).to_string();
-    ["/v1/props", "/props"]
+    u.set_path(&format!("{root}{suffix}"));
+    Some(u)
+}
+
+/// Ollama's list of loaded models for `base_url`: `<root>/api/ps`.
+pub(crate) fn ollama_ps_url(base_url: &str) -> Option<url::Url> {
+    server_url(base_url, "/api/ps")
+}
+
+/// A model reference the way Ollama compares them: case-insensitive, and a
+/// name without a tag means `:latest` (`qwen3` is `qwen3:latest`). The tag is
+/// looked for after the last `/`, so a registry host's `:port` is not a tag.
+fn ollama_model_ref(name: &str) -> String {
+    let name = name.trim().to_ascii_lowercase();
+    let last = name.rsplit('/').next().unwrap_or(&name);
+    if last.contains(':') {
+        name
+    } else {
+        format!("{name}:latest")
+    }
+}
+
+/// The loaded window of `model` in an Ollama `/api/ps` body: the
+/// `context_length` of the entry whose `name` or `model` is the same
+/// reference (see [`ollama_model_ref`]), if it is a positive integer. An
+/// empty list (cold server), another model, or a missing / zero / non-integer
+/// `context_length` is `None`.
+pub(crate) fn parse_ollama_ps(body: &str, model: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let want = ollama_model_ref(model);
+    let same = |e: &serde_json::Value, key: &str| {
+        e.get(key)
+            .and_then(|s| s.as_str())
+            .is_some_and(|s| ollama_model_ref(s) == want)
+    };
+    v.get("models")?
+        .as_array()?
         .iter()
-        .map(|suffix| {
-            let mut x = u.clone();
-            x.set_path(&format!("{root}{suffix}"));
-            x
-        })
-        .collect()
+        .find(|e| same(e, "name") || same(e, "model"))?
+        .get("context_length")?
+        .as_u64()
+        .filter(|n| *n > 0)
 }
 
 /// The probe's own HTTP client: the same reqwest (and TLS stack) yoagent's
@@ -151,11 +204,37 @@ pub(crate) async fn probe_llamacpp_window(base_url: &str, api_key: &str) -> Opti
         .flatten()
 }
 
+/// Ask the Ollama server at `base_url` which window `model` is loaded with
+/// (`GET <root>/api/ps`). Bounded by [`PROBE_BUDGET`], no retry. Never loads
+/// a model: a model that is not loaded is `None`, and the guess stays.
+pub(crate) async fn probe_ollama_window(base_url: &str, model: &str, api_key: &str) -> Option<u64> {
+    let client = probe_client()?;
+    let url = ollama_ps_url(base_url)?;
+    let ask = async {
+        http_get(&client, &url, api_key)
+            .await
+            .and_then(|b| parse_ollama_ps(&b, model))
+    };
+    tokio::time::timeout(PROBE_BUDGET, ask).await.ok().flatten()
+}
+
 /// The arms a user points at their own server. A hosted vendor's arm
 /// (openrouter, groq, ...) with a base URL is a proxy for that vendor, never
 /// llama.cpp, so it is not asked: its key goes only where chat requests go.
-/// Ollama has its own window API (the next slice of #1287), so it is not here.
-const SELF_HOSTED_ARMS: &[&str] = &["custom", "openai"];
+/// `ollama` is asked through its own window API (`/api/ps`), not `/props`.
+const SELF_HOSTED_ARMS: &[&str] = &["custom", "openai", "ollama"];
+
+/// The base URL the probe asks and every reader keys on: the user's, else
+/// (on the ollama arm only) [`crate::agent_builder::OLLAMA_DEFAULT_BASE_URL`],
+/// the same default the chat requests use. `custom`/`openai` with no base URL
+/// stay `None`, as before.
+pub(crate) fn probe_base_url(provider: &str, base_url: Option<&str>) -> Option<String> {
+    match (provider, base_url) {
+        (_, Some(b)) => Some(b.to_string()),
+        ("ollama", None) => Some(crate::agent_builder::OLLAMA_DEFAULT_BASE_URL.to_string()),
+        _ => None,
+    }
+}
 
 /// `true` exactly when today's build would fall back to the blind output
 /// guess and there is a server to ask: no user window, no user cap, a base
@@ -175,26 +254,39 @@ pub(crate) fn should_probe(
         && crate::model_limits_note::limits_are_guessed(provider, model)
 }
 
-/// The window the server at a base URL reported this process, once.
-static SERVER_WINDOW: OnceLock<(String, u32)> = OnceLock::new();
+/// The window the server at a base URL reported this process, once, with
+/// the name of the field it came from (`n_ctx` or `context_length`).
+static SERVER_WINDOW: OnceLock<(String, u32, &'static str)> = OnceLock::new();
 
 /// The window reported by the server at `base_url`, if this process asked it
 /// and it answered. Any other base URL (or none) gets `None`.
 pub(crate) fn server_window_for(base_url: Option<&str>) -> Option<u32> {
-    let (url, n) = SERVER_WINDOW.get()?;
+    let (url, n, _) = SERVER_WINDOW.get()?;
     (base_url? == url).then_some(*n)
+}
+
+/// [`server_window_for`] keyed by the arm's resolved URL ([`probe_base_url`]),
+/// the one key the writer ([`probe_and_record`]) also uses.
+pub(crate) fn server_window_for_arm(provider: &str, base_url: Option<&str>) -> Option<u32> {
+    server_window_for(probe_base_url(provider, base_url).as_deref())
 }
 
 /// The reported window regardless of base URL, for wording a note that only
 /// sees the window value.
 pub(crate) fn reported_window() -> Option<u32> {
-    SERVER_WINDOW.get().map(|(_, n)| *n)
+    SERVER_WINDOW.get().map(|(_, n, _)| *n)
+}
+
+/// The server's own name for the reported window, for the notes that quote
+/// it: `n_ctx` (llama.cpp) or `context_length` (Ollama).
+pub(crate) fn reported_window_field() -> &'static str {
+    SERVER_WINDOW.get().map_or("n_ctx", |(_, _, f)| *f)
 }
 
 /// Run the probe for `config` if [`should_probe`] holds and record what the
 /// server reported. Startup only; silent on every failure.
 pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig) {
-    let Some(base_url) = config.base_url.clone() else {
+    let Some(base_url) = probe_base_url(&config.provider, config.base_url.as_deref()) else {
         return;
     };
     if !should_probe(
@@ -206,9 +298,18 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
     ) {
         return;
     }
-    if let Some(n) = probe_llamacpp_window(&base_url, &config.api_key).await {
+    let reported = if config.provider == "ollama" {
+        probe_ollama_window(&base_url, &config.model, &config.api_key)
+            .await
+            .map(|n| (n, "context_length"))
+    } else {
+        probe_llamacpp_window(&base_url, &config.api_key)
+            .await
+            .map(|n| (n, "n_ctx"))
+    };
+    if let Some((n, field)) = reported {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
-        let _ = SERVER_WINDOW.set((base_url, n));
+        let _ = SERVER_WINDOW.set((base_url, n, field));
     }
 }
 
@@ -272,6 +373,85 @@ mod tests {
         }
     }
 
+    /// `/api/ps` as Ollama sends it (trimmed): one entry per loaded model.
+    fn ps(entries: &[(&str, &str, &str)]) -> String {
+        let models: Vec<String> = entries
+            .iter()
+            .map(|(name, model, ctx)| {
+                let ctx = if ctx.is_empty() {
+                    String::new()
+                } else {
+                    format!(",\"context_length\":{ctx}")
+                };
+                format!(
+                    "{{\"name\":\"{name}\",\"model\":\"{model}\",\"size\":1,\"size_vram\":1{ctx}}}"
+                )
+            })
+            .collect();
+        format!("{{\"models\":[{}]}}", models.join(","))
+    }
+
+    #[test]
+    fn ollama_ps_matches_the_loaded_model_by_name_or_model() {
+        let body = ps(&[("qwen3:8b", "qwen3:8b", "40960")]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3:8b"), Some(40960));
+        // By `model` when `name` differs (an alias).
+        let body = ps(&[("my-alias:latest", "qwen3:8b", "16384")]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3:8b"), Some(16384));
+        assert_eq!(parse_ollama_ps(&body, "my-alias"), Some(16384));
+        // The right entry among several.
+        let body = ps(&[
+            ("llama3.2:latest", "llama3.2:latest", "8192"),
+            ("qwen3:8b", "qwen3:8b", "32768"),
+        ]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3:8b"), Some(32768));
+        assert_eq!(parse_ollama_ps(&body, "llama3.2"), Some(8192));
+    }
+
+    #[test]
+    fn ollama_ps_treats_a_missing_tag_as_latest() {
+        let body = ps(&[("qwen3:latest", "qwen3:latest", "40960")]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3"), Some(40960));
+        assert_eq!(parse_ollama_ps(&body, "Qwen3:Latest"), Some(40960));
+        let body = ps(&[("qwen3", "qwen3", "40960")]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3:latest"), Some(40960));
+        // A registry host's port is not a tag.
+        let body = ps(&[("host:5000/ns/m:latest", "host:5000/ns/m:latest", "4096")]);
+        assert_eq!(parse_ollama_ps(&body, "host:5000/ns/m"), Some(4096));
+        // A different tag is a different model.
+        let body = ps(&[("qwen3:14b", "qwen3:14b", "40960")]);
+        assert_eq!(parse_ollama_ps(&body, "qwen3"), None);
+        assert_eq!(parse_ollama_ps(&body, "qwen3:8b"), None);
+    }
+
+    #[test]
+    fn ollama_ps_cold_other_or_bad_context_is_none() {
+        assert_eq!(parse_ollama_ps(r#"{"models":[]}"#, "qwen3"), None);
+        assert_eq!(parse_ollama_ps(r#"{"models":null}"#, "qwen3"), None);
+        assert_eq!(parse_ollama_ps(r#"{}"#, "qwen3"), None);
+        assert_eq!(parse_ollama_ps("not json", "qwen3"), None);
+        let other = ps(&[("llama3.2:latest", "llama3.2:latest", "8192")]);
+        assert_eq!(parse_ollama_ps(&other, "qwen3"), None);
+        for ctx in ["", "0", "-1", "8192.5", "\"8192\""] {
+            let body = ps(&[("qwen3:latest", "qwen3:latest", ctx)]);
+            assert_eq!(parse_ollama_ps(&body, "qwen3"), None, "{ctx}");
+        }
+    }
+
+    #[test]
+    fn ollama_ps_url_is_the_root_api_ps() {
+        let shown = |b: &str| ollama_ps_url(b).map(|u| u.to_string());
+        let want = Some("http://localhost:11434/api/ps".to_string());
+        assert_eq!(shown("http://localhost:11434/v1"), want);
+        assert_eq!(shown("http://localhost:11434/v1/"), want);
+        assert_eq!(shown("http://localhost:11434"), want);
+        assert_eq!(
+            shown("https://u:p@gpu.example/ollama/v1?x=1"),
+            Some("https://gpu.example/ollama/api/ps".to_string())
+        );
+        assert_eq!(shown("ftp://host/v1"), None);
+    }
+
     #[test]
     fn props_urls_strip_a_trailing_v1_and_try_both_paths() {
         let shown = |b: &str| {
@@ -321,7 +501,26 @@ mod tests {
         // Hosted vendors behind a base URL are proxies, not llama.cpp.
         assert!(!should_probe("openrouter", "x", url, None, None));
         assert!(!should_probe("groq", "zz-local", url, None, None));
-        assert!(!should_probe("ollama", "zz-local", url, None, None));
+        // Ollama is asked (through `/api/ps`, Day 290), at the user's URL
+        // or its default one.
+        assert!(should_probe("ollama", "zz-local", url, None, None));
+        let ollama_default = probe_base_url("ollama", None);
+        assert_eq!(
+            ollama_default.as_deref(),
+            Some(crate::agent_builder::OLLAMA_DEFAULT_BASE_URL)
+        );
+        assert!(should_probe(
+            "ollama",
+            "zz-local",
+            ollama_default.as_deref(),
+            None,
+            None
+        ));
+        assert!(!should_probe("ollama", "zz-local", url, Some(1234), None));
+        // The other arms gain no default URL.
+        assert_eq!(probe_base_url("custom", None), None);
+        assert_eq!(probe_base_url("openai", None), None);
+        assert_eq!(probe_base_url("custom", url), url.map(String::from));
         // An id with a preset has real limits; an unknown one on the same
         // arm (an OpenAI-compatible server behind --base-url) does not.
         assert!(!should_probe("openai", "gpt-6-sol", url, None, None));

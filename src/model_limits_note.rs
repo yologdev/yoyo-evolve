@@ -238,8 +238,9 @@ the model's window differs."
                 && crate::server_window_probe::reported_window() == Some(w) =>
         {
             format!(
-                "max_tokens = {max_tokens}, sized from the server's reported context (n_ctx = {w}; \
-a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP})"
+                "max_tokens = {max_tokens}, sized from the server's reported context ({field} = {w}; \
+a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP})",
+                field = crate::server_window_probe::reported_window_field()
             )
         }
         Some(_) if window_sizes_output(provider) => format!(

@@ -241,8 +241,18 @@ both the output cap and compaction, and the cut-off warning says "sized from the
 reported context (n_ctx = N)". The probe runs once at startup, takes at most one second in total,
 does not retry, and any failure (another kind of server, a 404, a redirect, a timeout, a TLS error)
 is silent and leaves the 4,096 guess as before. Hosted vendors behind a
-`base_url` (openrouter, groq, ...) are never asked. Ollama and LM Studio report
-their windows elsewhere and are not asked yet; give them `--context-window`.
+`base_url` (openrouter, groq, ...) are never asked.
+
+**Ollama is asked through `GET <root>/api/ps`** (provider `ollama`, at your `base_url` or the
+default `http://localhost:11434/v1`, under the same conditions and the same one-second budget).
+That endpoint lists the models Ollama currently has loaded, each with the `context_length` it was
+loaded with (Ollama's VRAM-based default or `OLLAMA_CONTEXT_LENGTH`); yoyo takes the entry whose
+name matches your model (`qwen3` matches `qwen3:latest`) and uses it like a window you gave, and
+the cut-off warning says "(context_length = N)". It never asks `/api/show`, whose number is the
+model's trained maximum, not what is loaded, and never loads a model to find out: if the model is
+not loaded yet when yoyo starts (a cold server), nothing is recorded and the 4,096 guess stays, so
+run a prompt in Ollama first or give `--context-window`. LM Studio is not asked yet; give it
+`--context-window`.
 
 `deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for

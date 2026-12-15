@@ -131,8 +131,9 @@ pub(crate) fn output_limit_note(
         ),
         (None, Some(OutputCapSource::FromServerWindow { cap, n_ctx })) => (
             format!(
-                "max_tokens = {cap}, sized from the server's reported context (n_ctx = {n_ctx}): \
-                 a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP}"
+                "max_tokens = {cap}, sized from the server's reported context ({field} = {n_ctx}): \
+                 a quarter of it, at most {WINDOW_SIZED_MAX_TOKENS_CAP}",
+                field = crate::server_window_probe::reported_window_field()
             ),
             raise.to_string(),
         ),
