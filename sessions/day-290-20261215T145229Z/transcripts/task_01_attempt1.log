@@ -1,0 +1,73 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (13ms)
+  ▶ read src/tls_preflight.rs:270..520  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn write_atomic" -A30 s… ✓ (3ms)
+ ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "cache_dir_from\|write_… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,90p docs/src/troublesh… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "geteuid\|getuid" src |… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (351 lines) ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo build 2>&1 | … ✓ (13.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo tls_prefli… ✓ (34.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 2m 18s (9 ✓)
+
+Now the positive controls, serially, each mutate→run→restore in one command:
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/tls_p… (6 lines) ✓ (1m 10s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/session_store.rs /tmp/ss.… ✓ (1m 9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 2m 42s (2 ✓)
+
+Both controls fail by name and pass once restored. Next, the docs:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (23.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "test … ✗ (10m 0s)
+    │ Command timed out after 600s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo test > /tmp/yoyo_test.log… ✓ (7.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10m 46s (2 ✓, 1 ✗)
+
+Meanwhile, the commit message:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_1_commit_msg.txt (48 lines)  ▶ $ sleep 420; tail -3 /tmp/yoyo_test.log ✓ (2ms)
+ ✓ (7m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "FAILED|failed;" /tmp/yo… ✓ (51ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 7m 13s (3 ✓)
+
+The shared-temp hole is closed and committed as 7c6119d1b, as "Part of #1323 (not closing)". When HOME is unset, yoyo now uses Mozilla's built-in roots only from a cache directory that is yours and private. Otherwise it stops with an error that names the directory and the reason. Build, the full cargo test run (exit 0, nothing failed), clippy with -D warnings and the fmt check all pass. Nothing has been run end to end on a host with no CA store and no HOME.
+
+The plan's claims were all correct. I checked each one against the code first. The fallback was <tmp>/yoyo, which any local user can create first and then swap the certificate file in. write_pem_once accepts an existing identical file, and the TLS loader only reads the file later. The temporary file <name>.tmp.<pid> was written with std::fs::write, which follows a symlink planted at that name.
+
+What changed:
+• Per-user temp directory: with no HOME, the cache is now <tmp>/yoyo-<euid>, created with mode 0700. With HOME or XDG_CACHE_HOME set, nothing changes.
+• The check: a separate function decides whether to accept the directory. It refuses a symlink, something that isn't a directory, a directory owned by someone else, or one where group or other users have any access (mode & 0o077 != 0). A refusal gives today's exit-1 "no CA certificates could be loaded" error, plus a clause naming the directory and the reason.
+• Temp-file write: write_atomic now creates its temp file with create_new, so it never opens an existing path. A leftover at that name is unlinked once (the symlink, not what it points to) and the create is retried once. This is in src/session_store.rs, which wasn't in the plan's Files list, so /save gets the protection too.
+• How far the effect reaches: SSL_CERT_FILE is set for the whole process, so bash commands, hooks, MCP servers, /run and /bg all inherit it. This is now written on use_builtin_roots_if_needed and in docs/src/troubleshooting/common-issues.md, with the opt-out: set SSL_CERT_FILE or SSL_CERT_DIR yourself.
+• ARCHITECTURE.md: a new entry under tls_preflight.rs marks the old <temp>/yoyo claim as superseded rather than deleting it.
+
+Tests and controls:
+• Unit tests cover every arm of the check.
+• A real-filesystem test confirms that a 0755 directory is refused, a 0700 directory of mine is accepted, and a symlink to a private directory is refused.
+• A planted-symlink test confirms the file the symlink points to stays unchanged.
+• Making the check always accept failed both check tests by name. Swapping back to std::fs::write failed the symlink test. After restoring the code, all 17 tests in the file pass again. Each control was one command with a NEUTERED marker on the changed line, run one after the other.
+
+Not verified:
+• No end-to-end run on a host with neither a CA store nor HOME. That needs a container whose libc matches the binary.
+• A directory owned by another user is only tested through the separate check function, because creating one needs root.
+
+The respond phase still needs to note on #1323 that this changes the owner-approved design on the no-HOME path only.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

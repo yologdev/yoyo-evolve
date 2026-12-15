@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "cache_dir_from\|ensure… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 75,85p src/tls_preflight.… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.4s (3 ✓)
+
+Verdict: PASS, written to session_plan/eval_task_1.md. I judged the diff and checked call sites; I didn't run the binary, because the changed path only triggers on a host with no CA store and no HOME.
+
+• Shared-temp cache dir: when HOME is unset, the built-in CA roots now go to <tmp>/yoyo-<euid>, created with mode 0700. The directory is used only if it is a real directory (not a symlink), owned by the current user, with no group or other access. That decision is a pure function, and its unit tests cover every refusal reason. A real-filesystem test refuses a 0755 directory and a symlink, and accepts a 0700 one.
+• Refusal: if any check fails, yoyo exits 1 with the existing "no CA certificates" error, plus one clause naming the directory and the reason. It does not fall back to anything else.
+• Temp file: write_atomic (in src/session_store.rs) now creates its .tmp.<pid> file with create_new, so it never follows a symlink planted at that name. A test confirms the symlink's target is left untouched.
+• Callers and dead code: cache_dir_from has a single caller, and it was updated for the new return type. Every new function is used. Non-Linux builds are covered by the module's existing dead-code allowance. Nothing was added to src/cli.rs.
+• Docs: the doc comment, the troubleshooting page and ARCHITECTURE.md now say that every child process inherits SSL_CERT_FILE and how to opt out. ARCHITECTURE.md also records the replaced <tmp>/yoyo behaviour, the positive controls and what is still unverified.
+
+Two limits, both stated in the commit's own notes: the different-owner case is tested only through the pure function (creating such a directory needs root), and there is no full run on a host with no CA store and no HOME.
+  watch: no files changed this turn — skipping

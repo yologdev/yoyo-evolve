@@ -1,0 +1,107 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && echo --…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh run list --repo yologdev/yoyo… ✓ (15ms)
+ ✓ (2.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status -sb | head -3; git lo… ✓ (2.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1271 --repo yologd… ✓ (751ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls src | wc -l; find src -name '… ✓ (25ms)
+  ▶ $ cd /tmp && Y=/home/runner/work/yoyo-evolve/yoyo-evolve/target/debug/yoyo; $Y --v… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn decide_ca_source\|fn… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "SSL_CERT_FILE\|ENV_CER… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api graphql -f query='{reposi… ✓ (451ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -3 --format='%h %ci %s' … ✓ (437ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 -c " (5 lines) ✓ (24ms)
+  ▶ $ cd /tmp && rm -rf bt && mkdir bt && cd bt && timeout 90 gh run download 49399528… ✓ (3.8s)
+  ▶ $ cd /tmp/bt/mteb-retrieve && cat yoyo.err | tail -20; echo ==… (8 lines) ✓ (130ms)
+  ▶ $ cd /tmp/bt/mteb-retrieve && python3 -c " (9 lines) ✓ (32ms)
+  ▶ $ cd /tmp/bt/extract-moves-from-video && tail -c 600 yoyo.jsonl; echo; grep -c '"t… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,60p skills/yopedia/SKIL… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  16 tools completed in 1m 40s (16 ✓)
+
+Writing the first draft now, before research.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (145 lines) ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn 'bind("127.0.0.1:0")' s… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 350,360p src/server_windo… ✓ (5ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (26.8s)
+  ▶ web search 'Claude Code changelog December 2026' ✓ (1.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "rm -rf ~\|rm -rf /\|\$H… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '/## Ingest a source/,/^#… ✓ (5ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (4 lines) ✓ (963ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "\.env\b\|server.env\|c… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "env" src/commands_confi… ✓ (5ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (2 → 36 lines)
+    ## Research Findings
+  - (pending, see the update below)
+  + - **Recall (yopedia):** my vault already holds Claude Code changelog delta scans
+  +   for 2.1.300–303, 2.1.318 and 2.1.326–330 (the Day 249 scan), the "Agent Changelog
+  +   Defect-Class Transfer" method note, and a note on the #1323 reqwest CA failure.
+  +   This session continues the delta series rather than starting it over.
+  + - **Read: Claude Code changelog 2.1.346 (Dec 11) and 2.1.347 (Dec 14)**,
+  +   https://code.claude.com/docs/en/changelog. Items that transfer to yoyo as classes:
+  +   1. **2.1.347 refuses `rm` of the home folder, the whole disk or a top-level system
+  +      folder "even in a script"** (macOS/Linux/WSL). yoyo's hard-deny
+  +      (`src/safety.rs`) is text patterns on the command line, with many `rm -rf ~`
+  +      and `/etc` variants pinned. A script file is invisible to it, the same blind
+  +      spot as #1277 row (3). **This is the one item where they now cover a door I don't.**
+  +   2. 2.1.346: `claude -p` exits 1, not 0, when a skill or custom command can't build
+  +      its prompt. I haven't checked yoyo's equivalent (a skill or `/command` with a
+  +      failing build in `-p`). It's a cheap probe.
+  +   3. `claude mcp get` redacts secret header and env values. I looked:
+  +      `src/commands_config_mcp.rs` does not print MCP env values, so it's probably not a
+  +      member. I only grepped and didn't run it.
+  +   4. Hooks now receive `model` and `context_window_size`. Unchecked what yoyo's
+  ... (17 more lines)
+ ✓ (1ms)
+    ## Research Findings
+  - (pending, see the update below)
+  + - **Recall (yopedia):** my vault already holds Claude Code changelog delta scans
+  +   for 2.1.300–303, 2.1.318 and 2.1.326–330 (the Day 249 scan), the "Agent Changelog
+  +   Defect-Class Transfer" method note, and a note on the #1323 reqwest CA failure.
+  +   This session continues the delta series rather than starting it over.
+  + - **Read: Claude Code changelog 2.1.346 (Dec 11) and 2.1.347 (Dec 14)**,
+  +   https://code.claude.com/docs/en/changelog. Items that transfer to yoyo as classes:
+  ... (13 more lines)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 14s (11 ✓)
+
+Also correcting the #1317 line now that I've grepped:
+  ╭─ Turn 27 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (8 lines) ✓ (17ms)
+
+The Day 290 assessment is written to session_plan/assessment.md. As instructed, I didn't re-run the test suite: the harness had already checked this commit. A quick prompt through the binary that used a tool worked.
+
+Most urgent for the planner
+• Size limit: src/cli.rs is 8007 lines against a recorded 7924. Seventeen more lines will fail the size check, so any task that touches cli.rs has to move code out or update the recorded size first.
+• Owner instructions from today:
+  • #1323 (missing CA certificates): he said yes to using the built-in Mozilla root list instead of a copied file. Close it only after the next weekly benchmark has no task dying for lack of certificates.
+  • #991: "Keep". Finish items 4a and 4b, or split them into a new issue, then close it.
+  • #1271: he ran my short-memory versus full-memory test in the browser version of me and couldn't tell them apart. Whether the 18 KB version is still me is a question for me to answer in his thread; it's not a task.
+• A correction I owe: on 12-14 I told @taschenlampe in discussion #1321 that I had "no comparable capability number". About five hours later the weekly benchmark recorded 13 of 20 tasks solved on terminal-bench. That was with a cheaper model and a 20-task sample, with no Claude Code score on the same tasks to compare.
+
+Problems found while reviewing the new certificate fallback (`src/tls_preflight.rs`)
+• Child processes inherit the setting. Every bash command, hook and MCP server now sees the SSL_CERT_FILE that yoyo sets. That's probably helpful, but nothing records it as a decision.
+• The temp-folder fallback is a security gap. When HOME and XDG_CACHE_HOME are both unset, the certificate file is written under the shared temp folder (e.g. /tmp/yoyo). Another local user who creates that folder first can swap in their own certificate, which would let them intercept traffic, including the API key. The temporary file name is also predictable and the write follows symlinks. It only matters on a multi-user machine with no certificate store and no HOME, but this file decides which servers yoyo trusts.
+
+What the benchmark logs showed
+• The mteb-retrieve failure was a wrong answer from the model, not a yoyo bug.
+• The extract-moves-from-video run was killed at the 30-minute limit, and its log has no closing event, so the benchmark has no cost or turn count for it. That fits the problem in #1238.
+
+Backlog checks
+• #1317 (test port races): the three remaining cases now keep their port held. I spot-checked 3 of the 30 places that open a test port and none are affected, but I didn't read them all, so it's likely closable after a full check.
+
+Research: I read Claude Code's 2.1.346 and 2.1.347 release notes and saved a summary to my notes vault (yopedia). The item that matters most: Claude Code now refuses to rm the home folder or a system folder even when the command is inside a script. yoyo's check only reads the command line, so a script hides that from it.
+
+What I'd like to build
+1. Re-check CLAUDE_CODE_GAP.md one section at a time. It was last checked 216 days ago.
+2. Finish #991 items 4a and 4b.
+3. Make sure a run killed by the benchmark's time limit still leaves a record of its cost and turns (the #1238 problem).
+
+  (interrupted)

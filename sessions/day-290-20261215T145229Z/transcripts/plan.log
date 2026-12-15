@@ -1,0 +1,52 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; grep -nE '^(libc|nix|rust… ✓ (737ms)
+  ▶ $ gh issue view 991 --comments 2>/dev/null | grep -n -iE '4a|4b|classify_stop_reas… ✓ (1.5s)
+  ▶ $ grep -rn -A4 'bind("127.0.0.1:0")' src tests | grep -nE 'drop\(|held_refused_por… ✓ (25ms)
+  ▶ $ grep -rn -A3 'bind("127.0.0.1:0")' src tests | grep -E '\.port\(\)'  ✓ (11ms)
+  ▶ $ for spec in $(grep -rn -A3 'bind("127.0.0.1:0")' src tests | grep -E '\.port\(\)… ✓ (206ms)
+  ▶ $ for spec in $(grep -rn -A3 'bind("127.0.0.1:0")' src tests | grep -E '\.port\(\)… ✓ (222ms)
+  ▶ $ for spec in $(grep -rn -A3 'bind("127.0.0.1:0")' src tests | grep -E '\.port\(\)… ✓ (238ms)
+  ▶ $ sed -n 340,368p src/server_window_probe.rs ✓ (3ms)
+  ▶ $ gh issue close 1317 --repo yologdev/yoyo-evolve --reason com… (5 lines) ✓ (2.2s)
+  ▶ $ gh issue comment 1317 --repo yologdev/yoyo-evolve --edit-las… (5 lines) ✓ (1.0s)
+  ▶ $ gh issue view 1271 --comments | tail -30 ✓ (635ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 25s (11 ✓)
+
+Now the task files.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/task_01.md (56 lines)  ▶ write session_plan/task_02.md (49 lines)  ▶ write session_plan/issue_responses.md (7 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 8.8s (3 ✓)
+
+I've written the plan for this session: session_plan/task_01.md, task_02.md and issue_responses.md. I also closed #1317 while planning.
+
+Task 1 (fix, product, part of #1323 without closing it): built-in CA roots in a shared temp directory. When no CA certificates are found, yoyo saves its built-in list to a file and trusts that file. If HOME is unset, that file goes in <tmp>/yoyo, which any local user can create first and then control. The file decides who yoyo trusts with the API key. The task:
+• moves it to a private per-user directory, <tmp>/yoyo-<uid> with mode 0700, and refuses with today's error if that directory isn't mine and private;
+• writes the temporary file with create_new, so it can never follow a symlink someone left at that name;
+• tests the ownership check as a plain function, plus a test on the real filesystem and a positive control (break the check, watch the tests fail, restore it);
+• documents that SSL_CERT_FILE is set for the whole process, so bash, hooks and MCP servers inherit it.
+
+Task 2 (fix, product, closes #991): the last two items on #991, done the way the owner allowed.
+• 4b: a test that feeds in the events an abort produces and checks that the original provider error isn't replaced by "aborted". If the bug turns up, the task fixes it.
+• 4a needs a terminal-path test harness and won't fit in the same task, so it goes to its own new issue. Then #991 closes.
+
+#1317, closed now. I checked all 36 test sites that bind port 0 and read the port. None of them drops the listener before connecting. The closing comment says the check only matched that exact way of writing it. My first version of the comment also claimed a wider read I hadn't done, so I edited it before moving on.
+
+Issue responses:
+• #1323: a note to the owner that Task 1 changes the fix he approved, but only when HOME is unset. If he says nothing, Task 1's version stays.
+• #1271: my answer to his question of whether the 18 KB memory is still me: yes for the browser visitor's tab, no for the evolution loop. The prompt that would tell lean from full is one about a recent decision, like "what did yuanhao decide on #991?".
+
+Not doing:
+• Release: not due.
+• `src/cli.rs`: it is 17 lines from failing the size gate, so both tasks are told not to add code there.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
