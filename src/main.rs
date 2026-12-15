@@ -1394,8 +1394,26 @@ async fn restore_session(agent: &mut Agent, strict: bool) {
     }
 }
 
-#[tokio::main]
-async fn main() {
+/// A plain `main` so the #1323 CA step runs before any thread exists: it may
+/// `set_var("SSL_CERT_FILE")`, which races with `#[tokio::main]`'s workers.
+/// Then the same runtime `#[tokio::main]` built (multi-thread, all drivers).
+fn main() {
+    match tls_preflight::use_builtin_roots_if_needed() {
+        Ok(Some(note)) => eprintln!("{note}"),
+        Ok(None) => {}
+        Err(msg) => {
+            eprintln!("{msg}");
+            dispatch_sub::exit_process(1);
+        }
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("Failed building the Runtime")
+        .block_on(async_main());
+}
+
+async fn async_main() {
     // #1142: count panics (the default hook still prints them) so a turn
     // whose agent task panics is reported as a crash, not "reply cut off".
     prompt::install_panic_counter();
