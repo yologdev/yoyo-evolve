@@ -212,6 +212,39 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
     }
 }
 
+/// A loopback port where a connect is refused, held for as long as the guard
+/// lives. The unit-test twin of `tests/support/held_port.rs` (src/ tests
+/// cannot reach tests/support), same technique and the same reasons (#1317):
+/// binding `127.0.0.1:0`, reading the port and dropping the listener frees the
+/// port, and a stub bound in parallel in this test binary can be given it, so
+/// the "refused" request gets an answer. Instead, connect a client to a
+/// listener and hand out the **client's** local port: while that socket lives
+/// the kernel won't give the port to another `bind(0)`, and nothing listens on
+/// it, so a connect is refused at once. Not bind-without-listen, which makes a
+/// connect time out on macOS instead of being refused (that would also break
+/// the elapsed-time bound in `a_closed_port_is_none_and_quick`).
+#[cfg(test)]
+pub(crate) struct HeldRefusedPort {
+    pub(crate) port: u16,
+    _listener: std::net::TcpListener,
+    _client: std::net::TcpStream,
+}
+
+/// Keep the result bound to a named variable (not `_`) until the code under
+/// test has finished connecting; dropping it frees the port.
+#[cfg(test)]
+pub(crate) fn held_refused_port() -> HeldRefusedPort {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind held-port listener");
+    let client = std::net::TcpStream::connect(listener.local_addr().expect("listener addr"))
+        .expect("connect");
+    let port = client.local_addr().expect("client addr").port();
+    HeldRefusedPort {
+        port,
+        _listener: listener,
+        _client: client,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,15 +335,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_port_is_none_and_quick() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Held, not bind-then-drop (#1317): a parallel stub could be given
+        // a freed port and answer.
+        let held = held_refused_port();
+        let port = held.port;
         let start = Instant::now();
         assert_eq!(
             probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
             None
         );
         assert!(start.elapsed() <= PROBE_BUDGET + Duration::from_millis(200));
+        drop(held);
     }
 
     #[tokio::test]

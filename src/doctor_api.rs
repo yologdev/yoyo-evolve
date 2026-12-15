@@ -423,13 +423,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_port_says_it_cannot_reach_the_host() {
-        // Bind, read the port, drop: nothing listens there any more.
-        let port = {
-            let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A refused port held for the whole check (#1317): bind-then-drop
+        // freed it, and a stub bound in parallel could be given it.
+        let held = crate::server_window_probe::held_refused_port();
+        let port = held.port;
         let url = format!("http://127.0.0.1:{port}");
         let row = check_against(&url, Duration::from_secs(10)).await;
+        drop(held);
         assert_eq!(
             row.detail,
             format!(

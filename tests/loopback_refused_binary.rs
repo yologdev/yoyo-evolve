@@ -3,18 +3,20 @@
 //! real closed port. The env is scrubbed the way the sibling spawning tests do
 //! it (d233): the evolve job exports provider keys and CI does not.
 
-use std::net::TcpListener;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "support/held_port.rs"]
+mod held_port;
+use held_port::held_refused_port;
+
 #[test]
 fn refused_loopback_fails_fast_and_names_the_url() {
-    // Bind then drop: the port is now closed, so connects are refused.
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        l.local_addr().unwrap().port()
-    };
+    // A refused port held until yoyo has exited (dropped below), not
+    // bind-then-drop: a freed port can be handed to another socket (#1317).
+    let held = held_refused_port();
+    let port = held.port;
     let tmp = tempfile::tempdir().expect("tempdir");
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
@@ -54,6 +56,7 @@ fn refused_loopback_fails_fast_and_names_the_url() {
         thread::sleep(Duration::from_millis(50));
     }
     let out = child.wait_with_output().unwrap();
+    drop(held);
     let elapsed = start.elapsed();
     let err = String::from_utf8_lossy(&out.stderr);
 
