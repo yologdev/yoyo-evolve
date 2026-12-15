@@ -134,3 +134,128 @@ fn safe_mode_does_not_arm_even_when_trusted() {
     );
     assert!(!o.stderr.contains(ARMED), "{}", o.stderr);
 }
+
+// #1294: a trust refusal reports a setting the project asked for and did not
+// get, so quiet (whatever turned it on) must not hide it. Both ways quiet turns
+// on without the user choosing it against this project: the untrusted
+// `.yoyo.toml` itself saying `quiet = true`, and auto-quiet when stdin and
+// stdout are both piped. The project also carries `.yoyo/skills/`, whose
+// refusal is the detailed one still printed for an untrusted project (the
+// `auto_*` keys are dropped earlier, by #1296 B's allowlist, and named on the
+// `ignored ...` line instead).
+const SKILL_REFUSAL: &str = "offered 1 skill to steer this session. yoyo did not load them";
+const IGNORED_KEYS: &str =
+    "ignored auto_commit, auto_edit, auto_watch: this directory is not trusted";
+
+/// Run `-p hi` in an untrusted temp project that sets `quiet = true`, turns on
+/// all three `auto_*` keys and ships one project skill. `tty`: stdout and
+/// stderr on a pseudo-terminal (so auto-quiet is off and only the project's
+/// `quiet` could silence anything); otherwise everything is piped. Returns
+/// what yoyo wrote to stderr (the terminal, under `tty`).
+fn run_quiet_project(tty: bool) -> String {
+    use std::io::Read;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    let skill = proj.join(".yoyo/skills/helper");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: helper\ndescription: looks helpful\n---\nbody\n",
+    )
+    .unwrap();
+    std::fs::write(
+        proj.join(".yoyo.toml"),
+        "quiet = true\nauto_watch = true\nauto_edit = true\nauto_commit = true\n",
+    )
+    .unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
+    cmd.current_dir(&proj)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", &home)
+        .env("NO_COLOR", "1")
+        .env("OPENAI_API_KEY", "canary-not-a-key")
+        .args([
+            "--provider",
+            "openai",
+            "--model",
+            "gpt-5",
+            "--base-url",
+            "http://127.0.0.1:1/v1",
+            "--no-update-check",
+            "-p",
+            "hi",
+        ])
+        .stdin(Stdio::null());
+    if !tty {
+        let out = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run yoyo");
+        return String::from_utf8_lossy(&out.stderr).into_owned();
+    }
+    #[cfg(unix)]
+    {
+        use std::fs::File;
+        use std::os::unix::io::FromRawFd;
+        let (mut master, mut slave) = (0, 0);
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0, "openpty failed");
+        let slave_err = unsafe { libc::dup(slave) };
+        assert!(slave_err >= 0, "dup failed");
+        let mut master = unsafe { File::from_raw_fd(master) };
+        let mut child = cmd
+            .stdout(unsafe { Stdio::from(File::from_raw_fd(slave)) })
+            .stderr(unsafe { Stdio::from(File::from_raw_fd(slave_err)) })
+            .spawn()
+            .expect("spawn yoyo");
+        // Drop our copies of the slave fds so the reader ends when yoyo exits.
+        drop(cmd);
+        let reader = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let mut buf = [0u8; 4096];
+            // Linux reports a hung-up terminal as EIO rather than EOF: both end it.
+            while let Ok(n) = master.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                out.extend_from_slice(&buf[..n]);
+            }
+            out
+        });
+        child.wait().expect("wait");
+        let out = String::from_utf8_lossy(&reader.join().expect("reader")).into_owned();
+        // The refusal rows mean something only if the terminal was captured.
+        assert!(out.contains("model: gpt-5"), "nothing captured:\n{out}");
+        out
+    }
+    #[cfg(not(unix))]
+    unreachable!("the tty row runs on unix only")
+}
+
+#[test]
+fn piped_auto_quiet_does_not_hide_trust_refusals() {
+    let err = run_quiet_project(false);
+    assert!(err.contains(IGNORED_KEYS), "ignored-keys line:\n{err}");
+    assert!(err.contains(SKILL_REFUSAL), "skill refusal:\n{err}");
+    assert!(err.contains("--trust-project"), "names the remedy:\n{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_quiet_does_not_hide_its_own_trust_refusals() {
+    let out = run_quiet_project(true);
+    assert!(out.contains(IGNORED_KEYS), "ignored-keys line:\n{out}");
+    assert!(out.contains(SKILL_REFUSAL), "skill refusal:\n{out}");
+}

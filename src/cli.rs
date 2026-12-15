@@ -573,7 +573,8 @@ fn auto_discover_skills(skills: &mut SkillSet, fence: &DirectoryRestrictions) ->
         // Only speak if there was something to refuse: an absent (or empty)
         // `.yoyo/skills/` is the common case and must stay silent.
         let names = project_skill_names_in(&refused.dir);
-        if refused.dir.is_dir() && !names.is_empty() && !is_quiet() {
+        // A trust refusal, so not quiet-gated (#1294): see the hooks gate below.
+        if refused.dir.is_dir() && !names.is_empty() {
             let msg = project_skill_refusal_message(&names, crate::format::is_plain_output());
             eprintln!("{YELLOW}{msg}{RESET}");
         }
@@ -613,13 +614,11 @@ fn auto_discover_skills(skills: &mut SkillSet, fence: &DirectoryRestrictions) ->
                 canon_project_root.as_deref(),
             );
             if !escaped.is_empty() {
-                if !is_quiet() {
-                    let msg = crate::config_paths::skill_escape_refusal_message(
-                        &escaped,
-                        crate::format::is_plain_output(),
-                    );
-                    eprintln!("{YELLOW}{msg}{RESET}");
-                }
+                let msg = crate::config_paths::skill_escape_refusal_message(
+                    &escaped,
+                    crate::format::is_plain_output(),
+                );
+                eprintln!("{YELLOW}{msg}{RESET}"); // trust refusal: not quiet-gated (#1294)
                 continue;
             }
         }
@@ -1904,7 +1903,7 @@ fn parse_permission_and_dir_config(
         crate::config::loaded_config_is_project_local(),
         is_trust_project(),
     );
-    if !gated.refused_allow.is_empty() && !is_quiet() {
+    if !gated.refused_allow.is_empty() {
         let msg = project_permission_refusal_message(
             &gated.refused_allow,
             crate::format::is_plain_output(),
@@ -2360,7 +2359,7 @@ fn parse_mcp_and_openapi_config(
         trusted,
     );
 
-    if !gated.refused.is_empty() && !is_quiet() {
+    if !gated.refused.is_empty() {
         let msg = project_mcp_refusal_message(&gated.refused, crate::format::is_plain_output());
         eprintln!("{YELLOW}{msg}{RESET}");
     }
@@ -3047,7 +3046,13 @@ directory ({e}); this run is trusted, later runs will not be."
         crate::config::loaded_config_is_project_local(),
         is_trust_project(),
     );
-    if !gated_hooks.refused.is_empty() && !is_quiet() {
+    // #1294: every project-trust refusal in this file (skills, skill escapes,
+    // permissions, MCP, hooks, notify_command, auto_watch/edit/commit) prints
+    // whatever quiet says. It reports a setting the project asked for and did
+    // not get, and quiet can come from the refused project's own `quiet = true`
+    // or from auto-quiet on a pipe; `--quiet` hides chrome, not dropped settings.
+    // stderr only, so `-p`/`--print` stdout stays clean.
+    if !gated_hooks.refused.is_empty() {
         let msg =
             project_hook_refusal_message(&gated_hooks.refused, crate::format::is_plain_output());
         eprintln!("{YELLOW}{msg}{RESET}");
@@ -3067,10 +3072,8 @@ directory ({e}); this run is trusted, later runs will not be."
         is_trust_project(),
     );
     if let Some(refused) = &gated_notify.refused {
-        if !is_quiet() {
-            let msg = project_notify_refusal_message(refused, crate::format::is_plain_output());
-            eprintln!("{YELLOW}{msg}{RESET}");
-        }
+        let msg = project_notify_refusal_message(refused, crate::format::is_plain_output());
+        eprintln!("{YELLOW}{msg}{RESET}");
     }
     crate::format::set_notify_command(gated_notify.command);
 
@@ -3084,13 +3087,11 @@ directory ({e}); this run is trusted, later runs will not be."
     );
     if gated_watch.refused {
         crate::watch::set_auto_watch_refused();
-        if !is_quiet() {
-            let msg = crate::project_auto_watch::project_auto_watch_refusal_message(
-                crate::watch::auto_detect_watch_command().as_deref(),
-                crate::format::is_plain_output(),
-            );
-            eprintln!("{YELLOW}{msg}{RESET}");
-        }
+        let msg = crate::project_auto_watch::project_auto_watch_refusal_message(
+            crate::watch::auto_detect_watch_command().as_deref(),
+            crate::format::is_plain_output(),
+        );
+        eprintln!("{YELLOW}{msg}{RESET}");
     }
 
     // #1296: a project-local `auto_edit = true` drops the file tools' confirm; same gate.
@@ -3100,7 +3101,7 @@ directory ({e}); this run is trusted, later runs will not be."
         crate::config::loaded_config_is_project_local(),
         is_trust_project(),
     );
-    if gated_edit.refused && !is_quiet() {
+    if gated_edit.refused {
         let plain = crate::format::is_plain_output();
         let msg = crate::config_paths::project_auto_edit_refusal_message(plain);
         eprintln!("{YELLOW}{msg}{RESET}");
@@ -3114,7 +3115,7 @@ directory ({e}); this run is trusted, later runs will not be."
         crate::config::loaded_config_is_project_local(),
         is_trust_project(),
     );
-    if gated_commit.refused && !is_quiet() {
+    if gated_commit.refused {
         let plain = crate::format::is_plain_output();
         let msg = crate::config_paths::project_auto_commit_refusal_message(plain);
         eprintln!("{YELLOW}{msg}{RESET}");

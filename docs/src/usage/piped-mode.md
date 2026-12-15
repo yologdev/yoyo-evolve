@@ -152,6 +152,8 @@ echo "fix the test" | yoyo > result.md     # auto-quiet (both pipes detected)
 
 The `YOYO_QUIET=1` environment variable also enables quiet mode.
 
+Quiet hides chrome, not reports of dropped settings: when an untrusted project asks for something yoyo refuses (its `.yoyo/skills/`, hooks, MCP servers, `notify_command`, `auto_watch`, `auto_edit`, `auto_commit`, `permissions.allow`, or any key it may not set), the refusal is always printed to stderr, under `--quiet`, `-p` and auto-quiet alike. stdout stays clean.
+
 ## Slash commands aren't dispatched in piped mode
 
 Slash commands (`/doctor`, `/status`, `/help`, etc.) belong to the interactive REPL — they depend on REPL state that piped mode doesn't have. If you pipe a slash command into yoyo, it won't run it; it would only get sent to the model as a literal string and waste a turn of tokens.
