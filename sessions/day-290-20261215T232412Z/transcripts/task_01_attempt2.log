@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (82ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1287 --json commen… ✓ (444ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (9m 7s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 9m 21s (3 ✓)
+
+The Ollama /api/ps probe is done and committed as fbdc7854d. The committed code passes cargo fmt -- --check, cargo clippy --all-targets -- -D warnings and cargo build, and every test suite in cargo test reports 0 failed (the 12 end-to-end tests in tests/server_window_probe.rs among them).
+
+What changed: with --provider ollama, no --context-window or --max-tokens, and a model id yoyo has no preset for, yoyo now asks GET <root>/api/ps once at startup. It uses the context_length of the loaded model whose name or model matches the configured id (qwen3 matches qwen3:latest). It sizes replies from that number instead of the 4,096-token guess, and the cut-off warning says "(context_length = N)" instead of llama.cpp's "n_ctx". The default Ollama URL now lives in one constant. The startup probe and the three places that read its result all look it up by the same URL, and the llama.cpp tests pass unchanged. yoyo never calls /api/show or /api/generate.
+
+Tests: against a fake Ollama server that records requests, a loaded 40,960-token window gives max_tokens: 10240. An empty /api/ps (model not loaded yet), or a different model loaded, still sends 4096. A user-given --context-window skips the probe. As a check that the tests can fail, I disabled the name match and the two tests that expect the loaded window failed by name; after restoring it they pass.
+
+Handoff: posted on #1287, which stays open. It lists what remains, in order:
+1. Model not loaded at startup: the first request still uses the 4,096 guess. The plan is to ask /api/ps again after the first reply.
+2. LM Studio: read loaded_context_length from /api/v0/models.
+
+The interrupted session had begun step 1 (the re-probe, a src/repl.rs call site and a pty test). That work was discarded and I did not redo it, because it is outside this task. Its diff above can serve as a starting point for that slice.
+
+Not verified: none of this has been run against a real Ollama. The /api/ps response shape in the fake server comes from the planning research, and the #1287 comment says so.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,20 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "server_window_for\b\|ser… ✓ (67ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "server_window_for(\|repo… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 15.5s (3 ✓)
+
+The verdict is PASS and is written to session_plan/eval_task_1.md. I judged it from the diff and two grep checks; I didn't run the binary myself. The stub tests already run the real binary end to end, so I relied on those.
+
+• Matches the task: the ollama arm now asks /api/ps once at startup. A cold server, or a different model loaded, still gets the old 4,096-token guess. It never calls /api/show or /api/generate, and the tests check that.
+• One URL for the probe and its readers: the Ollama default URL is now a single constant. The probe records the window under the same resolved URL that all three readers in src/agent_builder.rs look it up by, so a plain --provider ollama with no --base-url is covered too.
+• Nothing left half-done: every new function and constant has a caller in this diff. The stored window record gained a field, and every place that reads it was updated. No old-style reader remains.
+• Docs and scope: docs/src/configuration/models.md and ARCHITECTURE.md are both updated. src/cli.rs is untouched. Users who set --context-window or --max-tokens are unaffected, and a test shows the probe is skipped for them.
+
+I did not check whether the #1287 handoff comment was posted or edited.
+  watch: no files changed this turn — skipping
