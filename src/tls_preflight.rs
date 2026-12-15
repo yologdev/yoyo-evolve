@@ -311,21 +311,89 @@ pub(crate) fn pem_bundle<C: AsRef<[u8]>>(certs: &[C]) -> String {
     out
 }
 
+/// Where the built-in roots bundle goes, and how far it can be trusted.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CacheDir {
+    /// Under the user's own `$XDG_CACHE_HOME` or `$HOME`.
+    Home(PathBuf),
+    /// The temp-dir fallback (no usable `XDG_CACHE_HOME` or `HOME`). The temp
+    /// dir is shared with every local user, who can pre-create our directory
+    /// and swap the trust anchor, so on unix this is `<temp>/yoyo-<euid>` and
+    /// must pass [`private_dir_verdict`] before anything is written to it.
+    SharedTemp(PathBuf),
+}
+
 /// yoyo's cache directory: `$XDG_CACHE_HOME/yoyo`, else `$HOME/.cache/yoyo`,
-/// else `<temp>/yoyo`. A relative or empty `XDG_CACHE_HOME` is ignored (the
-/// XDG spec says relative paths are invalid), as is an empty `HOME`.
+/// else `<temp>/yoyo-<uid>` (`<temp>/yoyo` when `uid` is `None`, non-unix).
+/// A relative or empty `XDG_CACHE_HOME` is ignored (the XDG spec says
+/// relative paths are invalid), as is an empty `HOME`.
 pub(crate) fn cache_dir_from(
     xdg_cache: Option<OsString>,
     home: Option<OsString>,
     temp: PathBuf,
-) -> PathBuf {
+    uid: Option<u32>,
+) -> CacheDir {
     if let Some(x) = xdg_cache.map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return x.join("yoyo");
+        return CacheDir::Home(x.join("yoyo"));
     }
     if let Some(h) = home.filter(|h| !h.is_empty()) {
-        return PathBuf::from(h).join(".cache").join("yoyo");
+        return CacheDir::Home(PathBuf::from(h).join(".cache").join("yoyo"));
     }
-    temp.join("yoyo")
+    CacheDir::SharedTemp(temp.join(match uid {
+        Some(u) => format!("yoyo-{u}"),
+        None => "yoyo".to_string(),
+    }))
+}
+
+/// May a directory in the shared temp dir hold a TLS trust anchor? Only if it
+/// is a real directory (not a symlink), owned by me, and nobody else has any
+/// access (`mode & 0o077 == 0`). `Err` is the reason, for the refusal message.
+pub(crate) fn private_dir_verdict(
+    is_symlink: bool,
+    is_dir: bool,
+    owner_uid: u32,
+    my_uid: u32,
+    mode: u32,
+) -> Result<(), String> {
+    if is_symlink {
+        return Err("it is a symlink".to_string());
+    }
+    if !is_dir {
+        return Err("it is not a directory".to_string());
+    }
+    if owner_uid != my_uid {
+        return Err(format!("it is owned by uid {owner_uid}, not {my_uid}"));
+    }
+    if mode & 0o077 != 0 {
+        return Err(format!(
+            "group or other users have access to it (mode {:04o})",
+            mode & 0o7777
+        ));
+    }
+    Ok(())
+}
+
+/// Create `dir` with mode 0700 (not recursively: its parent is the temp dir)
+/// unless it exists, then judge what is actually there with
+/// [`private_dir_verdict`], reading `symlink_metadata` so a planted symlink
+/// is seen as one. Non-unix has no such check (and no caller: the built-in
+/// roots step only runs on Linux-like unix).
+#[cfg(unix)]
+pub(crate) fn ensure_private_dir(dir: &Path, my_uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("it could not be created ({e})")),
+    }
+    let md = std::fs::symlink_metadata(dir).map_err(|e| format!("it could not be read ({e})"))?;
+    private_dir_verdict(
+        md.file_type().is_symlink(),
+        md.is_dir(),
+        md.uid(),
+        my_uid,
+        md.mode(),
+    )
 }
 
 /// The cached bundle's file name, versioned by webpki-root-certs (build.rs).
@@ -353,6 +421,18 @@ pub(crate) fn write_pem_once(dir: &Path, name: &str, pem: &str) -> std::io::Resu
 /// note. `Ok(None)`: nothing to do (the system store loads, or the user's
 /// variables are judged later by [`preflight_ca_env`]). `Err(msg)`: the
 /// fallback was needed and failed; print it and exit 1.
+///
+/// Scope of the effect, not only its reason: `SSL_CERT_FILE` is set for the
+/// whole process, so every child yoyo starts inherits it (bash tool commands,
+/// hooks, MCP servers, `/run`, `/bg`, `notify_command`). That is usually a
+/// help, since curl or python in the same slim image now find roots too; a
+/// user who wants otherwise sets `SSL_CERT_FILE`/`SSL_CERT_DIR` themselves,
+/// which turns this step off.
+///
+/// When `HOME` is unset the cache is in the shared temp dir: there it must be
+/// `<temp>/yoyo-<euid>`, created 0700 and passing [`ensure_private_dir`], or
+/// the built-in roots are not used at all (a file there decides who yoyo
+/// trusts with the API key).
 pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     {
@@ -369,11 +449,27 @@ pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
         if decide_ca_source(count, false, false) != CaSource::BuiltIn {
             return Ok(None);
         }
-        let dir = cache_dir_from(
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let euid = unsafe { libc::geteuid() };
+        let dir = match cache_dir_from(
             std::env::var_os("XDG_CACHE_HOME"),
             std::env::var_os("HOME"),
             std::env::temp_dir(),
-        );
+            Some(euid),
+        ) {
+            CacheDir::Home(d) => d,
+            CacheDir::SharedTemp(d) => {
+                if let Err(reason) = ensure_private_dir(&d, euid) {
+                    return Err(no_roots_error(&format!(
+                        "yoyo's built-in roots were not used: HOME is unset, so their cache \
+                         would be {} in the shared temp directory, and it was refused \
+                         because {reason}.",
+                        sanitize_for_display(&d.to_string_lossy()),
+                    )));
+                }
+                d
+            }
+        };
         let pem = pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS);
         match write_pem_once(&dir, &builtin_roots_file_name(), &pem) {
             Ok(path) => {
@@ -385,22 +481,30 @@ pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
                      Mozilla roots (set {ENV_CERT_FILE} to use your own)"
                 )))
             }
-            Err(e) => Err(format!(
-                "error: no CA certificates could be loaded, so yoyo cannot open any HTTPS \
-                 connection (including to the model provider).\n  \
-                 No system CA store was found, and yoyo's built-in roots could not be \
-                 written to {} ({}).\n\
-                 Install the system's CA bundle (e.g. ca-certificates) or point \
-                 {ENV_CERT_FILE} at one.",
+            Err(e) => Err(no_roots_error(&format!(
+                "yoyo's built-in roots could not be written to {} ({}).",
                 sanitize_for_display(&dir.to_string_lossy()),
                 sanitize_for_display(&e.to_string()),
-            )),
+            ))),
         }
     }
     #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
     {
         Ok(None)
     }
+}
+
+/// The exit-1 message when there is no system store and the built-in roots
+/// could not be used; `why` says what went wrong with them.
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+fn no_roots_error(why: &str) -> String {
+    format!(
+        "error: no CA certificates could be loaded, so yoyo cannot open any HTTPS \
+         connection (including to the model provider).\n  \
+         No system CA store was found, and {why}\n\
+         Install the system's CA bundle (e.g. ca-certificates) or point \
+         {ENV_CERT_FILE} at one."
+    )
 }
 
 #[cfg(test)]
@@ -491,23 +595,125 @@ mod tests {
     fn cache_dir_prefers_absolute_xdg_then_home_then_temp() {
         let t = PathBuf::from("/tmp");
         let s = |v: &str| Some(OsString::from(v));
+        let home = |p: &str| CacheDir::Home(PathBuf::from(p));
         assert_eq!(
-            cache_dir_from(s("/x/cache"), s("/home/u"), t.clone()),
-            PathBuf::from("/x/cache/yoyo")
+            cache_dir_from(s("/x/cache"), s("/home/u"), t.clone(), Some(7)),
+            home("/x/cache/yoyo")
         );
         assert_eq!(
-            cache_dir_from(s("rel"), s("/home/u"), t.clone()),
-            PathBuf::from("/home/u/.cache/yoyo")
+            cache_dir_from(s("rel"), s("/home/u"), t.clone(), Some(7)),
+            home("/home/u/.cache/yoyo")
         );
         assert_eq!(
-            cache_dir_from(s(""), s("/home/u"), t.clone()),
-            PathBuf::from("/home/u/.cache/yoyo")
+            cache_dir_from(s(""), s("/home/u"), t.clone(), Some(7)),
+            home("/home/u/.cache/yoyo")
+        );
+        // The shared temp fallback is per-user, and marked as shared.
+        assert_eq!(
+            cache_dir_from(None, s(""), t.clone(), Some(1001)),
+            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo-1001"))
         );
         assert_eq!(
-            cache_dir_from(None, s(""), t.clone()),
-            PathBuf::from("/tmp/yoyo")
+            cache_dir_from(None, None, t.clone(), Some(0)),
+            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo-0"))
         );
-        assert_eq!(cache_dir_from(None, None, t), PathBuf::from("/tmp/yoyo"));
+        assert_eq!(
+            cache_dir_from(None, None, t, None),
+            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo"))
+        );
+    }
+
+    #[test]
+    fn private_dir_verdict_every_arm() {
+        // Mine, a real dir, 0700 (with the S_IFDIR bits a real mode carries).
+        assert_eq!(
+            private_dir_verdict(false, true, 1000, 1000, 0o40700),
+            Ok(())
+        );
+        assert_eq!(private_dir_verdict(false, true, 0, 0, 0o700), Ok(()));
+        assert_eq!(
+            private_dir_verdict(true, false, 1000, 1000, 0o120777),
+            Err("it is a symlink".to_string())
+        );
+        // A symlink is refused even when everything else looks right.
+        assert!(private_dir_verdict(true, true, 1000, 1000, 0o700).is_err());
+        assert_eq!(
+            private_dir_verdict(false, false, 1000, 1000, 0o100600),
+            Err("it is not a directory".to_string())
+        );
+        assert_eq!(
+            private_dir_verdict(false, true, 1001, 1000, 0o700),
+            Err("it is owned by uid 1001, not 1000".to_string())
+        );
+        assert_eq!(
+            private_dir_verdict(false, true, 1000, 1000, 0o40755),
+            Err("group or other users have access to it (mode 0755)".to_string())
+        );
+        assert_eq!(
+            private_dir_verdict(false, true, 1000, 1000, 0o41777),
+            Err("group or other users have access to it (mode 1777)".to_string())
+        );
+        // Any one group/other bit is enough: read leaks nothing, but the
+        // rule is "nobody else", and execute alone is still access.
+        for bit in [0o001, 0o002, 0o004, 0o010, 0o020, 0o040] {
+            assert!(
+                private_dir_verdict(false, true, 1000, 1000, 0o700 | bit).is_err(),
+                "{bit:o}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_private_dir_judges_the_real_filesystem() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        let tmp = tempfile::tempdir().unwrap();
+        // Created by us: 0700 (umask can only tighten it), accepted.
+        let fresh = tmp.path().join("yoyo-fresh");
+        assert_eq!(ensure_private_dir(&fresh, me), Ok(()));
+        let mode = std::fs::metadata(&fresh).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+        // Pre-existing and 0755: refused.
+        let open = tmp.path().join("yoyo-open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let err = ensure_private_dir(&open, me).unwrap_err();
+        assert!(err.contains("mode 0755"), "{err}");
+        // Pre-existing, mine, 0700: accepted.
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(ensure_private_dir(&open, me), Ok(()));
+        // A symlink to a private dir of mine: refused all the same.
+        let link = tmp.path().join("yoyo-link");
+        std::os::unix::fs::symlink(&fresh, &link).unwrap();
+        assert_eq!(
+            ensure_private_dir(&link, me),
+            Err("it is a symlink".to_string())
+        );
+        // Someone else's (judged as if my uid were another one).
+        let err = ensure_private_dir(&fresh, me.wrapping_add(1)).unwrap_err();
+        assert!(err.contains("owned by uid"), "{err}");
+    }
+
+    /// The temp file of the atomic write is created with `create_new`, so a
+    /// symlink planted at its predictable `<name>.tmp.<pid>` is never
+    /// followed: the victim it points at stays as it was.
+    #[cfg(unix)]
+    #[test]
+    fn planted_symlink_at_the_temp_name_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("victim");
+        std::fs::write(&victim, b"untouched").unwrap();
+        let name = "roots.pem";
+        let planted = tmp
+            .path()
+            .join(format!("{name}.tmp.{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+        let path = write_pem_once(tmp.path(), name, "PEM").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "PEM");
+        assert!(std::fs::symlink_metadata(&planted).is_err());
     }
 
     #[test]
