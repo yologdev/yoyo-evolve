@@ -488,3 +488,176 @@ async fn aborted_stop_from_a_real_cancel_reads_as_done_not_as_an_error() {
         "the same stop spelled Error must not be a clean Done"
     );
 }
+
+// ---------------------------------------------------------------------------
+// #991 item 4b: after the #989 abort (`handle_provider_retry` blocks a retry
+// because a pipe already holds the partial, and the event loop calls
+// `agent.abort()`), the run still ends with an `Aborted` assistant message.
+// That stop must not replace the provider error the abort was FOR: the user,
+// `last_api_error` and the exit code (main.rs `run_failed_overall`) must still
+// see "Rate limited", never a clean Done and never "Cancelled".
+// ---------------------------------------------------------------------------
+
+/// First request: streams `PARTIAL_`, then fails with a retried
+/// `RateLimited` carrying `retry_after_ms`. Any later request (only reached if
+/// the abort loses a race with the backoff) streams `SECOND_` and then holds
+/// until cancelled, so a missing abort shows up as a timeout, not a pass.
+struct PartialThenRateLimited {
+    retry_after_ms: u64,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl yoagent::provider::traits::StreamProvider for PartialThenRateLimited {
+    async fn stream(
+        &self,
+        _config: yoagent::provider::traits::StreamConfig,
+        tx: tokio::sync::mpsc::UnboundedSender<yoagent::provider::traits::StreamEvent>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Message, yoagent::provider::traits::ProviderError> {
+        use yoagent::provider::traits::{ProviderError, StreamEvent};
+        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let text = if call == 0 { "PARTIAL_" } else { "SECOND_" };
+        tx.send(StreamEvent::Start).ok();
+        tx.send(StreamEvent::TextDelta {
+            content_index: 0,
+            delta: text.into(),
+        })
+        .ok();
+        if call == 0 {
+            return Err(ProviderError::RateLimited {
+                retry_after_ms: Some(self.retry_after_ms),
+            });
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => Err(ProviderError::Cancelled),
+            _ = tokio::time::sleep(Duration::from_secs(10)) => {
+                Err(ProviderError::Other("stub: the retry was never aborted".into()))
+            }
+        }
+    }
+}
+
+fn partial_then_rate_limited(retry_after_ms: u64) -> (Agent, Arc<std::sync::atomic::AtomicUsize>) {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = PartialThenRateLimited {
+        retry_after_ms,
+        calls: Arc::clone(&calls),
+    };
+    let agent = Agent::from_provider(provider, ModelConfig::mock()).with_api_key("not-a-real-key");
+    (agent, calls)
+}
+
+/// The raw event order the abort produces, read straight off yoagent (no yoyo
+/// handler), with `abort()` called where production calls it: on the
+/// `ProviderRetry` event. This is the measurement behind the test below.
+async fn raw_abort_sequence(retry_after_ms: u64) -> Vec<String> {
+    let (mut agent, _calls) = partial_then_rate_limited(retry_after_ms);
+    let mut rx = agent.prompt("hello").await;
+    let seen = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut seen = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            let name = match &ev {
+                AgentEvent::MessageStart { message } => match message {
+                    AgentMessage::Llm(Message::Assistant { .. }) => {
+                        "MessageStart(assistant)".into()
+                    }
+                    _ => "MessageStart(other)".into(),
+                },
+                AgentEvent::MessageEnd { message } => match message {
+                    AgentMessage::Llm(Message::Assistant { stop_reason, .. }) => {
+                        format!("MessageEnd({stop_reason:?})")
+                    }
+                    _ => "MessageEnd(other)".into(),
+                },
+                AgentEvent::ProviderRetry { .. } => {
+                    agent.abort();
+                    "ProviderRetry".into()
+                }
+                AgentEvent::TurnEnd { message, .. } => match message {
+                    AgentMessage::Llm(Message::Assistant { stop_reason, .. }) => {
+                        format!("TurnEnd({stop_reason:?})")
+                    }
+                    _ => "TurnEnd(other)".into(),
+                },
+                AgentEvent::AgentEnd { .. } => "AgentEnd".into(),
+                _ => continue,
+            };
+            seen.push(name);
+        }
+        seen
+    })
+    .await
+    .expect("the drain hung after abort");
+    agent.finish().await;
+    seen
+}
+
+/// Measured on yoagent 0.28.1 (Day 290): the task's premise "no second
+/// `MessageEnd`" is not what yoagent does now. An abort during the backoff
+/// ANNOUNCES the aborted message (a second `MessageStart` + `MessageEnd`,
+/// stop `Aborted`, carrying the first attempt's text), then `TurnEnd(Aborted)`
+/// and `AgentEnd`. Either way, no `Error` stop follows the retry, so the only
+/// stop `handle_agent_end` can classify after the abort is `Aborted`.
+#[tokio::test]
+async fn provider_retry_abort_ends_on_an_aborted_stop_and_no_later_error() {
+    let seen = raw_abort_sequence(20_000).await;
+    let retry = seen
+        .iter()
+        .position(|s| s == "ProviderRetry")
+        .unwrap_or_else(|| panic!("the fixture must retry: {seen:?}"));
+    let after = &seen[retry + 1..];
+    assert!(
+        after.iter().any(|s| s == "TurnEnd(Aborted)"),
+        "the abort must end the turn as Aborted: {seen:?}"
+    );
+    assert!(
+        !after.iter().any(|s| s.contains("(Error)")),
+        "no Error stop may follow the aborted retry: {seen:?}"
+    );
+    eprintln!("#991 4b raw sequence (Retry-After 20s): {seen:?}");
+}
+
+/// #991 4b at the emission point: the whole production text path
+/// (`run_prompt` → `handle_prompt_events` → `handle_provider_retry` →
+/// `agent.abort()` → `AgentEnd` → `handle_agent_end`), with stdout read as a
+/// pipe and the #997 opt-in as off, so the retry is blocked. The outcome must carry the provider error,
+/// which is what `run_failed_overall` turns into exit 1. Two timings: the
+/// abort lands in a long backoff, and `Retry-After: 0` (where the retry may
+/// already have started; that row is #991 4a's race, measured only for 4b
+/// here: whichever side wins, the error must survive).
+#[tokio::test]
+async fn provider_retry_abort_keeps_the_provider_error_not_the_aborted_stop() {
+    // Blocked-retry conditions forced on this thread only: a pipe, opt-in off.
+    super::retry_after_partial::PIPE_WITHOUT_OPT_IN_IN_TEST.with(|c| c.set(true));
+    for retry_after_ms in [20_000u64, 0] {
+        let expected = yoagent::provider::traits::ProviderError::RateLimited {
+            retry_after_ms: Some(retry_after_ms),
+        }
+        .to_string();
+        let (mut agent, calls) = partial_then_rate_limited(retry_after_ms);
+        let mut total = yoagent::Usage::default();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(30),
+            super::run_prompt(&mut agent, "hello", &mut total, "mock"),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("Retry-After {retry_after_ms}ms: run_prompt hung"));
+        let requests = calls.load(std::sync::atomic::Ordering::SeqCst);
+        eprintln!(
+            "#991 4b Retry-After {retry_after_ms}ms: requests={requests} \
+             last_api_error={:?} text={:?}",
+            outcome.last_api_error, outcome.text
+        );
+        assert_eq!(
+            outcome.last_api_error.as_deref(),
+            Some(expected.as_str()),
+            "Retry-After {retry_after_ms}ms: the provider error must survive the abort"
+        );
+        assert!(
+            (1..=2).contains(&requests),
+            "Retry-After {retry_after_ms}ms: the abort must stop the retries ({requests} requests)"
+        );
+    }
+    super::retry_after_partial::PIPE_WITHOUT_OPT_IN_IN_TEST.with(|c| c.set(false));
+}

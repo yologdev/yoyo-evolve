@@ -81,7 +81,23 @@ pub(super) fn retry_after_partial_allowed(
 /// `opted_in`: the #997 opt-in, read by every caller (Day 225: `handle_provider_retry` too).
 pub(super) fn retry_blocked_by_streamed_partial(dying_text: &str, opted_in: bool) -> bool {
     let streamed = !crate::format::stdout_reserved() && !dying_text.is_empty();
+    #[cfg(test)]
+    if PIPE_WITHOUT_OPT_IN_IN_TEST.with(|c| c.get()) {
+        return !retry_after_partial_allowed(false, false, streamed);
+    }
     !retry_after_partial_allowed(opted_in, std::io::stdout().is_terminal(), streamed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam (#991 4b): on this thread, read stdout as a pipe and the #997
+    /// opt-in as off, whatever fd 1 is and whatever the process-wide opt-in
+    /// holds. Both are needed: `cargo test` may run in a terminal, and
+    /// parse_args tests that read this repo's `.yoyo.toml`
+    /// (`retry_after_partial = true`) set the opt-in's `OnceLock` for the
+    /// whole test process.
+    pub(super) static PIPE_WITHOUT_OPT_IN_IN_TEST: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// The one stderr line printed when [`should_retry_after_partial`] refuses.
