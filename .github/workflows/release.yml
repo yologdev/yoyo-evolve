@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # Build every target without publishing anything: a check for changes to this file. Publishing and the
+  # GitHub release run only for a tag (the `if:` on those jobs).
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,16 +27,39 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
+          # Static Linux builds (musl): they run on any Linux whatever its libc (Alpine, slim containers,
+          # the browser machine at terminal.yoyo.meme). Built natively inside rust:alpine, on an ARM runner
+          # for aarch64, the same way yoyo-unkernel's scripts/build-yoyo.sh builds the tab's binary.
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            alpine: true
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            alpine: true
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust
+        if: ${{ !matrix.alpine }}
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
       - name: Build
+        if: ${{ !matrix.alpine }}
         run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Build (static, in Alpine)
+        if: ${{ matrix.alpine }}
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/src/target rust:alpine sh -ec '
+            apk add --no-cache build-base cmake perl clang-dev linux-headers >/dev/null
+            cargo build --locked --release --target ${{ matrix.target }}
+            chown -R '"$(id -u):$(id -g)"' /src/target'
+          BINARY="target/${{ matrix.target }}/release/yoyo"
+          file "$BINARY"
+          file "$BINARY" | grep -qE "static(ally|-pie) linked" || { echo "::error::$BINARY is not statically linked"; exit 1; }
+          "$BINARY" --version
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
@@ -93,6 +119,7 @@ jobs:
 
   publish:
     name: Publish to crates.io
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +135,7 @@ jobs:
   release:
     name: Create Release
     needs: [build, publish]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
