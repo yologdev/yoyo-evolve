@@ -1,0 +1,111 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --short | head;… ✓ (14ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cat src/tls_preflight.rs; sed -n 55,75p Cargo…  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "process::exit\|^}" src/main.rs | awk… ✓ (11ms)
+ ✓ (10ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:1..71  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:165..465 ✓ (0ms)
+ ✓ (1ms)
+  ▶ $ cd ~/.cargo/registry/src/*/rustls-native-certs-0.8.5/src; grep -n "SSL_CERT\|fn … ✓ (5ms)
+  ▶ $ cd ~/.cargo/registry/src/*/rustls-native-certs-0.8.5/src; sed -n 112,130p lib.rs… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/*/; ls | grep rustls-platform-verifier; grep -n "webpki… ✓ (14ms)
+  ▶ $ cd ~/.cargo/registry/src/*/; grep -n "webpki-root-certs" -B3 -A3 rustls-platform… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "XDG_CACHE_HOME\|fn cache_dir\|\.cac… ✓ (22ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cat tests/tls_ca_env.rs; sed -n 1,60p tests/m… ✓ (9ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n '"src/main.rs"\|"src/tls_preflight.rs… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "Cargo.lock\|rustc-env" build.rs | he… ✓ (8ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 128,155p build.rs; sed -n 80,100p ~/.c… ✓ (4ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1385,1400p src/main.rs; sed -n 1745,17… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (15 lines) ✓ (129ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (24 lines) ✓ (16ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "rerun-if" build.rs ✓ (3ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (14 lines) ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  19 tools completed in 1m 43s (19 ✓)
+
+Now the tls_preflight code: decision fn, PEM writer, cache dir, write step.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs (3 → 240 lines)
+  + /// Where the CA certificates for this process come from (#1323).
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum CaSource {
+  +     /// The loader found certificates (system store, or the user's paths).
+  +     System,
+  +     /// Nothing loaded and the user configured nothing: use the built-in roots.
+  +     BuiltIn,
+  +     /// The user's `SSL_CERT_FILE` / `SSL_CERT_DIR` loads nothing: keep
+  +     /// [`preflight_ca_env`]'s refusal, never silently swap in other roots.
+  +     Refuse,
+  + }
+  + 
+  + /// The #1323 decision. `native_count` is what `load_native_certs()` found;
+  + /// `file_set` / `dir_set` must be read the way that loader reads them, which
+  + /// [`ca_paths_from`] does: in rustls-native-certs 0.8.5 `src/lib.rs:200`
+  + /// (`env::var_os(ENV_CERT_FILE).map(PathBuf::from)`) an EMPTY `SSL_CERT_FILE`
+  + /// counts as set (and then loads nothing), while `src/lib.rs:205-208` drops
+  + /// empty `SSL_CERT_DIR` entries, so `SSL_CERT_DIR=""` is unset and
+  + /// `load_native_certs` (`src/lib.rs:121`) falls through to the system store.
+  + pub(crate) fn decide_ca_source(native_count: usize, file_set: bool, dir_set: bool) -> CaSource {
+  ... (220 more lines)
+ ✓ (23.0s)
+  + /// Where the CA certificates for this process come from (#1323).
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum CaSource {
+  +     /// The loader found certificates (system store, or the user's paths).
+  +     System,
+  +     /// Nothing loaded and the user configured nothing: use the built-in roots.
+  +     BuiltIn,
+  +     /// The user's `SSL_CERT_FILE` / `SSL_CERT_DIR` loads nothing: keep
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "fn atomic_write\|fn write_atomic\|f… ✓ (14ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 20,70p src/session_store.rs ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 29.8s (3 ✓)
+
+Reuse it.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (17 lines) ✓ (19ms)
+
+Now main.rs.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (32 lines) ✓ (11.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo tls_preflight 2>&1 | ta… ✓ (35.2s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cp src/tls_preflight.rs /tmp/tp.bak; sed -i '… ✓ (35.3s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (23 lines) ✓ (1m 12s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -c SABOTAGE src/tls_preflight.rs; cargo … ✓ (114ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (22 lines) ✓ (1m 47s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; ldd --version | head -1; timeout 300 docker r… ✓ (4.5s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 300 docker run --rm -v $PWD/target/de… ✓ (348ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for i in 1 2 3; do /usr/bin/time -f %e ./targ… ✓ (89ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "CA cert\|SSL_CERT\|ca-certificates" … ✓ (3ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (22 lines) ✓ (23.3s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E "^test result|FAILE… ✓ (5m 7s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test --test process_exit_sites 2>&1 | g… ✓ (183ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn exit_process" -B12 -A10 src/dispa… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (20 lines) ✓ (6m 12s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E "^test result" | aw… ✓ (5m 49s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1|tail -1; timeout 300 docker … ✓ (425ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "^#\+ .*tls\|^#\+ .*TLS\|^#\+ .*1138\… ✓ (14ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "tls_preflight" ARCHITECTURE.md | cut… ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "^## \|^### " ARCHITECTURE.md | cut -… ✓ (11ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cat >> ARCHITECTURE.md <<… (15 lines) ✓ (24.7s)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs (2 → 9 lines)
+    //! On macOS, Windows and Android the verifier does not read these variables,
+    //! so the pre-flight is a no-op there: refusing would be a new bug.
+  + //!
+  + //! **No CA store at all (#1323).** With neither variable set and a system
+  + //! store that loads nothing (a slim container without `ca-certificates`),
+  + //! [`use_builtin_roots_if_needed`] writes Mozilla's roots (`webpki-root-certs`)
+  + //! to yoyo's cache dir and points `SSL_CERT_FILE` at them before the tokio
+  + //! runtime exists; the pre-flight above then finds them and passes. A user's
+  + //! own setting that loads nothing is never replaced ([`decide_ca_source`]).
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && cargo clippy --all-ta…
+  (interrupted)
+

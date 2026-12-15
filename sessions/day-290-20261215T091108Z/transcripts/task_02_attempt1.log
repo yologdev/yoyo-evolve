@@ -1,0 +1,141 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat tests/support/held_port.rs; ls tests/support; grep -rn 'bind("127.0.0.1:0")'… ✓ (21ms)
+  ▶ $ head -30 tests/support/held_port.rs; cat tests/loopback_refused_binary.rs; sed -… ✓ (15ms)
+  ▶ $ sed -n 1,30p tests/support/held_port.rs; sed -n 15,30p tests/output_failed_run.r… ✓ (8ms)
+  ▶ $ sed -n 2,22p tests/support/held_port.rs | cat -A | cut -c1-200 | sed 's/\$$//' ✓ (7ms)
+  ▶ $ awk 'NR>=2 && NR<=22 {print NR": "$0}' tests/support/held_port.rs | sed 's#//!#>… ✓ (4ms)
+  ▶ $ sed -n 210,225p src/server_window_probe.rs; sed -n 240,250p src/doctor_api.rs; g… ✓ (21ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 26.0s (6 ✓)
+
+Now the helper, placed before the test module in src/server_window_probe.rs.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/server_window_probe.rs (4 → 37 lines)
+  + /// A loopback port where a connect is refused, held for as long as the guard
+  + /// lives. The unit-test twin of `tests/support/held_port.rs` (src/ tests
+  + /// cannot reach tests/support), same technique and the same reasons (#1317):
+  + /// binding `127.0.0.1:0`, reading the port and dropping the listener frees the
+  + /// port, and a stub bound in parallel in this test binary can be given it, so
+  + /// the "refused" request gets an answer. Instead, connect a client to a
+  + /// listener and hand out the **client's** local port: while that socket lives
+  + /// the kernel won't give the port to another `bind(0)`, and nothing listens on
+  + /// it, so a connect is refused at once. Not bind-without-listen, which makes a
+  + /// connect time out on macOS instead of being refused (that would also break
+  + /// the elapsed-time bound in `a_closed_port_is_none_and_quick`).
+  + #[cfg(test)]
+  + pub(crate) struct HeldRefusedPort {
+  +     pub(crate) port: u16,
+  +     _listener: std::net::TcpListener,
+  +     _client: std::net::TcpStream,
+  + }
+  + 
+  + /// Keep the result bound to a named variable (not `_`) until the code under
+  + /// test has finished connecting; dropping it frees the port.
+  ... (16 more lines)
+  ▶ edit src/server_window_probe.rs (9 → 11 lines)
+  -         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  -         let port = listener.local_addr().unwrap().port();
+  -         drop(listener);
+  +         // Held, not bind-then-drop (#1317): a parallel stub could be given
+  +         // a freed port and answer.
+  +         let held = held_refused_port();
+  +         let port = held.port;
+            let start = Instant::now();
+            assert_eq!(
+                probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
+                None
+            );
+            assert!(start.elapsed() <= PROBE_BUDGET + Duration::from_millis(200));
+  +         drop(held);
+  ▶ edit src/doctor_api.rs (7 → 7 lines)
+  -         // Bind, read the port, drop: nothing listens there any more.
+  -         let port = {
+  -             let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  -             l.local_addr().unwrap().port()
+  -         };
+  +         // A refused port held for the whole check (#1317): bind-then-drop
+  +         // freed it, and a stub bound in parallel could be given it.
+  +         let held = crate::server_window_probe::held_refused_port();
+  +         let port = held.port;
+            let url = format!("http://127.0.0.1:{port}");
+            let row = check_against(&url, Duration::from_secs(10)).await;
+  +         drop(held);
+  ▶ $ sed -n 1,14p tests/loopback_refused_binary.rs; grep -n 'TcpListener' tests/loopb… ✓ (24.7s)
+  + /// A loopback port where a connect is refused, held for as long as the guard
+  + /// lives. The unit-test twin of `tests/support/held_port.rs` (src/ tests
+  + /// cannot reach tests/support), same technique and the same reasons (#1317):
+  + /// binding `127.0.0.1:0`, reading the port and dropping the listener frees the
+  + /// port, and a stub bound in parallel in this test binary can be given it, so
+  + /// the "refused" request gets an answer. Instead, connect a client to a
+  + /// listener and hand out the **client's** local port: while that socket lives
+  + /// the kernel won't give the port to another `bind(0)`, and nothing listens on
+  ... (13 more lines)
+ ✓ (24.7s)
+ ✓ (7m 8s)
+  -         // Bind, read the port, drop: nothing listens there any more.
+  -         let port = {
+  -             let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  -             l.local_addr().unwrap().port()
+  -         };
+  +         // A refused port held for the whole check (#1317): bind-then-drop
+  +         // freed it, and a stub bound in parallel could be given it.
+  +         let held = crate::server_window_probe::held_refused_port();
+  ... (4 more lines)
+ ✓ (13m 40s)
+  -         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  -         let port = listener.local_addr().unwrap().port();
+  -         drop(listener);
+  +         // Held, not bind-then-drop (#1317): a parallel stub could be given
+  +         // a freed port and answer.
+  +         let held = held_refused_port();
+  +         let port = held.port;
+            let start = Instant::now();
+  ... (6 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ python3 - <<'EOF' (28 lines) ✓ (39ms)
+  ▶ $ cargo fmt && cargo clippy --all-targets -- -D warnings 2>&1 | tail -5 && for i i… ✓ (38.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 14m 30s (6 ✓)
+
+Positive control (atomic mutate → run → restore): hand out the listener's port instead of the client's, so the probe would get an accept rather than a refusal.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cp src/server_window_probe.rs /tmp/swp.bak && sed -i 's/let port = client.local_… ✓ (1m 22s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control fails by name and passes after the restore. Now the census over every bind("127.0.0.1:0") hit:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ grep -rn 'bind("127.0.0.1:0")' src tests | while IFS=: read f l rest; do echo "=… ✓ (89ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -n 'quiet_server()' tests/named_model_required.rs | head; sed -n 25,32p tes… ✓ (21ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 7.1s (2 ✓)
+
+Census clean: every remaining hit either moves the listener into a serving thread, returns it to a caller that holds it as l, or is one of the two held-port helpers. Full suite next:
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cargo fmt -- --check && cargo clippy --all-targets -- -D warnings 2>&1 | tail -1… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+  ▶ $ (cargo test > /tmp/fulltest.log 2>&1; echo EXIT $? >> /tmp/fulltest.log) & echo … ✓ (2.0s)
+  2 tools completed in 10m 5s (1 ✓, 1 ✗)
+
+Meanwhile, the docs: ARCHITECTURE.md entries for these files.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ grep -n 'held_port\|held_refused_port\|#1317\|loopback_refused_binary\|server_wi… ✓ (8ms)
+  ▶ $ sed -n 1713,1716p ARCHITECTURE.md | cut -c1-300; grep -n '^### ' ARCHITECTURE.md… ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -n '^### .*Day 2(89|90)' -E ARCHITECTURE.md | head; grep -n '^### ' ARCHITE… ✓ (8ms)
+  ▶ $ python3 - <<'EOF' (12 lines) ✓ (35ms)
+  ▶ $ grep -rn 'bind("127.0.0.1:0")' src tests | wc -l; sleep 240; tail -3 /tmp/fullte…
+  (interrupted)
+

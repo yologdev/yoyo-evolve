@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat tests/support/held_port.rs | h… ✓ (24.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 36.5s (2 ✓)
+
+The verdict is PASS, and I wrote it to session_plan/eval_task_2.md.
+
+• Does it do what the task asked: yes. All three test fixtures named in the task no longer bind a port and drop it straight away. Each now gets a port that refuses connections and holds it until the code under test has finished: after the request in the two src/ tests, and after the yoyo child exits in tests/loopback_refused_binary.rs.
+  • The two src/ tests use a new test-only helper, held_refused_port(), added to src/server_window_probe.rs. It works the same way as the existing one in tests/support/held_port.rs, and its comment covers the macOS caveat.
+  • tests/loopback_refused_binary.rs includes tests/support/held_port.rs the same way the two earlier fixes do.
+  • The existing timing assertions are unchanged.
+• Unused definitions: none. Every new item is used in this diff. The TcpListener import that is still in src/doctor_api.rs is still used by another test. I ran cargo clippy --all-targets -- -D warnings myself and it was clean.
+• Docs: ARCHITECTURE.md has a new Day 290 entry. It records the census, notes that there are now two copies of the helper that must change together, and describes a positive control.
+• Product surface: none touched; the diff is test code and docs only.
+
+I took the full census result (39 grep hits, none a dropped listener) from the ARCHITECTURE.md entry rather than re-running the grep. I also didn't loop the three tests myself; the harness had already passed the build and test suite.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && ./target… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.0s (2 ✓)
+
+Verdict: PASS. The diff does what #1323 asked: on a Linux host with no CA certificates where the user set nothing, yoyo now uses Mozilla's built-in roots and keeps going. I wrote the verdict to session_plan/eval_task_1.md. I did not test the no-CA-store case itself; this runner has a CA store, so only the normal case was run (below).
+
+What the diff does:
+• Decision: the built-in roots are used only when the system loads 0 certificates and neither SSL_CERT_FILE nor SSL_CERT_DIR is set. If the user set either one to something that loads nothing, yoyo still refuses as before.
+• Empty strings: these follow the certificate loader's own rules, with the source lines cited. An empty SSL_CERT_FILE counts as set, so yoyo refuses; an empty SSL_CERT_DIR counts as unset.
+• Dependency: it uses webpki-root-certs instead of vendoring cacert.pem. Cargo.lock gains only one line, with no new package.
+• Startup: main is now a plain function. It does the certificate step before the tokio runtime exists, then builds the same multi-thread runtime and runs the old body as async_main.
+• Tests:
+  • A table test for the decision.
+  • Tests for the two empty-string cases.
+  • A check that the bundle is written 64 characters per line.
+  • A check of the order for choosing the cache folder.
+  • A test that a folder that can't be written gives an error, not a crash.
+  • A round-trip test: the bundle is written, read back with the loader yoyo already uses, and compared byte for byte (more than 100 roots).
+
+What I checked myself:
+• ./target/debug/yoyo --version on this runner, which has a CA store, printed no note and exited 0.
+• Running it with SSL_CERT_FILE= (empty) also printed no note for --version.
+• The existing tests/tls_ca_env.rs test that checks yoyo refuses an empty SSL_CERT_FILE is unchanged.
+• The edition is 2021, so the plain set_var call compiles; under the 2024 edition it would need unsafe.
+
+Not verified by me: the empty-store path end to end. The ARCHITECTURE.md entry says it was run in an ubuntu:24.04 container and reached Anthropic's server, but that run isn't in CI and I didn't repeat it.
+
+Side effects to know about:
+• The step runs before argument parsing, so on a host with no CA store even --version prints the note.
+• Every startup now reads the system certificates one extra time, about 10 ms on a debug build according to the commit notes.
+• build.rs now reruns when Cargo.lock changes. Before this, the YOAGENT_VERSION value baked in at build time could go stale; this change fixes that too.
+
+The docs entry in docs/src/troubleshooting/common-issues.md and the ARCHITECTURE.md history entry are both in the diff.
+  watch: no files changed this turn — skipping
