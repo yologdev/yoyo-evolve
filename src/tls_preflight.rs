@@ -66,6 +66,13 @@
 //!
 //! On macOS, Windows and Android the verifier does not read these variables,
 //! so the pre-flight is a no-op there: refusing would be a new bug.
+//!
+//! **No CA store at all (#1323).** With neither variable set and a system
+//! store that loads nothing (a slim container without `ca-certificates`),
+//! [`use_builtin_roots_if_needed`] writes Mozilla's roots (`webpki-root-certs`)
+//! to yoyo's cache dir and points `SSL_CERT_FILE` at them before the tokio
+//! runtime exists; the pre-flight above then finds them and passes. A user's
+//! own setting that loads nothing is never replaced ([`decide_ca_source`]).
 
 #![cfg_attr(
     not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))),
@@ -258,9 +265,258 @@ pub(crate) fn preflight_ca_env() -> Option<String> {
     }
 }
 
+/// Where the CA certificates for this process come from (#1323).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaSource {
+    /// The loader found certificates (system store, or the user's paths).
+    System,
+    /// Nothing loaded and the user configured nothing: use the built-in roots.
+    BuiltIn,
+    /// The user's `SSL_CERT_FILE` / `SSL_CERT_DIR` loads nothing: keep
+    /// [`preflight_ca_env`]'s refusal, never silently swap in other roots.
+    Refuse,
+}
+
+/// The #1323 decision. `native_count` is what `load_native_certs()` found;
+/// `file_set` / `dir_set` must be read the way that loader reads them, which
+/// [`ca_paths_from`] does: in rustls-native-certs 0.8.5 `src/lib.rs:200`
+/// (`env::var_os(ENV_CERT_FILE).map(PathBuf::from)`) an EMPTY `SSL_CERT_FILE`
+/// counts as set (and then loads nothing), while `src/lib.rs:205-208` drops
+/// empty `SSL_CERT_DIR` entries, so `SSL_CERT_DIR=""` is unset and
+/// `load_native_certs` (`src/lib.rs:121`) falls through to the system store.
+pub(crate) fn decide_ca_source(native_count: usize, file_set: bool, dir_set: bool) -> CaSource {
+    if native_count > 0 {
+        CaSource::System
+    } else if file_set || dir_set {
+        CaSource::Refuse
+    } else {
+        CaSource::BuiltIn
+    }
+}
+
+/// DER certificates as one PEM bundle: base64 at 64 columns per RFC 7468.
+pub(crate) fn pem_bundle<C: AsRef<[u8]>>(certs: &[C]) -> String {
+    use base64::Engine as _;
+    let mut out = String::new();
+    for der in certs {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(der.as_ref());
+        out.push_str("-----BEGIN CERTIFICATE-----\n");
+        // base64 output is ASCII, so 64-byte chunks are valid UTF-8.
+        for line in b64.as_bytes().chunks(64) {
+            out.push_str(std::str::from_utf8(line).unwrap_or_default());
+            out.push('\n');
+        }
+        out.push_str("-----END CERTIFICATE-----\n");
+    }
+    out
+}
+
+/// yoyo's cache directory: `$XDG_CACHE_HOME/yoyo`, else `$HOME/.cache/yoyo`,
+/// else `<temp>/yoyo`. A relative or empty `XDG_CACHE_HOME` is ignored (the
+/// XDG spec says relative paths are invalid), as is an empty `HOME`.
+pub(crate) fn cache_dir_from(
+    xdg_cache: Option<OsString>,
+    home: Option<OsString>,
+    temp: PathBuf,
+) -> PathBuf {
+    if let Some(x) = xdg_cache.map(PathBuf::from).filter(|p| p.is_absolute()) {
+        return x.join("yoyo");
+    }
+    if let Some(h) = home.filter(|h| !h.is_empty()) {
+        return PathBuf::from(h).join(".cache").join("yoyo");
+    }
+    temp.join("yoyo")
+}
+
+/// The cached bundle's file name, versioned by webpki-root-certs (build.rs).
+pub(crate) fn builtin_roots_file_name() -> String {
+    let v = option_env!("WEBPKI_ROOT_CERTS_VERSION").unwrap_or("1");
+    format!("mozilla-roots-{v}.pem")
+}
+
+/// Write `pem` to `dir/name` unless an identical file is already there.
+/// Temp file + rename (`session_store::write_atomic`, pid-suffixed temp), so a
+/// concurrent yoyo never reads a half-written bundle.
+pub(crate) fn write_pem_once(dir: &Path, name: &str, pem: &str) -> std::io::Result<PathBuf> {
+    let path = dir.join(name);
+    if std::fs::read(&path).is_ok_and(|b| b == pem.as_bytes()) {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(dir)?;
+    crate::session_store::write_atomic(&path, pem.as_bytes())?;
+    Ok(path)
+}
+
+/// The #1323 startup step. Must run before any thread exists (it may call
+/// `set_var`), so `main` calls it before building the tokio runtime.
+/// `Ok(Some(note))`: the built-in roots are now in `SSL_CERT_FILE`; print the
+/// note. `Ok(None)`: nothing to do (the system store loads, or the user's
+/// variables are judged later by [`preflight_ca_env`]). `Err(msg)`: the
+/// fallback was needed and failed; print it and exit 1.
+pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    {
+        let (file, dirs) = ca_paths_from(
+            std::env::var_os(ENV_CERT_FILE),
+            std::env::var_os(ENV_CERT_DIR),
+        );
+        // Only the empty-handed case needs a count: with a variable set the
+        // answer is System or Refuse, and both mean "leave it to the pre-flight".
+        if file.is_some() || !dirs.is_empty() {
+            return Ok(None);
+        }
+        let count = rustls_native_certs::load_native_certs().certs.len();
+        if decide_ca_source(count, false, false) != CaSource::BuiltIn {
+            return Ok(None);
+        }
+        let dir = cache_dir_from(
+            std::env::var_os("XDG_CACHE_HOME"),
+            std::env::var_os("HOME"),
+            std::env::temp_dir(),
+        );
+        let pem = pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS);
+        match write_pem_once(&dir, &builtin_roots_file_name(), &pem) {
+            Ok(path) => {
+                // SAFETY of the call, not `unsafe`: main runs this before the
+                // tokio runtime, so no other thread reads the environment.
+                std::env::set_var(ENV_CERT_FILE, &path);
+                Ok(Some(format!(
+                    "note: no CA certificates found on this system; using yoyo's built-in \
+                     Mozilla roots (set {ENV_CERT_FILE} to use your own)"
+                )))
+            }
+            Err(e) => Err(format!(
+                "error: no CA certificates could be loaded, so yoyo cannot open any HTTPS \
+                 connection (including to the model provider).\n  \
+                 No system CA store was found, and yoyo's built-in roots could not be \
+                 written to {} ({}).\n\
+                 Install the system's CA bundle (e.g. ca-certificates) or point \
+                 {ENV_CERT_FILE} at one.",
+                sanitize_for_display(&dir.to_string_lossy()),
+                sanitize_for_display(&e.to_string()),
+            )),
+        }
+    }
+    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+    {
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_roots_only_when_nothing_loads_and_nothing_is_configured() {
+        assert_eq!(decide_ca_source(0, false, false), CaSource::BuiltIn);
+        // The owner's spec on #1323: a user's setting that loads nothing
+        // keeps today's refusal; we never swap our roots in behind it.
+        assert_eq!(decide_ca_source(0, true, false), CaSource::Refuse);
+        assert_eq!(decide_ca_source(0, false, true), CaSource::Refuse);
+        assert_eq!(decide_ca_source(0, true, true), CaSource::Refuse);
+        assert_eq!(decide_ca_source(1, false, false), CaSource::System);
+        assert_eq!(decide_ca_source(140, true, false), CaSource::System);
+        assert_eq!(decide_ca_source(3, false, true), CaSource::System);
+    }
+
+    #[test]
+    fn empty_string_rows_match_the_loader() {
+        // SSL_CERT_FILE="" is SET to the loader (lib.rs:200): refuse, as today.
+        let (f, d) = ca_paths_from(Some(OsString::from("")), None);
+        assert_eq!(
+            decide_ca_source(0, f.is_some(), !d.is_empty()),
+            CaSource::Refuse
+        );
+        // SSL_CERT_DIR="" is UNSET to the loader (lib.rs:205-208, 121): the
+        // system store is read, and finding nothing there gets the fallback.
+        let (f, d) = ca_paths_from(None, Some(OsString::from("")));
+        assert_eq!(
+            decide_ca_source(0, f.is_some(), !d.is_empty()),
+            CaSource::BuiltIn
+        );
+    }
+
+    #[test]
+    fn pem_lines_are_64_columns_and_framed() {
+        let der: Vec<u8> = (0u8..=200).collect();
+        let pem = pem_bundle(&[der.clone(), der]);
+        assert_eq!(pem.matches("-----BEGIN CERTIFICATE-----\n").count(), 2);
+        assert_eq!(pem.matches("-----END CERTIFICATE-----\n").count(), 2);
+        let body: Vec<&str> = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        assert!(body.iter().all(|l| l.len() <= 64), "{pem}");
+        // 201 bytes -> 268 base64 chars -> 64,64,64,64,12 per certificate.
+        assert_eq!(body.len(), 10);
+        assert_eq!(body[4].len(), 12);
+    }
+
+    /// Positive control in the style of pnpm/pnpm#13593: the PEM we write is
+    /// read back by the verifier's own loader, every root of it.
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    #[test]
+    fn builtin_pem_round_trips_through_the_verifiers_loader() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pem = pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS);
+        let path = write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
+        let loaded = rustls_native_certs::load_certs_from_paths(Some(&path), None).certs;
+        let n = loaded.len();
+        assert_eq!(n, webpki_root_certs::TLS_SERVER_ROOT_CERTS.len());
+        assert!(n > 100, "only {n} roots");
+        // The loader counts any base64 block, parsable or not (see "Known gap"
+        // above), so the count alone would pass a corrupted encoding: compare
+        // every certificate byte for byte (as sets: the loader reorders).
+        let mut got: Vec<&[u8]> = loaded.iter().map(|c| c.as_ref()).collect();
+        let mut want: Vec<&[u8]> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .map(|c| c.as_ref())
+            .collect();
+        got.sort_unstable();
+        want.sort_unstable();
+        assert!(got == want, "a root changed on the way through the PEM");
+        // A second write of the same bytes leaves the file alone.
+        let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let again = write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
+        assert_eq!(again, path);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().modified().unwrap(),
+            before
+        );
+        // A stale file of the same name is replaced.
+        std::fs::write(&path, b"stale").unwrap();
+        write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), pem);
+    }
+
+    #[test]
+    fn cache_dir_prefers_absolute_xdg_then_home_then_temp() {
+        let t = PathBuf::from("/tmp");
+        let s = |v: &str| Some(OsString::from(v));
+        assert_eq!(
+            cache_dir_from(s("/x/cache"), s("/home/u"), t.clone()),
+            PathBuf::from("/x/cache/yoyo")
+        );
+        assert_eq!(
+            cache_dir_from(s("rel"), s("/home/u"), t.clone()),
+            PathBuf::from("/home/u/.cache/yoyo")
+        );
+        assert_eq!(
+            cache_dir_from(s(""), s("/home/u"), t.clone()),
+            PathBuf::from("/home/u/.cache/yoyo")
+        );
+        assert_eq!(
+            cache_dir_from(None, s(""), t.clone()),
+            PathBuf::from("/tmp/yoyo")
+        );
+        assert_eq!(cache_dir_from(None, None, t), PathBuf::from("/tmp/yoyo"));
+    }
+
+    #[test]
+    fn unwritable_cache_dir_is_an_error_not_a_panic() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("not-a-dir");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(write_pem_once(&file.join("yoyo"), "roots.pem", "pem").is_err());
+    }
 
     fn fixed(p: PathProblem) -> impl Fn(&Path) -> PathProblem {
         move |_| p.clone()

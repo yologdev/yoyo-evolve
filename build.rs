@@ -131,6 +131,9 @@ fn main() {
 
     // Read yoagent version from Cargo.lock (more reliable than parsing Cargo.toml)
     if let Ok(lock_content) = std::fs::read_to_string("Cargo.lock") {
+        // Without this the rerun-if-changed lines above freeze both versions
+        // at whatever Cargo.lock held when this script last ran.
+        println!("cargo:rerun-if-changed=Cargo.lock");
         for chunk in lock_content.split("\n[[package]]") {
             let mut name = None;
             let mut version = None;
@@ -143,11 +146,15 @@ fn main() {
                     version = v.strip_suffix('"');
                 }
             }
-            if name == Some("yoagent") {
-                if let Some(v) = version {
-                    println!("cargo:rustc-env=YOAGENT_VERSION={v}");
-                }
-                break;
+            // #1323: webpki-root-certs' version names the cached PEM of its
+            // roots (tls_preflight.rs), so a new root set gets a new file.
+            let var = match name {
+                Some("yoagent") => "YOAGENT_VERSION",
+                Some("webpki-root-certs") => "WEBPKI_ROOT_CERTS_VERSION",
+                _ => continue,
+            };
+            if let Some(v) = version {
+                println!("cargo:rustc-env={var}={v}");
             }
         }
     }

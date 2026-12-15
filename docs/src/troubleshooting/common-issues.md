@@ -64,6 +64,16 @@ yoyo now refuses with this message and **exit code 1** before any agent is built
 
 **Fix:** point the named variable at a real PEM CA bundle (often `/etc/ssl/certs/ca-certificates.crt`, or the bundle your IT team gave you) or a directory of PEM certificates, or `unset SSL_CERT_FILE SSL_CERT_DIR` to use the system store. On macOS and Windows yoyo's HTTPS client does not read these variables, so the check does not run there.
 
+## "note: no CA certificates found on this system; using yoyo's built-in Mozilla roots"
+
+**Cause:** on Linux, neither `SSL_CERT_FILE` nor `SSL_CERT_DIR` is set and the system has no CA store at all (a slim container image without the `ca-certificates` package). Before, yoyo stopped at its first model call with `cannot build the HTTP client (... No CA certificates were loaded from the system)`. Now it writes Mozilla's root certificates, which ship inside the yoyo binary (the `webpki-root-certs` crate), to `$XDG_CACHE_HOME/yoyo/` (else `~/.cache/yoyo/`, else the temp directory) as `mozilla-roots-<version>.pem`, points `SSL_CERT_FILE` at that file for its own process, prints this one line on stderr and carries on. Nothing is printed when the system store loads.
+
+**Things to know:**
+- The fallback is only taken when you configured nothing. If you set `SSL_CERT_FILE` or `SSL_CERT_DIR` (even to an empty `SSL_CERT_FILE=`) and it loads no certificates, yoyo still refuses with the error above: it will not swap its own roots in behind a setting you chose. (`SSL_CERT_DIR=` empty counts as unset, as it does for the certificate loader.)
+- To use your own roots instead (a corporate CA, for example), install the system's CA bundle or set `SSL_CERT_FILE` to a PEM bundle; then the fallback is never used.
+- Programs yoyo starts (the bash tool, hooks, MCP servers) inherit that `SSL_CERT_FILE`. On a host with no CA store their HTTPS would have failed anyway; OpenSSL-based tools such as `curl` and `git` read the variable and will trust the same Mozilla roots.
+- If the cache file cannot be written, yoyo exits 1 with an error naming the directory and the reason.
+
 ## "No API key found"
 
 ```
