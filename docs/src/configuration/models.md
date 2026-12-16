@@ -221,9 +221,10 @@ defaults but are not warned about, since you configure those servers yourself.
 **A context window you give also sizes the output cap** (#1287). On the OpenAI-compatible
 providers (including `ollama` and `custom`, so LM Studio, llama.cpp and any other `base_url`), a
 model with no preset whose `context_window` you set (flag or `.yoyo.toml`) but whose `max_tokens`
-you did not gets `max_tokens` = a quarter of that window, at most 32,000 and never below the
-4,096 guess: `--context-window 131072` sends 32,000, `--context-window 32768` sends 8,192, and
-`--context-window 8192` keeps 4,096. Your own `max_tokens` always wins, and models with a preset
+you did not gets `max_tokens` = a quarter of that window, at most 32,000: `--context-window 131072`
+sends 32,000 and `--context-window 32768` sends 8,192. From 16,384 up it is never below the 4,096
+guess; below 16,384 it is always a quarter, so `--context-window 8192` sends 2,048 and a 4,096
+window sends 1,024 (until Day 291 both kept 4,096, which let one reply fill the whole window). Your own `max_tokens` always wins, and models with a preset
 keep theirs. The /side and /architect agents send the same cap. With no window and no `max_tokens`
 the blind 4,096 guess stays, because no larger blind value is safe on every server (a 32,000
 default drew 400s from a strict gateway in another agent, opencode #1735). When a reply is cut
@@ -265,6 +266,27 @@ with. A model that is not loaded, or another model loaded under a different id, 
 and the 4,096 guess stays, so load the model in LM Studio first or give `--context-window`. As on
 every arm, `--context-window` or `--max-tokens` (or `context_window` / `max_tokens` in
 `.yoyo.toml`) skips the probe entirely.
+
+**When the server's window is too small, yoyo says so at startup** (#1287). Every request carries
+yoyo's system prompt and its tools' schemas, and reserves the output cap for the reply: about
+2,700 tokens of instructions and tools with the default tool set, plus 1,024 for a reply in a
+4,096-token window. If the window one of the probes above reported cannot hold that inside the 80%
+yoyo budgets for context, yoyo prints one warning on stderr (once per model, even with `--quiet`):
+the window the server loaded, what yoyo's instructions and tools take, and that replies will be cut
+short or earlier input silently dropped. It names the setting on the server that answered, because
+that is where the window is decided:
+
+- **Ollama**: set `OLLAMA_CONTEXT_LENGTH` on the server (for example `65536`; Ollama's own docs ask
+  for at least 64,000 for coding tools) or `PARAMETER num_ctx` in a Modelfile, then restart Ollama
+  or reload the model.
+- **LM Studio**: raise the context length when you load the model.
+- **llama.cpp**: start `llama-server` with a larger `-c` / `--ctx-size`.
+
+Raising yoyo's `context_window` is not the fix here: it skips the probe and makes yoyo plan for a
+window the server does not have. The same server setting is named when the system prompt alone
+overflows a probed window. A cold Ollama server (no model loaded yet) gets no warning: the window
+it will load the model with is its VRAM-tier default (4,096 below 24 GiB of VRAM), and yoyo cannot
+learn it before the model is loaded.
 
 `deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for

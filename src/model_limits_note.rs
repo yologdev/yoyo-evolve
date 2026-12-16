@@ -85,12 +85,148 @@ pub(crate) fn window_sizes_output(provider: &str) -> bool {
     !NOT_OPENAI_COMPAT_ARMS.contains(&provider)
 }
 
-/// A quarter of the user's window, at most [`WINDOW_SIZED_MAX_TOKENS_CAP`],
-/// never below the provider's own guess (so nobody gets less than before).
-pub(crate) fn window_sized_max_tokens(guessed_max_tokens: u32, user_window: u32) -> u32 {
-    (user_window / 4)
-        .min(WINDOW_SIZED_MAX_TOKENS_CAP)
-        .max(guessed_max_tokens)
+/// Below this window a quarter of it is under yoagent's 4,096 guess, and
+/// the guess as a floor would hand a reply most (or all) of the window.
+pub(crate) const SMALL_WINDOW: u32 = 16_384;
+
+/// A quarter of the window (the user's, or the one a server reported), at
+/// most [`WINDOW_SIZED_MAX_TOKENS_CAP`]. From [`SMALL_WINDOW`] up it is never
+/// below the provider's own guess; below it, it is always a quarter (at
+/// least 1), because the guess as a floor gave a 4,096-token window a
+/// 4,096-token cap. Superseded claim, recorded rather than erased: until
+/// Day 291 this was "never below the provider's own guess (so nobody gets
+/// less than before)", at every window size.
+pub(crate) fn window_sized_max_tokens(guessed_max_tokens: u32, window: u32) -> u32 {
+    let quarter = (window / 4).min(WINDOW_SIZED_MAX_TOKENS_CAP);
+    if window < SMALL_WINDOW {
+        quarter.max(1)
+    } else {
+        quarter.max(guessed_max_tokens)
+    }
+}
+
+/// What every turn costs before the conversation has a word in it (#1287):
+/// the composed system prompt, the registered tools' schemas, and the room
+/// reserved for one reply (the output cap).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FixedLoad {
+    pub system_prompt_tokens: usize,
+    pub tool_schema_tokens: usize,
+    pub output_cap: u32,
+}
+
+impl FixedLoad {
+    /// Prompt plus tools: what "yoyo's instructions and tools" take.
+    pub(crate) fn instructions(&self) -> usize {
+        self.system_prompt_tokens + self.tool_schema_tokens
+    }
+    /// Instructions plus one reply's reserve.
+    pub(crate) fn total(&self) -> usize {
+        self.instructions() + self.output_cap as usize
+    }
+}
+
+/// The server's own setting for the window it loaded, by which probe
+/// answered. Never yoyo's `context_window`: setting that skips the probe
+/// and makes yoyo believe a window the server does not have.
+pub(crate) fn server_window_remedy(kind: crate::server_window_probe::ServerKind) -> &'static str {
+    use crate::server_window_probe::ServerKind;
+    match kind {
+        ServerKind::Ollama => {
+            "set OLLAMA_CONTEXT_LENGTH on the Ollama server (e.g. 65536) or PARAMETER num_ctx \
+in a Modelfile, then restart Ollama or reload the model"
+        }
+        ServerKind::LmStudio => "raise the context length when loading the model in LM Studio",
+        ServerKind::LlamaCpp => "restart llama-server with a larger -c / --ctx-size",
+    }
+}
+
+/// The startup note for a window a local server reported that cannot hold
+/// yoyo's fixed load (#1287). `server` is `Some` only when the window came
+/// from the probe; a window the user set, or a model default, is `None` and
+/// silent. Compared against the share of the window yoyo budgets for context
+/// (`effective_tokens`, 80% in `configure_agent`), because past that the
+/// first turn is already over the compaction budget.
+pub(crate) fn server_window_too_small_note(
+    model: &str,
+    window: u32,
+    load: FixedLoad,
+    server: Option<crate::server_window_probe::ServerKind>,
+    plain: bool,
+) -> Option<String> {
+    let kind = server?;
+    let budget = (window as u64) * 80 / 100;
+    if (load.total() as u64) <= budget {
+        return None;
+    }
+    let marker = if plain { "warning: " } else { "\u{26a0} " };
+    let shown = crate::cli::sanitize_for_display(model);
+    let shown = crate::format::safe_truncate(&shown, UNKNOWN_MODEL_ID_MAX_BYTES);
+    Some(format!(
+        "{marker}the server loaded '{shown}' with a {window}-token context window, and yoyo's \
+instructions and tools alone take about {instructions} tokens (plus {cap} reserved for each reply). \
+Replies will be cut short or earlier input silently dropped. To fix it, {remedy}.",
+        instructions = load.instructions(),
+        cap = load.output_cap,
+        remedy = server_window_remedy(kind),
+    ))
+}
+
+/// Model ids already given [`server_window_too_small_note`], so a rebuild
+/// (`/model`, `/think`, fallback) does not repeat it. Once per id per process.
+static WARNED_SMALL_SERVER_WINDOW: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Print [`server_window_too_small_note`] on stderr, once per model id per
+/// process. Like [`warn_once_if_guessing`], not quiet-gated: a window that
+/// cannot hold the prompt is a failure the user would otherwise never see.
+/// `fixed` is (system-prompt tokens, tool-schema tokens); the output cap is
+/// read from this model's recorded [`OutputCapSource::FromServerWindow`], so
+/// any other cap source (a user window, a guess, a preset) stays silent.
+pub(crate) fn warn_once_if_server_window_too_small(
+    model: &str,
+    window: u32,
+    fixed: (usize, usize),
+    server: Option<crate::server_window_probe::ServerKind>,
+) {
+    let Some(OutputCapSource::FromServerWindow { cap, .. }) = output_cap_source_for(model) else {
+        return;
+    };
+    let load = FixedLoad {
+        system_prompt_tokens: fixed.0,
+        tool_schema_tokens: fixed.1,
+        output_cap: cap,
+    };
+    let plain = crate::format::is_plain_output();
+    if let Some(note) = server_window_too_small_note(model, window, load, server, plain) {
+        if first_unknown_limits_warning(&WARNED_SMALL_SERVER_WINDOW, "server-window", model) {
+            eprintln!("{note}");
+        }
+    }
+}
+
+/// The remedy clause of `agent_builder::system_prompt_over_window_message`:
+/// a probed window is raised on the server, any other via `context_window`.
+pub(crate) fn over_window_raise(server: Option<crate::server_window_probe::ServerKind>) -> String {
+    match server {
+        Some(kind) => server_window_remedy(kind).to_string(),
+        None => "raise `context_window`".to_string(),
+    }
+}
+
+/// Tokens the tools' definitions add to every request, estimated as
+/// chars / 4 of each tool's name, description and serialized JSON schema
+/// (the same rough ratio as `estimate_tokens`; not a tokenizer, #1287).
+pub(crate) fn tool_schema_tokens_estimate(tools: &[Box<dyn yoagent::types::AgentTool>]) -> usize {
+    tools
+        .iter()
+        .map(|t| {
+            let chars = t.name().chars().count()
+                + t.description().chars().count()
+                + t.parameters_schema().to_string().chars().count();
+            chars / 4
+        })
+        .sum()
 }
 
 /// Where the output cap of a guessed-limits model came from, when nobody set
@@ -745,15 +881,27 @@ means its default trips the guessed-limits warning (#1037)"
                 Some(OutputCapSource::FromWindow(8192)),
                 "{p}"
             );
-            // Floor: a quarter below the guess keeps the guess, never less.
+            // From SMALL_WINDOW up, unchanged: a quarter, never below the guess.
+            assert_eq!(
+                sized(p, m, None, Some(16_384)),
+                Some(OutputCapSource::FromWindow(4096)),
+                "{p}"
+            );
+            // Below it (Day 291), always a quarter: the guess as a floor gave
+            // a 4096-token window a 4096-token cap, the whole window.
             assert_eq!(
                 sized(p, m, None, Some(8192)),
-                Some(OutputCapSource::FromWindow(4096)),
+                Some(OutputCapSource::FromWindow(2048)),
+                "{p}"
+            );
+            assert_eq!(
+                sized(p, m, None, Some(4096)),
+                Some(OutputCapSource::FromWindow(1024)),
                 "{p}"
             );
             assert_eq!(
                 sized(p, m, None, Some(1000)),
-                Some(OutputCapSource::FromWindow(4096)),
+                Some(OutputCapSource::FromWindow(250)),
                 "{p}"
             );
             // No window: the blind guess stays, and is labelled as one.
@@ -821,6 +969,153 @@ means its default trips the guessed-limits warning (#1037)"
         ) {
             assert!(!out.contains("sized from"), "{out}");
         }
+    }
+
+    #[test]
+    fn small_windows_never_give_a_reply_more_than_a_quarter() {
+        for w in [1, 4, 100, 4096, 8192, SMALL_WINDOW - 1] {
+            let cap = window_sized_max_tokens(4096, w);
+            assert!(cap >= 1 && cap <= w.max(4) / 4 + 1, "{w} -> {cap}");
+        }
+        assert_eq!(window_sized_max_tokens(4096, SMALL_WINDOW), 4096);
+        assert_eq!(window_sized_max_tokens(4096, 65_536), 16_384);
+        assert_eq!(window_sized_max_tokens(4096, 1_000_000), 32_000);
+    }
+
+    /// The load measured on Day 291 against a stub Ollama reporting 4096:
+    /// ~2,663 tokens of prompt + tools with yoyo's default tool set (this
+    /// split is round numbers of the same total), and the 1,024 cap.
+    fn measured_load(cap: u32) -> FixedLoad {
+        FixedLoad {
+            system_prompt_tokens: 700,
+            tool_schema_tokens: 1963,
+            output_cap: cap,
+        }
+    }
+
+    #[test]
+    fn small_server_window_note_fires_at_4096_and_names_the_server_knob() {
+        use crate::server_window_probe::ServerKind;
+        let load = measured_load(window_sized_max_tokens(4096, 4096));
+        for plain in [false, true] {
+            let ollama =
+                server_window_too_small_note("llama3", 4096, load, Some(ServerKind::Ollama), plain)
+                    .expect("4096 cannot hold ~3,700 tokens of fixed load");
+            assert!(ollama.contains("4096-token context window"), "{ollama}");
+            assert!(ollama.contains("about 2663 tokens"), "{ollama}");
+            assert!(ollama.contains("1024 reserved"), "{ollama}");
+            assert!(ollama.contains("OLLAMA_CONTEXT_LENGTH"), "{ollama}");
+            assert!(ollama.contains("PARAMETER num_ctx"), "{ollama}");
+            assert_eq!(ollama.starts_with("warning: "), plain, "{ollama}");
+        }
+        let lms = server_window_too_small_note("m", 4096, load, Some(ServerKind::LmStudio), true)
+            .unwrap();
+        assert!(lms.contains("context length when loading the model in LM Studio"));
+        let llama = server_window_too_small_note("m", 4096, load, Some(ServerKind::LlamaCpp), true)
+            .unwrap();
+        assert!(llama.contains("llama-server") && llama.contains("--ctx-size"));
+        // Each server names its own knob, never another's.
+        assert!(!lms.contains("OLLAMA") && !llama.contains("OLLAMA"));
+        assert!(!lms.contains("ctx-size") && !lms.contains("num_ctx"));
+        assert!(!llama.contains("num_ctx") && !llama.contains("LM Studio"));
+        for note in [lms, llama] {
+            assert!(!note.contains("context_window"), "{note}");
+        }
+    }
+
+    #[test]
+    fn small_server_window_note_is_silent_on_a_big_or_unprobed_window() {
+        use crate::server_window_probe::ServerKind;
+        // A roomy server window: silent, with its own (larger) cap.
+        let big = measured_load(window_sized_max_tokens(4096, 65_536));
+        for kind in [
+            ServerKind::Ollama,
+            ServerKind::LmStudio,
+            ServerKind::LlamaCpp,
+        ] {
+            assert_eq!(
+                server_window_too_small_note("m", 65_536, big, Some(kind), false),
+                None
+            );
+        }
+        // The same tiny window NOT from a probe (user-set, model default):
+        // silent, because the server's knob is not the user's lever there.
+        let small = measured_load(1024);
+        assert_eq!(
+            server_window_too_small_note("m", 4096, small, None, false),
+            None
+        );
+        // Near-miss on the threshold: exactly the 80% budget fits.
+        let at = FixedLoad {
+            system_prompt_tokens: 3276 - 1024,
+            tool_schema_tokens: 0,
+            output_cap: 1024,
+        };
+        assert_eq!(
+            server_window_too_small_note("m", 4096, at, Some(ServerKind::Ollama), false),
+            None
+        );
+        let over = FixedLoad {
+            system_prompt_tokens: at.system_prompt_tokens + 1,
+            ..at
+        };
+        assert!(
+            server_window_too_small_note("m", 4096, over, Some(ServerKind::Ollama), false)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn no_server_remedy_mentions_context_window() {
+        use crate::server_window_probe::ServerKind;
+        for kind in [
+            ServerKind::Ollama,
+            ServerKind::LmStudio,
+            ServerKind::LlamaCpp,
+        ] {
+            assert!(!server_window_remedy(kind).contains("context_window"));
+        }
+    }
+
+    #[test]
+    fn over_window_remedy_names_the_server_knob_for_a_probed_window() {
+        use crate::server_window_probe::ServerKind;
+        for plain in [false, true] {
+            let user =
+                crate::agent_builder::system_prompt_over_window_message(5000, 3276, None, plain);
+            assert!(user.contains("raise `context_window`"), "{user}");
+            for (kind, knob) in [
+                (ServerKind::Ollama, "OLLAMA_CONTEXT_LENGTH"),
+                (ServerKind::LmStudio, "LM Studio"),
+                (ServerKind::LlamaCpp, "--ctx-size"),
+            ] {
+                let m = crate::agent_builder::system_prompt_over_window_message(
+                    5000,
+                    3276,
+                    Some(kind),
+                    plain,
+                );
+                assert!(m.contains(knob), "{m}");
+                assert!(!m.contains("context_window"), "{m}");
+                assert!(m.contains("no room left for messages"), "{m}");
+            }
+        }
+    }
+
+    #[test]
+    fn tool_schema_estimate_is_a_quarter_of_the_chars() {
+        let perms = crate::cli::PermissionConfig::default();
+        let dirs = crate::cli::DirectoryRestrictions::default();
+        let tools = crate::tools::build_tools(true, &perms, &dirs, 10_000, false, vec![], None);
+        let n = tool_schema_tokens_estimate(&tools);
+        let chars: usize = tools
+            .iter()
+            .map(|t| {
+                t.name().len() + t.description().len() + t.parameters_schema().to_string().len()
+            })
+            .sum();
+        assert!(n > 0 && n <= chars / 4 + tools.len(), "{n} vs {chars}");
+        assert_eq!(tool_schema_tokens_estimate(&[]), 0);
     }
 
     #[test]

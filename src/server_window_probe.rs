@@ -390,13 +390,57 @@ pub(crate) fn should_probe(
 /// The window the server at a base URL reported this process, once, with
 /// the name of the field it came from (`n_ctx`, `context_length` or
 /// `loaded_context_length`).
-static SERVER_WINDOW: OnceLock<(String, u32, &'static str)> = OnceLock::new();
+static SERVER_WINDOW: OnceLock<(String, u32, &'static str, ServerKind)> = OnceLock::new();
+
+/// Which server answered the probe, so a note can name that server's own
+/// setting for its window (#1287): every one of them is set on the server,
+/// never in yoyo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServerKind {
+    /// `llama-server`, via `/props` `n_ctx`.
+    LlamaCpp,
+    /// Ollama, via `/api/ps` `context_length`.
+    Ollama,
+    /// LM Studio, via its native model lists.
+    LmStudio,
+}
+
+/// The kind of server behind a field name [`probe_and_record`] stores, on
+/// `provider`'s arm: the ollama arm asks only `/api/ps`; elsewhere `n_ctx`
+/// is llama.cpp's and both `context_length` fields are LM Studio's.
+pub(crate) fn server_kind(provider: &str, field: &str) -> ServerKind {
+    match (provider, field) {
+        ("ollama", _) => ServerKind::Ollama,
+        (_, "n_ctx") => ServerKind::LlamaCpp,
+        _ => ServerKind::LmStudio,
+    }
+}
+
+/// The kind of server that reported this arm's window, keyed exactly like
+/// [`server_window_for_arm`]: `None` when that function is `None`.
+pub(crate) fn server_kind_for_arm(provider: &str, base_url: Option<&str>) -> Option<ServerKind> {
+    let (url, _, _, kind) = SERVER_WINDOW.get()?;
+    (probe_base_url(provider, base_url)?.as_str() == url).then_some(*kind)
+}
 
 /// The window reported by the server at `base_url`, if this process asked it
 /// and it answered. Any other base URL (or none) gets `None`.
 pub(crate) fn server_window_for(base_url: Option<&str>) -> Option<u32> {
-    let (url, n, _) = SERVER_WINDOW.get()?;
+    let (url, n, _, _) = SERVER_WINDOW.get()?;
     (base_url? == url).then_some(*n)
+}
+
+/// [`server_kind_for_arm`], but `None` whenever the user gave a window: a
+/// user window wins over the probe, so it is never the server's (#1287).
+pub(crate) fn server_kind_unless_user_window(
+    user_context_window: Option<u32>,
+    provider: &str,
+    base_url: Option<&str>,
+) -> Option<ServerKind> {
+    user_context_window
+        .is_none()
+        .then(|| server_kind_for_arm(provider, base_url))
+        .flatten()
 }
 
 /// [`server_window_for`] keyed by the arm's resolved URL ([`probe_base_url`]),
@@ -408,14 +452,14 @@ pub(crate) fn server_window_for_arm(provider: &str, base_url: Option<&str>) -> O
 /// The reported window regardless of base URL, for wording a note that only
 /// sees the window value.
 pub(crate) fn reported_window() -> Option<u32> {
-    SERVER_WINDOW.get().map(|(_, n, _)| *n)
+    SERVER_WINDOW.get().map(|(_, n, _, _)| *n)
 }
 
 /// The server's own name for the reported window, for the notes that quote
 /// it: `n_ctx` (llama.cpp), `context_length` (Ollama, LM Studio v1) or
 /// `loaded_context_length` (LM Studio v0).
 pub(crate) fn reported_window_field() -> &'static str {
-    SERVER_WINDOW.get().map_or("n_ctx", |(_, _, f)| *f)
+    SERVER_WINDOW.get().map_or("n_ctx", |(_, _, f, _)| *f)
 }
 
 /// Run the probe for `config` if [`should_probe`] holds and record what the
@@ -442,7 +486,8 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
     };
     if let Some((n, field)) = reported {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
-        let _ = SERVER_WINDOW.set((base_url, n, field));
+        let kind = server_kind(&config.provider, field);
+        let _ = SERVER_WINDOW.set((base_url, n, field, kind));
     }
 }
 
@@ -483,6 +528,22 @@ pub(crate) fn held_refused_port() -> HeldRefusedPort {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn server_kind_follows_the_arm_and_the_field() {
+        assert_eq!(server_kind("ollama", "context_length"), ServerKind::Ollama);
+        assert_eq!(server_kind("custom", "n_ctx"), ServerKind::LlamaCpp);
+        assert_eq!(server_kind("openai", "n_ctx"), ServerKind::LlamaCpp);
+        // LM Studio v1 shares Ollama's field name; the arm tells them apart.
+        assert_eq!(
+            server_kind("custom", "context_length"),
+            ServerKind::LmStudio
+        );
+        assert_eq!(
+            server_kind("custom", "loaded_context_length"),
+            ServerKind::LmStudio
+        );
+    }
 
     #[test]
     fn parser_reads_the_real_llamacpp_shape() {

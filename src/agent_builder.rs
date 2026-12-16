@@ -1290,6 +1290,7 @@ pub(crate) fn compose_system_prompt(base: &str, provider: &str, model: &str) -> 
 pub(crate) fn system_prompt_token_budget(
     composed: &str,
     max_context_tokens: usize,
+    server: Option<crate::server_window_probe::ServerKind>,
     plain: bool,
 ) -> (usize, Option<String>) {
     let measured = estimate_tokens(composed);
@@ -1301,6 +1302,7 @@ pub(crate) fn system_prompt_token_budget(
         Some(system_prompt_over_window_message(
             measured,
             max_context_tokens,
+            server,
             plain,
         )),
     )
@@ -1314,17 +1316,19 @@ pub(crate) fn system_prompt_token_budget(
 pub(crate) fn system_prompt_over_window_message(
     measured: usize,
     max_context_tokens: usize,
+    server: Option<crate::server_window_probe::ServerKind>,
     plain: bool,
 ) -> String {
+    let raise = crate::model_limits_note::over_window_raise(server); // #1287
     if plain {
         format!(
             "system prompt is ~{measured} tokens but the context window is {max_context_tokens} - no room left for messages.\n  \
-             Reduce the prompt (a large project instruction file such as CLAUDE.md is the usual cause) or raise `context_window`."
+             Reduce the prompt (a large project instruction file such as CLAUDE.md is the usual cause) or {raise}."
         )
     } else {
         format!(
             "\u{26a0} system prompt is ~{measured} tokens but the context window is {max_context_tokens} \u{2014} no room left for messages.\n  \
-             Reduce the prompt (a large project instruction file such as CLAUDE.md is the usual cause) or raise `context_window`."
+             Reduce the prompt (a large project instruction file such as CLAUDE.md is the usual cause) or {raise}."
         )
     }
 }
@@ -1500,6 +1504,14 @@ impl AgentConfig {
             })
             .unwrap_or(model_context_window);
         let effective_tokens = (effective_window as u64) * 80 / 100;
+        // #1287: which server reported the window (`None` for a user window),
+        // and the tool schemas' share of every request.
+        let server_kind = crate::server_window_probe::server_kind_unless_user_window(
+            self.context_window,
+            &self.provider,
+            self.base_url.as_deref(),
+        );
+        let mut tool_schema_tokens = 0usize;
 
         // Store for display by /tokens and /status commands
         cli::set_effective_context_tokens(effective_window as u64);
@@ -1655,6 +1667,7 @@ impl AgentConfig {
                 }
             }
 
+            tool_schema_tokens = crate::model_limits_note::tool_schema_tokens_estimate(&tools);
             agent = agent.with_tools(tools);
         }
 
@@ -1675,10 +1688,20 @@ impl AgentConfig {
         let (prompt_tokens, over_window_note) = system_prompt_token_budget(
             &agent.system_prompt,
             effective_tokens as usize,
+            server_kind,
             is_plain_output(),
         );
         if let Some(note) = over_window_note {
             eprintln!("{note}");
+        } else {
+            // #1287: one diagnosis, not two, so only when the above was silent.
+            let fixed = (prompt_tokens, tool_schema_tokens);
+            crate::model_limits_note::warn_once_if_server_window_too_small(
+                &self.model,
+                effective_window,
+                fixed,
+                server_kind,
+            );
         }
         agent = agent.with_context_config(ContextConfig {
             max_context_tokens: effective_tokens as usize,
@@ -5110,7 +5133,7 @@ ceiling 128000. The provider may reject the request with a 400. Lower max_tokens
     fn system_prompt_budget_is_the_measured_size_not_the_retired_constant() {
         let composed = measured_fixture_prompt();
         let big_window = 200_000;
-        let (budget, note) = system_prompt_token_budget(&composed, big_window, false);
+        let (budget, note) = system_prompt_token_budget(&composed, big_window, None, false);
         assert_eq!(
             budget,
             estimate_tokens(&composed),
@@ -5129,12 +5152,12 @@ ceiling 128000. The provider may reject the request with a 400. Lower max_tokens
         // must be indistinguishable from the no-note case, pinned by value.
         let short = "You are a coding agent.";
         assert_eq!(
-            system_prompt_token_budget(short, 200_000, false),
+            system_prompt_token_budget(short, 200_000, None, false),
             (estimate_tokens(short), None),
             "the ordinary case must carry no note and report the measurement"
         );
         assert_eq!(
-            system_prompt_token_budget(short, 200_000, true),
+            system_prompt_token_budget(short, 200_000, None, true),
             (estimate_tokens(short), None),
             "plain output must not change the ordinary case either"
         );
@@ -5151,7 +5174,7 @@ ceiling 128000. The provider may reject the request with a 400. Lower max_tokens
         );
 
         for plain in [false, true] {
-            let (budget, note) = system_prompt_token_budget(&composed, narrow_window, plain);
+            let (budget, note) = system_prompt_token_budget(&composed, narrow_window, None, plain);
             // Clamped to the window, consistent with yoagent's own
             // `saturating_sub` — never an underflow, never the measured value.
             assert_eq!(
