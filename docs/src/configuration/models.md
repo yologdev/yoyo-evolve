@@ -251,8 +251,20 @@ name matches your model (`qwen3` matches `qwen3:latest`) and uses it like a wind
 the cut-off warning says "(context_length = N)". It never asks `/api/show`, whose number is the
 model's trained maximum, not what is loaded, and never loads a model to find out: if the model is
 not loaded yet when yoyo starts (a cold server), nothing is recorded and the 4,096 guess stays, so
-run a prompt in Ollama first or give `--context-window`. LM Studio is not asked yet; give it
-`--context-window`.
+run a prompt in Ollama first or give `--context-window`.
+
+**LM Studio is asked through its native model list** (provider `custom` or `openai` with a
+`base_url` such as `http://localhost:1234/v1`, same conditions). LM Studio has no `/props`, so
+only after both props paths gave nothing, inside the same one-second budget, yoyo sends
+`GET <root>/api/v1/models` and reads `loaded_instances[].config.context_length` of your model
+(matched exactly, case-insensitively, by its `key` or a loaded instance's `id`); if v1 gives
+nothing (an older LM Studio), it asks `<root>/api/v0/models` and reads `loaded_context_length` of
+an entry whose `state` is `"loaded"`. The cut-off warning then quotes that field name. Neither list's
+`max_context_length` is read: that is the model's trained maximum, not the window it was loaded
+with. A model that is not loaded, or another model loaded under a different id, records nothing
+and the 4,096 guess stays, so load the model in LM Studio first or give `--context-window`. As on
+every arm, `--context-window` or `--max-tokens` (or `context_window` / `max_tokens` in
+`.yoyo.toml`) skips the probe entirely.
 
 `deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for
