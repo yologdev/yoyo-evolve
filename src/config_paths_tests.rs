@@ -1566,6 +1566,41 @@ fn untrusted_view_keeps_permissions_deny_and_drops_allow() {
     assert!(ignored.is_empty(), "{ignored:?}");
 }
 
+/// #1299, layer 1 at its seam: `untrusted_view_keeps_exactly_the_harmless_keys`
+/// pins the view, but every session door reads the config through
+/// `apply_project_trust_view`. Day 291's control kept the view correct and made
+/// the seam return the unfiltered map and raw text: no unit test failed, and the
+/// hostile-project test stayed green on the per-key gates alone. This pins the
+/// seam: untrusted, what comes back holds exactly the Harmless keys.
+///
+/// Only the untrusted half is called: the seam records `sub_agent_model` and the
+/// map into process-wide `OnceLock`s (first writer wins), and the filtered map
+/// holds no `sub_agent_model`, so recording it changes nothing another test
+/// reads. Values are `"v"`, which `config_flag` reads as unset, so the
+/// auto-watch refusal flag is not set either.
+#[test]
+fn apply_project_trust_view_untrusted_returns_exactly_the_harmless_keys() {
+    let raw: String = PROJECT_KEY_VERDICTS
+        .iter()
+        .map(|(k, _, _)| format!("{k} = \"v\"\n"))
+        .collect();
+    let map = crate::config::parse_config_file(&raw);
+    assert!(map.contains_key("provider"), "precondition: {map:?}");
+    let (kept, kept_raw) = apply_project_trust_view(map, raw, true);
+    let table: toml::Table = kept_raw.parse().expect("filtered raw is TOML");
+    let mut wrong = Vec::new();
+    for (key, verdict, _) in PROJECT_KEY_VERDICTS {
+        let harmless = *verdict == ProjectKeyTrust::Harmless;
+        if table.contains_key(*key) != harmless {
+            wrong.push(format!("raw `{key}`: kept={}", table.contains_key(*key)));
+        }
+        if kept.contains_key(*key) != harmless {
+            wrong.push(format!("map `{key}`: kept={}", kept.contains_key(*key)));
+        }
+    }
+    assert!(wrong.is_empty(), "#1299 seam:\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn ignored_keys_notice_names_the_keys_and_the_remedy() {
     let keys = vec!["model".to_string(), "provider".to_string()];
