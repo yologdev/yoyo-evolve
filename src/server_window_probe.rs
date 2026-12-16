@@ -21,6 +21,24 @@
 //! exactly as before. A lazy re-probe after the first reply is the
 //! follow-up for the cold case (#1287).
 //!
+//! LM Studio slice (Day 291): LM Studio has no `/props`, and its
+//! OpenAI-compatible `/v1/models` carries no context field
+//! (lmstudio-bug-tracker#2139). So on the `custom`/`openai` arms, only after
+//! both props paths gave nothing, the probe asks LM Studio's native lists:
+//! `GET <root>/api/v1/models` (v1, which LM Studio recommends), reading
+//! `loaded_instances[].config.context_length`, then `<root>/api/v0/models`
+//! (older builds) only if v1 gave nothing, reading `loaded_context_length`
+//! of an entry whose `state` is `"loaded"`. Both lists also carry
+//! `max_context_length`, the model's trained ceiling (the docs' example:
+//! 4096 loaded against 262144); it is never read (Kilo Code #11159 read it
+//! and compaction never fired). The configured id must match a v1 `key` or
+//! loaded-instance `id`, or a v0 `id`, exactly (ASCII case-insensitive); the
+//! only loaded model is never taken for an id that does not match, and a
+//! model not loaded keeps the guess, as on Ollama. llama.cpp and LM Studio
+//! share ONE [`PROBE_BUDGET`] ([`probe_self_hosted_window`]). The fixtures
+//! are LM Studio's documented v1 shape and a user's pasted v0 reply
+//! (lmstudio-bug-tracker#726), not a live LM Studio.
+//!
 //! The probe runs once at startup, only when [`should_probe`] holds: no user
 //! window, no user cap, a base URL, an arm whose output a window sizes, and
 //! an id with no preset. It is a reqwest GET (the client and TLS stack
@@ -28,7 +46,8 @@
 //! bounded by [`PROBE_BUDGET`] in total, with no retry. Every failure
 //! (refused, TLS error, timeout, non-200, redirect, non-JSON, missing or
 //! non-positive `n_ctx`) is `None`
-//! and silent, so every server that is not llama.cpp behaves exactly as
+//! and silent, so every server that is neither llama.cpp nor LM Studio (nor,
+//! on its own arm, Ollama) behaves exactly as
 //! before, at the price of at most one budget at startup.
 //!
 //! The result is kept keyed by base URL ([`server_window_for`]), not written
@@ -126,6 +145,79 @@ pub(crate) fn parse_ollama_ps(body: &str, model: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
+/// LM Studio's native model lists for `base_url`, in the order they are
+/// tried: `<root>/api/v1/models` (the v1 REST API LM Studio recommends),
+/// then `<root>/api/v0/models` (older builds). `<root>` is built exactly as
+/// for [`props_urls`]. Never the OpenAI-compatible `/v1/models`, which
+/// carries no context field (lmstudio-bug-tracker#2139).
+pub(crate) fn lmstudio_models_urls(base_url: &str) -> Vec<url::Url> {
+    ["/api/v1/models", "/api/v0/models"]
+        .iter()
+        .filter_map(|suffix| server_url(base_url, suffix))
+        .collect()
+}
+
+/// `true` when `got` names `model`: exact, ASCII case-insensitive, outer
+/// whitespace ignored. No prefix, tag or "only loaded model" rule.
+fn lmstudio_same_model(got: Option<&serde_json::Value>, model: &str) -> bool {
+    got.and_then(|s| s.as_str())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case(model.trim()))
+}
+
+/// The window `model` is LOADED with, from an LM Studio v1 `GET
+/// /api/v1/models` body: `loaded_instances[].config.context_length`.
+/// An instance whose `id` is `model` wins; otherwise a model whose `key` is
+/// `model` gives the smallest positive window among its loaded instances
+/// (several instances may differ, and the smaller one is the safe side).
+/// `max_context_length` is the trained ceiling and is never read. Not
+/// listed, listed with no loaded instance, or no positive integer: `None`.
+pub(crate) fn parse_lmstudio_v1_models(body: &str, model: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let models = v.get("models")?.as_array()?;
+    let window = |inst: &serde_json::Value| {
+        inst.get("config")?
+            .get("context_length")?
+            .as_u64()
+            .filter(|n| *n > 0)
+    };
+    let instances = |m: &serde_json::Value| {
+        m.get("loaded_instances")
+            .and_then(|i| i.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    if let Some(n) = models
+        .iter()
+        .flat_map(instances)
+        .find(|i| lmstudio_same_model(i.get("id"), model))
+        .and_then(|i| window(&i))
+    {
+        return Some(n);
+    }
+    models
+        .iter()
+        .filter(|m| lmstudio_same_model(m.get("key"), model))
+        .flat_map(instances)
+        .filter_map(|i| window(&i))
+        .min()
+}
+
+/// The window `model` is LOADED with, from an older LM Studio's `GET
+/// /api/v0/models` body: `loaded_context_length` of the `data[]` entry whose
+/// `id` is `model`, only when its `state` is `"loaded"`. `max_context_length`
+/// is never read.
+pub(crate) fn parse_lmstudio_v0_models(body: &str, model: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("data")?
+        .as_array()?
+        .iter()
+        .find(|e| lmstudio_same_model(e.get("id"), model))
+        .filter(|e| e.get("state").and_then(|s| s.as_str()) == Some("loaded"))?
+        .get("loaded_context_length")?
+        .as_u64()
+        .filter(|n| *n > 0)
+}
+
 /// The probe's own HTTP client: the same reqwest (and TLS stack) yoagent's
 /// provider requests use, so an `https` base URL is asked exactly like an
 /// `http` one. Built with `Client::builder()`, never `Client::new()`, which
@@ -183,22 +275,62 @@ async fn http_get(client: &reqwest::Client, url: &url::Url, api_key: &str) -> Op
 }
 
 /// Ask the server at `base_url` for its loaded context: `/v1/props`, then
-/// `/props`. Bounded by [`PROBE_BUDGET`] in total (both paths, name
-/// resolution, connect, TLS and read), no retry.
-pub(crate) async fn probe_llamacpp_window(base_url: &str, api_key: &str) -> Option<u64> {
-    let client = probe_client()?;
-    let both = async {
-        for u in props_urls(base_url) {
-            if let Some(n) = http_get(&client, &u, api_key)
-                .await
-                .and_then(|b| parse_llamacpp_props(&b))
-            {
-                return Some(n);
-            }
+/// `/props`. Unbounded; [`probe_self_hosted_window`] bounds it.
+async fn ask_llamacpp(client: &reqwest::Client, base_url: &str, api_key: &str) -> Option<u64> {
+    for u in props_urls(base_url) {
+        if let Some(n) = http_get(client, &u, api_key)
+            .await
+            .and_then(|b| parse_llamacpp_props(&b))
+        {
+            return Some(n);
         }
-        None
+    }
+    None
+}
+
+/// Ask an LM Studio server at `base_url` which window `model` is loaded
+/// with: `GET <root>/api/v1/models`, then `<root>/api/v0/models` only if v1
+/// gave nothing. Returns the window and the server's name for it
+/// (`context_length` from v1, `loaded_context_length` from v0). Never loads
+/// a model. Unbounded; [`probe_self_hosted_window`] bounds it.
+async fn ask_lmstudio(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+) -> Option<(u64, &'static str)> {
+    type Parser = fn(&str, &str) -> Option<u64>;
+    let readers: [(Parser, &'static str); 2] = [
+        (parse_lmstudio_v1_models, "context_length"),
+        (parse_lmstudio_v0_models, "loaded_context_length"),
+    ];
+    for (u, (parse, field)) in lmstudio_models_urls(base_url).iter().zip(readers) {
+        if let Some(n) = http_get(client, u, api_key)
+            .await
+            .and_then(|b| parse(&b, model))
+        {
+            return Some((n, field));
+        }
+    }
+    None
+}
+
+/// The non-ollama self-hosted arms: llama.cpp's `/props` first, then LM
+/// Studio's model lists only if that gave nothing, all inside ONE
+/// [`PROBE_BUDGET`] (the budget is not renewed between servers).
+pub(crate) async fn probe_self_hosted_window(
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+) -> Option<(u64, &'static str)> {
+    let client = probe_client()?;
+    let sequence = async {
+        if let Some(n) = ask_llamacpp(&client, base_url, api_key).await {
+            return Some((n, "n_ctx"));
+        }
+        ask_lmstudio(&client, base_url, model, api_key).await
     };
-    tokio::time::timeout(PROBE_BUDGET, both)
+    tokio::time::timeout(PROBE_BUDGET, sequence)
         .await
         .ok()
         .flatten()
@@ -221,7 +353,8 @@ pub(crate) async fn probe_ollama_window(base_url: &str, model: &str, api_key: &s
 /// The arms a user points at their own server. A hosted vendor's arm
 /// (openrouter, groq, ...) with a base URL is a proxy for that vendor, never
 /// llama.cpp, so it is not asked: its key goes only where chat requests go.
-/// `ollama` is asked through its own window API (`/api/ps`), not `/props`.
+/// `ollama` is asked through its own window API (`/api/ps`), not `/props`;
+/// `custom`/`openai` ask `/props`, then LM Studio's `/api/v1|v0/models`.
 const SELF_HOSTED_ARMS: &[&str] = &["custom", "openai", "ollama"];
 
 /// The base URL the probe asks and every reader keys on: the user's, else
@@ -255,7 +388,8 @@ pub(crate) fn should_probe(
 }
 
 /// The window the server at a base URL reported this process, once, with
-/// the name of the field it came from (`n_ctx` or `context_length`).
+/// the name of the field it came from (`n_ctx`, `context_length` or
+/// `loaded_context_length`).
 static SERVER_WINDOW: OnceLock<(String, u32, &'static str)> = OnceLock::new();
 
 /// The window reported by the server at `base_url`, if this process asked it
@@ -278,7 +412,8 @@ pub(crate) fn reported_window() -> Option<u32> {
 }
 
 /// The server's own name for the reported window, for the notes that quote
-/// it: `n_ctx` (llama.cpp) or `context_length` (Ollama).
+/// it: `n_ctx` (llama.cpp), `context_length` (Ollama, LM Studio v1) or
+/// `loaded_context_length` (LM Studio v0).
 pub(crate) fn reported_window_field() -> &'static str {
     SERVER_WINDOW.get().map_or("n_ctx", |(_, _, f)| *f)
 }
@@ -303,9 +438,7 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
             .await
             .map(|n| (n, "context_length"))
     } else {
-        probe_llamacpp_window(&base_url, &config.api_key)
-            .await
-            .map(|n| (n, "n_ctx"))
+        probe_self_hosted_window(&base_url, &config.model, &config.api_key).await
     };
     if let Some((n, field)) = reported {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
@@ -371,6 +504,118 @@ mod tests {
         ] {
             assert_eq!(parse_llamacpp_props(body), None, "{body}");
         }
+    }
+
+    /// LM Studio v1 `GET /api/v1/models`, copied from the docs' example
+    /// (lmstudio.ai/docs/developer/rest/list, read Day 291), trimmed of
+    /// capability fields: the first model loaded at 4096 against a trained
+    /// maximum of 262144, the second listed with no loaded instance.
+    const LMS_V1: &str = r#"{"models":[
+      {"type":"llm","publisher":"google","key":"google/gemma-4-26b-a4b",
+       "display_name":"Gemma 4 26B A4B","architecture":"gemma4",
+       "quantization":{"name":"Q4_K_M","bits_per_weight":4},
+       "size_bytes":17990911801,"params_string":"26B-A4B",
+       "loaded_instances":[{"id":"google/gemma-4-26b-a4b","config":{
+         "context_length":4096,"eval_batch_size":512,"parallel":4,
+         "flash_attention":true,"num_experts":8,"offload_kv_cache_to_gpu":true}}],
+       "max_context_length":262144,"format":"gguf",
+       "selected_variant":"google/gemma-4-26b-a4b@q4_k_m"},
+      {"type":"llm","publisher":"deepseek","key":"deepseek-r1",
+       "display_name":"DeepSeek R1","architecture":"deepseek",
+       "size_bytes":40492610355,"params_string":"671B",
+       "loaded_instances":[],"max_context_length":131072,"format":"gguf"}
+    ]}"#;
+
+    /// LM Studio v0 `GET /api/v0/models`. The loaded entry is the shape a
+    /// user pasted in lmstudio-bug-tracker#726 (the v0 docs' own example
+    /// lists only `not-loaded` entries, which carry no loaded field).
+    const LMS_V0: &str = r#"{"data":[
+      {"id":"google/gemma-3-4b","object":"model","type":"vlm","publisher":"google",
+       "arch":"gemma3","compatibility_type":"gguf","quantization":"Q4_K_M",
+       "state":"loaded","max_context_length":131072,"loaded_context_length":12918},
+      {"id":"meta-llama-3.1-8b-instruct","object":"model","type":"llm",
+       "publisher":"lmstudio-community","arch":"llama","compatibility_type":"gguf",
+       "quantization":"Q4_K_M","state":"not-loaded","max_context_length":131072}
+    ],"object":"list"}"#;
+
+    #[test]
+    fn lmstudio_v1_reads_the_loaded_window_not_the_trained_max() {
+        assert_eq!(
+            parse_lmstudio_v1_models(LMS_V1, "google/gemma-4-26b-a4b"),
+            Some(4096)
+        );
+        // Exact id, ASCII case-insensitive.
+        assert_eq!(
+            parse_lmstudio_v1_models(LMS_V1, "Google/Gemma-4-26B-A4B"),
+            Some(4096)
+        );
+        // Listed, but nothing loaded: not its trained 131072.
+        assert_eq!(parse_lmstudio_v1_models(LMS_V1, "deepseek-r1"), None);
+        // Another model loaded is not this model's window, even when it is
+        // the only one loaded; a prefix is not a match either.
+        assert_eq!(parse_lmstudio_v1_models(LMS_V1, "qwen3-8b"), None);
+        assert_eq!(parse_lmstudio_v1_models(LMS_V1, "google/gemma-4"), None);
+        for body in ["not json", "", "{}", r#"{"data":[]}"#] {
+            assert_eq!(parse_lmstudio_v1_models(body, "deepseek-r1"), None);
+        }
+    }
+
+    #[test]
+    fn lmstudio_v1_matches_an_instance_id_and_takes_the_smaller_of_two() {
+        let body = r#"{"models":[{"key":"qwen3-8b","max_context_length":40960,
+          "loaded_instances":[
+            {"id":"qwen3-8b","config":{"context_length":32768}},
+            {"id":"qwen3-8b:2","config":{"context_length":8192}}]}]}"#;
+        // The instance named exactly wins.
+        assert_eq!(parse_lmstudio_v1_models(body, "qwen3-8b:2"), Some(8192));
+        assert_eq!(parse_lmstudio_v1_models(body, "qwen3-8b"), Some(32768));
+        // By key alone (no instance carries that id): the smaller window.
+        let body = body.replace("\"id\":\"qwen3-8b\"", "\"id\":\"qwen3-8b:1\"");
+        assert_eq!(parse_lmstudio_v1_models(&body, "qwen3-8b"), Some(8192));
+        // A non-positive or non-integer window is no window.
+        let bad = r#"{"models":[{"key":"m","loaded_instances":[{"id":"m","config":{"context_length":0}}]}]}"#;
+        assert_eq!(parse_lmstudio_v1_models(bad, "m"), None);
+        let bad = bad.replace(":0}", ":\"4096\"}");
+        assert_eq!(parse_lmstudio_v1_models(&bad, "m"), None);
+    }
+
+    #[test]
+    fn lmstudio_v0_reads_loaded_context_length_only_when_loaded() {
+        assert_eq!(
+            parse_lmstudio_v0_models(LMS_V0, "google/gemma-3-4b"),
+            Some(12918)
+        );
+        // `not-loaded` and no loaded field: never its max_context_length.
+        assert_eq!(
+            parse_lmstudio_v0_models(LMS_V0, "meta-llama-3.1-8b-instruct"),
+            None
+        );
+        // A stale loaded field on a not-loaded entry is not trusted.
+        let stale = LMS_V0.replace("\"state\":\"loaded\"", "\"state\":\"not-loaded\"");
+        assert_eq!(parse_lmstudio_v0_models(&stale, "google/gemma-3-4b"), None);
+        assert_eq!(parse_lmstudio_v0_models(LMS_V0, "qwen3-8b"), None);
+        assert_eq!(
+            parse_lmstudio_v0_models("not json", "google/gemma-3-4b"),
+            None
+        );
+    }
+
+    #[test]
+    fn lmstudio_urls_are_the_native_lists_at_the_server_root() {
+        let shown = |b: &str| -> Vec<String> {
+            lmstudio_models_urls(b)
+                .iter()
+                .map(|u| u.to_string())
+                .collect()
+        };
+        let both = vec![
+            "http://localhost:1234/api/v1/models".to_string(),
+            "http://localhost:1234/api/v0/models".to_string(),
+        ];
+        assert_eq!(shown("http://localhost:1234/v1"), both);
+        assert_eq!(shown("http://localhost:1234/v1/"), both);
+        assert_eq!(shown("http://localhost:1234"), both);
+        assert!(shown("ftp://host/v1").is_empty());
     }
 
     /// `/api/ps` as Ollama sends it (trimmed): one entry per loaded model.
@@ -540,7 +785,7 @@ mod tests {
         let port = held.port;
         let start = Instant::now();
         assert_eq!(
-            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
+            probe_self_hosted_window(&format!("http://127.0.0.1:{port}/v1"), "zz", "k").await,
             None
         );
         assert!(start.elapsed() <= PROBE_BUDGET + Duration::from_millis(200));
@@ -554,7 +799,7 @@ mod tests {
         // Accepts (the kernel backlog does) but never answers.
         let start = Instant::now();
         assert_eq!(
-            probe_llamacpp_window(&format!("http://127.0.0.1:{port}/v1"), "k").await,
+            probe_self_hosted_window(&format!("http://127.0.0.1:{port}/v1"), "zz", "k").await,
             None
         );
         let took = start.elapsed();

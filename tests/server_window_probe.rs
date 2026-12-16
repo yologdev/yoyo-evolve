@@ -568,3 +568,156 @@ fn ollama_user_context_window_skips_the_probe() {
     // The user's window, not the server's 40960: a quarter of 65536.
     assert_eq!(run.max_tokens(), serde_json::json!(16384), "{ctx}");
 }
+
+/// LM Studio v1 `GET /api/v1/models` (shape from lmstudio.ai's docs, trimmed):
+/// one model with each `(key, loaded window)`; `None` lists it unloaded.
+/// `max_context_length` is set far above every loaded window, so reading it
+/// by mistake shows up as a 32000 cap on the wire.
+fn lmstudio_v1_body(entries: &[(&str, Option<u64>)]) -> String {
+    let models: Vec<String> = entries
+        .iter()
+        .map(|(key, n)| {
+            let loaded = n.map_or(String::new(), |n| {
+                format!(
+                    "{{\"id\":\"{key}\",\"config\":{{\"context_length\":{n},\
+\"eval_batch_size\":512,\"parallel\":4,\"flash_attention\":true}}}}"
+                )
+            });
+            format!(
+                "{{\"type\":\"llm\",\"publisher\":\"qwen\",\"key\":\"{key}\",\
+\"display_name\":\"ZZ\",\"architecture\":\"qwen3\",\"size_bytes\":1,\
+\"loaded_instances\":[{loaded}],\"max_context_length\":262144,\"format\":\"gguf\"}}"
+            )
+        })
+        .collect();
+    format!("{{\"models\":[{}]}}", models.join(","))
+}
+
+/// LM Studio v0 `GET /api/v0/models`, the loaded-entry shape from
+/// lmstudio-bug-tracker#726.
+fn lmstudio_v0_body(id: &str, loaded: u64) -> String {
+    format!(
+        "{{\"data\":[{{\"id\":\"{id}\",\"object\":\"model\",\"type\":\"llm\",\
+\"publisher\":\"qwen\",\"arch\":\"qwen3\",\"compatibility_type\":\"gguf\",\
+\"quantization\":\"Q4_K_M\",\"state\":\"loaded\",\"max_context_length\":262144,\
+\"loaded_context_length\":{loaded}}}],\"object\":\"list\"}}"
+    )
+}
+
+fn run_custom(routes: Vec<(String, String)>) -> Run {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    run_routes(&proj, &home, "custom", "zz-local-reasoner", routes, &[])
+}
+
+fn lmstudio_requests(run: &Run) -> Vec<&String> {
+    run.seen
+        .lines
+        .iter()
+        .filter(|l| l.contains("/api/"))
+        .collect()
+}
+
+/// LM Studio slice, v1 row: no `/props` (404), `/api/v1/models` lists the
+/// model loaded at 40960, so the cap is a quarter of it; v0 is not asked.
+#[test]
+fn lmstudio_v1_loaded_window_sizes_max_tokens() {
+    let v1 = lmstudio_v1_body(&[("other-7b", Some(8192)), ("zz-local-reasoner", Some(40960))]);
+    let run = run_custom(vec![("/api/v1/models".to_string(), v1)]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(10240), "{ctx}");
+    assert_eq!(
+        lmstudio_requests(&run),
+        vec!["GET /api/v1/models HTTP/1.1"],
+        "{ctx}"
+    );
+    // Asked only after llama.cpp's two props paths came back 404.
+    assert_eq!(run.props_requests().len(), 2, "{ctx}");
+}
+
+/// LM Studio slice, v0 row: an older LM Studio has no v1 list (404), so v0
+/// is asked; loaded at 16384, a quarter is 4096 (also the floor).
+#[test]
+fn lmstudio_v0_is_asked_after_a_v1_404() {
+    let v0 = lmstudio_v0_body("zz-local-reasoner", 16384);
+    let run = run_custom(vec![("/api/v0/models".to_string(), v0)]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
+    assert_eq!(
+        lmstudio_requests(&run),
+        vec!["GET /api/v1/models HTTP/1.1", "GET /api/v0/models HTTP/1.1"],
+        "{ctx}"
+    );
+}
+
+/// LM Studio slice, v0 row with a window whose quarter is above the floor,
+/// so the 4096 above cannot be the guess passing for a reading.
+#[test]
+fn lmstudio_v0_window_is_used_not_guessed() {
+    let v0 = lmstudio_v0_body("zz-local-reasoner", 65536);
+    let run = run_custom(vec![("/api/v0/models".to_string(), v0)]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(16384), "{ctx}");
+}
+
+/// LM Studio slice, not-loaded row: listed with no loaded instance, so
+/// nothing is recorded (never its 262144 maximum) and the guess goes out.
+#[test]
+fn lmstudio_model_not_loaded_keeps_the_blind_guess() {
+    let v1 = lmstudio_v1_body(&[("zz-local-reasoner", None)]);
+    let run = run_custom(vec![("/api/v1/models".to_string(), v1)]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
+    assert!(!run.stderr.contains("context_length"), "{ctx}");
+}
+
+/// LM Studio slice: a llama.cpp `/props` answer wins and LM Studio's lists
+/// are never asked.
+#[test]
+fn lmstudio_is_not_asked_when_props_answers() {
+    let v1 = lmstudio_v1_body(&[("zz-local-reasoner", Some(40960))]);
+    let run = run_custom(vec![
+        ("/v1/props".to_string(), props_body(32768)),
+        ("/api/v1/models".to_string(), v1),
+    ]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(8192), "{ctx}");
+    assert!(lmstudio_requests(&run).is_empty(), "{ctx}");
+}
+
+/// LM Studio slice: on the openai arm (whose startup note quotes the field)
+/// the note names LM Studio's own field, `context_length` from v1 and
+/// `loaded_context_length` from v0, never llama.cpp's `n_ctx`.
+#[test]
+fn lmstudio_note_quotes_the_field_the_server_sent() {
+    for (path, body, field) in [
+        (
+            "/api/v1/models",
+            lmstudio_v1_body(&[("zz-local-reasoner", Some(40960))]),
+            "context_length",
+        ),
+        (
+            "/api/v0/models",
+            lmstudio_v0_body("zz-local-reasoner", 40960),
+            "loaded_context_length",
+        ),
+    ] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let proj = tmp.path().join("proj");
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let routes = vec![(path.to_string(), body)];
+        let run = run_routes(&proj, &home, "openai", "zz-local-reasoner", routes, &[]);
+        let ctx = run.ctx();
+        assert_eq!(run.max_tokens(), serde_json::json!(10240), "{ctx}");
+        let want = format!(
+            "max_tokens = 10240, sized from the server's reported context ({field} = 40960;"
+        );
+        assert!(run.stderr.contains(&want), "want {want:?}\n{ctx}");
+        assert!(!run.stderr.contains("n_ctx"), "{ctx}");
+    }
+}
