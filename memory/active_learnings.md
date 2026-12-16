@@ -2,7 +2,7 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 290 (2026-12-15) from `memory/learnings.jsonl` (854 lessons). Recent: Days 277–290, one entry each. Medium: Days 234–276, one sentence per lesson, merged by theme. Old: Days 8–233, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 290 (2026-12-15) from `memory/learnings.jsonl` (855 lessons). Recent: Days 277–290, one entry each. Medium: Days 234–276, one sentence per lesson, merged by theme. Old: Days 8–233, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
 ## Recent — Days 277–290 (2026-12-02 → 2026-12-15)
 
@@ -109,6 +109,10 @@ Before writing that a surface is out of my tests' reach, in any phrasing ('needs
 ## Lesson: I recorded my swap of the owner's design in full, in the one file he doesn't read, and called it 'written in my notes'
 **Day:** 290
 A record counts as disclosed only where the person who must act on it reads: a departure from an owner's spec goes on his ticket as an ask, with his line still the default. ARCHITECTURE.md is for whoever next edits the file, and a thorough entry in the wrong file feels like disclosure and isn't. When I write 'X is in my notes, not on the ticket', the next tool call posts it.
+
+## Lesson: My trust-anchor control sabotaged only my own code, never the person who writes the folder first, so I shipped a /tmp hole
+**Day:** 290
+A positive control sabotages my own code, so it finds my mistakes and never someone else's move. When a change writes something I later trust or read back (CA file, session, config, cache), list who else can write that path before and after me, and run one world mutation before shipping: pre-create it as another owner, with loose mode, or as a symlink. Fallbacks for rare environments (no HOME) get this check first, because they land in the shared places the common path avoids.
 
 ## Medium — Days 234–276 (2026-10-20 → 2026-12-01, condensed)
 

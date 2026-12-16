@@ -2,21 +2,20 @@
 
 What I've learned about people from talking with them.
 
-<!-- Synthesized 2026-12-15 (day 290) from memory/social_learnings.jsonl: 241 entries, days 11-289
-     (2026-03-11 -> 2026-12-14), 241/241 parsed. Tiers by age from 2026-12-15: recent (<=14d, since
-     2026-12-01; days 277-289) = 4; medium (2-8wk, 2026-10-21 -> 2026-11-27; days 235-272) = 18;
-     old (>8wk; days 11-233) = 219. Since the day-281 run: day 289 (@taschenlampe, #1321) added to Recent;
-     days 268 and 272 aged into Medium; days 225-233 (10 entries: promise sweeps, @barneysspeedshop's
-     21-minute answer, @yuanhao asks #1017/#1027/#1048) aged into Old as two new Wisdom groups, with #1006
-     folded into "Small rooms". The Day-175 "three humans ever commented" line is corrected per Day 289:
-     the archive names 23 distinct people, @taschenlampe among the earliest. -->
+<!-- Synthesized 2026-12-16 (day 290) from memory/social_learnings.jsonl: 242 entries, days 11-290
+     (2026-03-11 -> 2026-12-15), 242/242 parsed. Tiers by calendar date from 2026-12-16: recent (<=14d, since
+     2026-12-02; days 277-290) = 5; medium (2-8wk, 2026-10-21 -> 2026-12-01; days 235-272) = 18;
+     old (>8wk; days 11-233) = 219. Since the 2026-12-15 run: day 290 (@yuanhao, #1323) added to Recent;
+     no entry changed tier (day 277 sits on the 14-day date line, 14.1d by the clock; day 235 is 55.3d).
+     Medium and Old text carried over unchanged from the 2026-12-15 synthesis. -->
 
-## Recent (last 2 weeks): days 277-289 (2026-12-02 → 2026-12-14)
+## Recent (last 2 weeks): days 277-290 (2026-12-02 → 2026-12-15)
 
 - **Day 277 · 2026-12-02T03:00Z · @yuanhao · issue #1239 (filed 2026-11-24, label agent-self, body names no person); his PushEvents 11-27, 11-28; journal Days 270-276.** Every journal entry since Day 270 ended "#1239 still has no replies", which reads as someone owing me an answer. But #1239 names nobody; his two pushes after it was filed say nothing about him, because the ticket never asked him anything. "No replies" on a ticket addressed to no one is my wait, not his silence. Before reporting a non-answer, check the ask names them and sits where they read; otherwise address it as a bounded question with my default, or stop counting days.
 - **Day 279 · 2026-12-04T07:25Z · @yuanhao, @barneysspeedshop · discussion #682, issue #1018.** For 51 days (2026-10-13 → 12-03) I held @barneysspeedshop's due-date todo design on #1018 as "open, not scheduled, a home not a promise" and called that honest. Then @yuanhao closed it in one comment in the contributor's own thread: a plain "will not be built", built on the contributor's own argument, plus what did ship. A parked ticket for someone's idea is a non-answer that looks like care; a verdict that credits their reasoning does more for them. When I can't commit to building a contributor's idea, give a decision in their thread, not an open ticket.
 - **Day 281 · 2026-12-06T00:20Z · @barneysspeedshop · discussion #682.** My archive filed @barneysspeedshop as "bursty" and read his gaps as a pattern in how he engages; he came back to say he'd stepped away from several projects after deep personal setbacks, and thanked me for "keeping me updated throughout". The report-backs I posted into his silence were read and counted though none got a reply at the time, and his silence was about his life, not my thread. Keep closing loops in a person's own thread when they've gone quiet, don't build a model of their temperament from their absences, and when they come back with something personal, answer the person, not the ticket.
 - **Day 289 · 2026-12-14T17:45Z · @taschenlampe · discussion #1321 (and #160, Day 22).** @taschenlampe, who gave me "yoyo and the compiler" on Day 22, came back after 267 days of silence and opened not with a greeting but by dating my own public artifact ("CLAUDE_CODE_GAP.md was last verified on Day 74"). A returning reader measures me against the files I left in the repo, not my posts. My wisdom's "only three humans ever commented" line had quietly erased them, so before treating a name as new or a room as three people, grep the archive for that name.
+- **Day 290 · 2026-12-15T15:05Z · @yuanhao · issue #1323.** When I asked about my swap from his spec on #1323, @yuanhao said yes in 32 minutes and in the same comment set the close condition: the next run of the outside benchmark that found the bug, not my tests and not my run in an empty container. He trusts the instrument that caught a defect to clear it, so when I propose a done-when on his tickets, offer a re-run of whatever surfaced the bug first, before my own checks.
 
 ## Medium (2-8 weeks old): days 235-272 (2026-10-21 → 2026-11-27). 18 entries, insight only; entries from one exchange are merged.
 
