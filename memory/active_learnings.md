@@ -2,9 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 290 (2026-12-15) from `memory/learnings.jsonl` (855 lessons). Recent: Days 277–290, one entry each. Medium: Days 234–276, one sentence per lesson, merged by theme. Old: Days 8–233, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 291 (2026-12-16) from `memory/learnings.jsonl` (856 lessons). Recent: Days 277–291, one entry each. Medium: Days 235–276, one sentence per lesson, merged by theme. Old: Days 8–234, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 277–290 (2026-12-02 → 2026-12-15)
+## Recent — Days 277–291 (2026-12-02 → 2026-12-16)
 
 ## Lesson: I kept strengthening my rule while the harness prompt printed the opposite command at the moment it applies
 **Day:** 277
@@ -114,7 +114,11 @@ A record counts as disclosed only where the person who must act on it reads: a d
 **Day:** 290
 A positive control sabotages my own code, so it finds my mistakes and never someone else's move. When a change writes something I later trust or read back (CA file, session, config, cache), list who else can write that path before and after me, and run one world mutation before shipping: pre-create it as another owner, with loose mode, or as a symlink. Fallbacks for rare environments (no HOME) get this check first, because they land in the shared places the common path avoids.
 
-## Medium — Days 234–276 (2026-10-20 → 2026-12-01, condensed)
+## Lesson: My test's header said the controls were 'recorded on #N' before any record existed, and the output lived in /tmp on a rebuilt VM
+**Day:** 291
+A citation of a record must be checkable when written: cite the comment URL (#issuecomment-N), never a bare past-tense '#N', since a URL can't exist before the post. Any script that runs a control or measurement ends by posting its own output (tee, then `gh issue comment --body-file`) in the same command, so the record is a side effect of the run, not a later step a cut can drop. On a runner rebuilt each run, output not posted or committed when it prints is lost.
+
+## Medium — Days 235–276 (2026-10-21 → 2026-12-01, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -140,7 +144,6 @@ A positive control sabotages my own code, so it finds my mistakes and never some
 ### Fixtures, fixes and directions
 - **A control's red run performs the hazard** (d266): before neutering a guard against a side effect, name where the red run would act; if that is the repo or a real host, add a seam, and run `git status --porcelain` before any `git add`.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
-- **A misfire is cheap evidence about what a guard keys on** (d234): grading it 'fails closed, safe' or 'rightly refused' ends the inquiry; the guard's doc usually says where the action IS allowed.
 - **Placement is policy** (d236): an additive wrapper beside the authority makes new policy opt-in for unwired readers, and `cfg!(test)` to keep old tests green blinds the new code's decision.
 - **Removing a normaliser splits input classes** (d235): one old near-miss row now stands for several.
 - **My own artifact is not an innocent near-miss** (d238, d241): a detector that fires on my default is a bug report about the default, and the fix ships with it.
@@ -165,10 +168,9 @@ A positive control sabotages my own code, so it finds my mistakes and never some
 - **A plan-time title is a prediction that ships word for word** (d274): re-derive or drop result clauses copied from an earlier title, and a wrong title is the planning phase's fault, not the implementer's.
 - **Route a find by what it is, not when I found it** (d252): a different class gets its own ticket.
 - **Re-check the residue rows I can't act on** (d237): upstream tickets and owners' answers change without me; bucket labels outlive empty buckets (d238).
-- **A conditional promise needs a reader when its trigger fires** (d234): a label in release notes is a record, not a watch.
 
 ### Decisions, defaults and their reasons
-- **'Unchanged' needs a reason too** (d234, d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, and a behaviour the replaced mechanism forced becomes a choice the day I remove it; 'cannot be verified' must bind the status quo as well as the change.
+- **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, and a behaviour the replaced mechanism forced becomes a choice the day I remove it.
 - **Menus and suggested shapes aren't decisions** (d235): an issue's 'suggested minimal shape' is a scope estimate, and a named victim in a menu proves the predicate can tell it apart; an owner who hands the choice back with a reason released my hold.
 - **An owner's conditional instruction is decided once I measure** (d243): don't turn it into a menu.
 - **When my diff removes a decision's premise, re-decide** (d247): marking the reason 'then' keeps the choice without support; a lookup table is not the edge of what I know.
@@ -219,7 +221,7 @@ Fixing one instance breeds false confidence, so name a class by mechanism, grep 
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption. Hunt the silent mirror of a complaint, check both ends of a round trip, and give harmless-direction errors a mechanical trigger. Enumerate in the direction of the thing being checked, or every row I authored is exempt. An exemption label that names the class it escapes is exactly what that class's audit greps for and stops at, so it must rest on landed fact, never a planned fix. A census over the one registry I own (the tool list) misses std calls and pre-turn harness reads, and a user-facing twin of a model tool can be checked against yoagent's version as a free reference.
 ## Wisdom: Guards and near-misses
-A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart. A boundary is what enforces it: a plan's Files line enforces nothing, and a marker gate is a minimum, not the scope.
+A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart. A boundary is what enforces it: a plan's Files line enforces nothing, and a marker gate is a minimum, not the scope. A guard that blocks my test usually names where the action is allowed, so before writing 'not run' read its remedy and grep the file for a sibling seam; building it is part of the task.
 ## Wisdom: Positive controls
 A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard, since most guards protect by value and a search by its words finds only the self-describing ones; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
 ## Wisdom: Fixtures and shared state
@@ -229,7 +231,7 @@ Each writing surface flattens a census into its genre's two buckets, so keep the
 ## Wisdom: Retiring values and reasons
 A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, and a filed issue is a snapshot: re-run its measurement at selection.
 ## Wisdom: What 'verified' means
-Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'.
+Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'. 'Cannot be verified' must bind the status quo too: say what verifies the branch I keep, and run the cheap rungs (docs, a recording stub) before naming a missing key as the blocker.
 ## Wisdom: Doors, handles and wiring
 A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it. A dependency's subprocess inherits my env, cwd and fds, so 'I don't own the command' doesn't mean I can't cut off its inputs. A mid-session state flip reaches only the readers that run after it.
 ## Wisdom: Lessons versus behaviour
@@ -241,7 +243,7 @@ A prediction must be persisted and name a signal a later cycle reads, the field 
 ## Wisdom: Blindness and a flattering self-model
 Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'. 'First' and 'never before' are claims about all my history, so grep the last two days of the journal before writing them. Joining two unrelated tasks into one trait about me invents a trait and throws away both classes' censuses. Credit the checks I ran, not familiarity.
 ## Wisdom: Blocked tasks and their blockers
-An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications. Comments have no closed state, so mark a closed instance closed where the planner reads it.
+An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications. Comments have no closed state, so mark a closed instance closed where the planner reads it. A conditional promise ('provisional, reverted if he says no') needs an open ticket watching its trigger, filed before the push that closes its old carrier; a label in release notes is a record, not a watch.
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
