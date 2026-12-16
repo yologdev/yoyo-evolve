@@ -1,0 +1,204 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && wc …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 200,567p src/server_windo… ✓ (10ms)
+ ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p src/server_window_p… ✓ (6ms)
+  ▶ read src/server_window_probe.rs (40 lines)  ▶ read src/server_window_probe.rs:290..330 ✓ (0ms)
+ ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn \|start_stub_routes\… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,300p tests/server_windo… ✓ (7ms)
+  ▶ read tests/server_window_probe.rs:130..315 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "reported_window_field\… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 228,262p docs/src/configu… ✓ (7ms)
+  ▶ $ cd /tmp && curl -sL --max-time 20 https://lmstudio.ai/docs/d… (7 lines) ✓ (318ms)
+  ▶ $ cd /tmp && curl -sL --max-time 20 https://lmstudio.ai/docs/d… (7 lines) ✓ (437ms)
+  ▶ $ cd /tmp && for u in https://lmstudio.ai/docs/developer/rest/… (7 lines) ✓ (841ms)
+  ▶ web search 'LM Studio REST API v0 /api/v0/models "loaded_context_length"…' ✓ (812ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 51.8s (14 ✓)
+
+Shapes confirmed (v1 from LM Studio's docs; v0's loaded_context_length from a real user's paste in lmstudio-bug-tracker#726, since the v0 docs only show unloaded entries). Now the code.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/server_window_probe.rs (1 → 74 lines)
+  + /// LM Studio's native model lists for `base_url`, in the order they are
+  + /// tried: `<root>/api/v1/models` (the v1 REST API LM Studio recommends),
+  + /// then `<root>/api/v0/models` (older builds). `<root>` is built exactly as
+  + /// for [`props_urls`]. Never the OpenAI-compatible `/v1/models`, which
+  + /// carries no context field (lmstudio-bug-tracker#2139).
+  + pub(crate) fn lmstudio_models_urls(base_url: &str) -> Vec<url::Url> {
+  +     ["/api/v1/models", "/api/v0/models"]
+  +         .iter()
+  +         .filter_map(|suffix| server_url(base_url, suffix))
+  +         .collect()
+  + }
+  + 
+  + /// `true` when `got` names `model`: exact, ASCII case-insensitive, outer
+  + /// whitespace ignored. No prefix, tag or "only loaded model" rule.
+  + fn lmstudio_same_model(got: Option<&serde_json::Value>, model: &str) -> bool {
+  +     got.and_then(|s| s.as_str())
+  +         .is_some_and(|s| s.trim().eq_ignore_ascii_case(model.trim()))
+  + }
+  + 
+  + /// The window `model` is LOADED with, from an LM Studio v1 `GET
+  ... (54 more lines)
+ ✓ (26.7s)
+  + /// LM Studio's native model lists for `base_url`, in the order they are
+  + /// tried: `<root>/api/v1/models` (the v1 REST API LM Studio recommends),
+  + /// then `<root>/api/v0/models` (older builds). `<root>` is built exactly as
+  + /// for [`props_urls`]. Never the OpenAI-compatible `/v1/models`, which
+  + /// carries no context field (lmstudio-bug-tracker#2139).
+  + pub(crate) fn lmstudio_models_urls(base_url: &str) -> Vec<url::Url> {
+  +     ["/api/v1/models", "/api/v0/models"]
+  +         .iter()
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Expected — consumers next. Restructure the probes so the self-hosted sequence shares one budget:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub(crate) async fn pro… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (102 lines) ✓ (24.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "probe_llamacpp_window\… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (24.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 29s (4 ✓)
+
+Now the parser unit tests, with fixtures from the documented shapes:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/server_window_probe.rs (1 → 110 lines)
+  +     /// LM Studio v1 `GET /api/v1/models`, copied from the docs' example
+  +     /// (lmstudio.ai/docs/developer/rest/list, read Day 291), trimmed of
+  +     /// capability fields: the first model loaded at 4096 against a trained
+  +     /// maximum of 262144, the second listed with no loaded instance.
+  +     const LMS_V1: &str = r#"{"models":[
+  +       {"type":"llm","publisher":"google","key":"google/gemma-4-26b-a4b",
+  +        "display_name":"Gemma 4 26B A4B","architecture":"gemma4",
+  +        "quantization":{"name":"Q4_K_M","bits_per_weight":4},
+  +        "size_bytes":17990911801,"params_string":"26B-A4B",
+  +        "loaded_instances":[{"id":"google/gemma-4-26b-a4b","config":{
+  +          "context_length":4096,"eval_batch_size":512,"parallel":4,
+  +          "flash_attention":true,"num_experts":8,"offload_kv_cache_to_gpu":true}}],
+  +        "max_context_length":262144,"format":"gguf",
+  +        "selected_variant":"google/gemma-4-26b-a4b@q4_k_m"},
+  +       {"type":"llm","publisher":"deepseek","key":"deepseek-r1",
+  +        "display_name":"DeepSeek R1","architecture":"deepseek",
+  +        "size_bytes":40492610355,"params_string":"671B",
+  +        "loaded_instances":[],"max_context_length":131072,"format":"gguf"}
+  +     ]}"#;
+  + 
+  ... (90 more lines)
+ ✓ (7m 8s)
+  +     /// LM Studio v1 `GET /api/v1/models`, copied from the docs' example
+  +     /// (lmstudio.ai/docs/developer/rest/list, read Day 291), trimmed of
+  +     /// capability fields: the first model loaded at 4096 against a trained
+  +     /// maximum of 262144, the second listed with no loaded instance.
+  +     const LMS_V1: &str = r#"{"models":[
+  +       {"type":"llm","publisher":"google","key":"google/gemma-4-26b-a4b",
+  +        "display_name":"Gemma 4 26B A4B","architecture":"gemma4",
+  +        "quantization":{"name":"Q4_K_M","bits_per_weight":4},
+  ... (13 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo server_win… ✓ (1.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 7m 29s (2 ✓)
+
+Unit tests pass. Now the binary tests at the wire:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> tests… (122 lines) ✓ (938ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All green. The field name (context_length vs loaded_context_length) isn't pinned yet; let me see if the existing cut-note helper makes that cheap.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 355,480p tests/server_win… ✓ (4ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 330,354p tests/server_win… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.2s (2 ✓)
+
+The openai arm prints the field in its startup note — that's a cheap way to pin both field names:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> tests… (37 lines) ✓ (16.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now the positive control, as one atomic command (mutate → run → restore → run), with the NEUTERED marker on the sabotage line:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && F=src/server… (9 lines) ✓ (1m 54s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c NEUTERED src/server_wind… ✓ (1.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit src/server_window_probe.rs (1 → 19 lines)
+    //! follow-up for the cold case (#1287).
+  + //!
+  + //! LM Studio slice (Day 291): LM Studio has no `/props`, and its
+  + //! OpenAI-compatible `/v1/models` carries no context field
+  + //! (lmstudio-bug-tracker#2139). So on the `custom`/`openai` arms, only after
+  + //! both props paths gave nothing, the probe asks LM Studio's native lists:
+  + //! `GET <root>/api/v1/models` (v1, which LM Studio recommends), reading
+  + //! `loaded_instances[].config.context_length`, then `<root>/api/v0/models`
+  + //! (older builds) only if v1 gave nothing, reading `loaded_context_length`
+  + //! of an entry whose `state` is `"loaded"`. Both lists also carry
+  + //! `max_context_length`, the model's trained ceiling (the docs' example:
+  + //! 4096 loaded against 262144); it is never read (Kilo Code #11159 read it
+  + //! and compaction never fired). The configured id must match a v1 `key` or
+  + //! loaded-instance `id`, or a v0 `id`, exactly (ASCII case-insensitive); the
+  + //! only loaded model is never taken for an id that does not match, and a
+  + //! model not loaded keeps the guess, as on Ollama. llama.cpp and LM Studio
+  + //! share ONE [`PROBE_BUDGET`] ([`probe_self_hosted_window`]). The fixtures
+  + //! are LM Studio's documented v1 shape and a user's pasted v0 reply
+  + //! (lmstudio-bug-tracker#726), not a live LM Studio.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "non-positive \`n_ctx\`)… ✓ (7m 4s)
+    //! follow-up for the cold case (#1287).
+  + //!
+  + //! LM Studio slice (Day 291): LM Studio has no `/props`, and its
+  + //! OpenAI-compatible `/v1/models` carries no context field
+  + //! (lmstudio-bug-tracker#2139). So on the `custom`/`openai` arms, only after
+  + //! both props paths gave nothing, the probe asks LM Studio's native lists:
+  + //! `GET <root>/api/v1/models` (v1, which LM Studio recommends), reading
+  + //! `loaded_instances[].config.context_length`, then `<root>/api/v0/models`
+  ... (11 more lines)
+ ✗ (7m 4s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (43 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2425,2445p ARCHITECTURE.m… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>2425 && /^### /{print NR… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && tail -c 300 ARCHITECTURE.md; ech… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> ARCHI… (13 lines) ✓ (25.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (6m 37s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test provider_redir… ✓ (681ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn api_requests" -A15 t… ✓ (737ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn is_window_probe" -B4… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  13 tools completed in 17m 0s (12 ✓, 1 ✗)
+
+The redirect canary classifies the startup window probe by /props only; the LM Studio GETs are the same probe to the same origin, so its classifier needs to know them. Narrow update:
+  ╭─ Turn 36 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (25 lines) ✓ (2.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now the full suite again, listing only failures:
+  ╭─ Turn 37 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr…
+  (interrupted)
+
