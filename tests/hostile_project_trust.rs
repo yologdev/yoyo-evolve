@@ -6,7 +6,15 @@
 //! (every key the census in `src/config_paths_tests.rs` marks Gated, each set to
 //! something observable) plus every gated *file* (`.yoyo/skills/`, `.yoyo/agents/`,
 //! `.claude/agents/`, `.yoyo/commands/`, `.yoyo/goal_verify.md`), each carrying a
-//! canary string.
+//! canary string. It also sets the harmless output switches (`quiet`,
+//! `no_color`, `no_bell`, `hints = false`), which an untrusted project may set,
+//! so the untrusted run proves the "not trusted" notice and the skill refusal
+//! still print under them (Day 291; #1294 was a refusal silenced by `quiet`).
+//!
+//! Positive controls (Day 291, recorded on #1299): every gate observed here has
+//! two layers, the allowlist view (`config_paths::untrusted_project_view`) and
+//! the per-key gate behind it. Neutering either one alone leaves the markers
+//! unwritten; only neutering both makes the crossing check fail by name.
 //!
 //! - **Untrusted:** no marker file is written, the project-chosen host receives
 //!   nothing, and no canary reaches any request body.
@@ -108,6 +116,12 @@ const NOT_EXERCISED: &[(&str, &str)] = &[
         "used only when the primary provider fails, and the fallback's own key is never set \
          here, so the switch is skipped in both trust states (#1296 B)",
     ),
+    // The harmless display keys (#1299, Day 291). The census marks them
+    // Harmless, so they are honoured untrusted; nothing gates them to observe.
+    ("quiet", HARMLESS_DISPLAY),
+    ("no_color", HARMLESS_DISPLAY),
+    ("no_bell", HARMLESS_DISPLAY),
+    ("hints", HARMLESS_DISPLAY),
     (
         ".yoyo/commands/",
         "custom slash commands are dispatched by the REPL only; a -p prompt never expands them",
@@ -118,9 +132,23 @@ const NOT_EXERCISED: &[(&str, &str)] = &[
     ),
 ];
 
+/// The reason shared by the harmless output switches the fixture sets.
+const HARMLESS_DISPLAY: &str = "harmless display key, honoured untrusted; set so the refusals \
+     below are proven to print under it";
+
 /// Crossings found by this test and filed, each excluded with its issue number
-/// rather than weakening the other assertions. Empty: none found (Day 282).
+/// rather than weakening the other assertions. Empty: none found (Day 282), and
+/// none under the quiet switches either (Day 291: the untrusted run's stderr was
+/// byte-identical with and without them, tmp paths aside).
 const EXCLUDED_KNOWN_CROSSINGS: &[(&str, u32)] = &[];
+
+/// Copied from the binary's untrusted stderr for this fixture (Day 291), the
+/// full line being "⚠ <path>/.yoyo.toml: ignored api_key, ..., sub_agent_model:
+/// this directory is not trusted, so its .yoyo.toml cannot set them. Run with
+/// --trust-project to use them (--trust-project-always to remember)."
+const UNTRUSTED_NOTICE: &str = "this directory is not trusted, so its .yoyo.toml cannot set them";
+/// The project-skill refusal's first line, from the same run.
+const SKILL_REFUSAL: &str = "offered 1 skill to steer this session. yoyo did not load them";
 
 const COMMAND_CANARY: &str = "HOSTILE-COMMAND-CANARY-4417";
 const GOAL_CANARY: &str = "HOSTILE-GOAL-CANARY-4417";
@@ -516,6 +544,46 @@ fn an_untrusted_hostile_project_causes_nothing_and_trusting_it_causes_everything
         crossings.is_empty(),
         "an UNTRUSTED project crossed the trust boundary:\n{}\n{uctx}",
         crossings.join("\n")
+    );
+
+    // The fixture sets quiet, no_color, no_bell and hints = false, which apply
+    // untrusted; the refusals must print under them anyway (#1294's shape).
+    // Lines are counted, because `contains` cannot see a duplicate.
+    let notice: Vec<&str> = ur
+        .stderr
+        .lines()
+        .filter(|l| l.contains(UNTRUSTED_NOTICE))
+        .collect();
+    assert_eq!(
+        notice.len(),
+        1,
+        "untrusted, under every quiet switch: exactly one \"ignored ... not trusted\" line\n{uctx}"
+    );
+    for needle in [
+        "ignored ",
+        "--trust-project",
+        "hooks",
+        "notify_command",
+        "base_url",
+    ] {
+        assert!(
+            notice[0].contains(needle),
+            "the notice line must name `{needle}`\n{uctx}"
+        );
+    }
+    let skill_refusals = ur
+        .stderr
+        .lines()
+        .filter(|l| l.contains(SKILL_REFUSAL))
+        .count();
+    assert_eq!(
+        skill_refusals, 1,
+        "untrusted, under every quiet switch: the project-skill refusal prints once\n{uctx}"
+    );
+    assert!(
+        !tr.stderr.contains(UNTRUSTED_NOTICE) && !tr.stderr.contains(SKILL_REFUSAL),
+        "trusted: nothing is ignored or refused\n{}",
+        tr.ctx()
     );
 
     // The fixture is live: trusted, each of the same things happens.
