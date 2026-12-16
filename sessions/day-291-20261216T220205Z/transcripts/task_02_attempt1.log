@@ -1,0 +1,95 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; wc -l… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,30p tests/hostile_proje… ✓ (21ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/tests/hostile_project_trust.rs (30 lines)  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/config_paths.rs:1128..1168 ✓ (0ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 6.0s (4 ✓)
+
+Now the existing unit tests around the view:
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1490,1600p src/config_pat… ✓ (704ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn gate_project\|is_tru… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3025,3125p src/cli.rs; gr… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for spec in "src/cli.rs:fn gate_… ✓ (42ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && time cargo test --lib 2>&1 | tai… ✓ (98ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && time cargo test --bins 2>&1 | ta… ✓ (2m 22s)
+  ▶ $ mkdir -p /tmp/ctl && cat > /tmp/ctl/control.py <<'EOF' (34 lines) ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 /tmp/ctl/control.py laye… ✓ (3m 3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 /tmp/ctl/control.py laye… ✓ (26.7s)
+  ▶ $ grep -n "panicked\|assert\|crossing\|marker" /tmp/ctl/layer1_view_e2e.log | head… ✓ (5ms)
+  ▶ $ cd /tmp/ctl && python3 - <<'EOF' (16 lines) ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 /tmp/ctl/control.py laye… ✓ (3m 16s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn record_sub_agent_mod… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "record_sub_agent_model… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2435,2460p src/tools.rs; … ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "recorded_or_empty\|eff… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn config_flag" -A8 src… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  17 tools completed in 10m 32s (17 ✓)
+
+Now add the seam test after untrusted_view_keeps_permissions_deny_and_drops_allow.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/config_paths_tests.rs (3 → 38 lines)
+        assert_eq!(kept_raw, deny_only, "nothing dropped: unchanged");
+        assert!(ignored.is_empty(), "{ignored:?}");
+  + }
+  + 
+  + /// #1299, layer 1 at its seam: `untrusted_view_keeps_exactly_the_harmless_keys`
+  + /// pins the view, but every session door reads the config through
+  + /// `apply_project_trust_view`. Day 291's control kept the view correct and made
+  + /// the seam return the unfiltered map and raw text: no unit test failed, and the
+  + /// hostile-project test stayed green on the per-key gates alone. This pins the
+  + /// seam: untrusted, what comes back holds exactly the Harmless keys.
+  + ///
+  + /// Only the untrusted half is called: the seam records `sub_agent_model` and the
+  + /// map into process-wide `OnceLock`s (first writer wins), and the filtered map
+  + /// holds no `sub_agent_model`, so recording it changes nothing another test
+  + /// reads. Values are `"v"`, which `config_flag` reads as unset, so the
+  + /// auto-watch refusal flag is not set either.
+  + #[test]
+  + fn apply_project_trust_view_untrusted_returns_exactly_the_harmless_keys() {
+  +     let raw: String = PROJECT_KEY_VERDICTS
+  +         .iter()
+  ... (18 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bins apply_project_… ✓ (7m 18s)
+        assert_eq!(kept_raw, deny_only, "nothing dropped: unchanged");
+        assert!(ignored.is_empty(), "{ignored:?}");
+  + }
+  + 
+  + /// #1299, layer 1 at its seam: `untrusted_view_keeps_exactly_the_harmless_keys`
+  + /// pins the view, but every session door reads the config through
+  + /// `apply_project_trust_view`. Day 291's control kept the view correct and made
+  + /// the seam return the unfiltered map and raw text: no unit test failed, and the
+  ... (13 more lines)
+ ✓ (7m 18s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 /tmp/ctl/control.py laye… ✓ (2m 58s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (18 lines) ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 820,880p src/agent_defs.r… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn .*trust\|fn gate\|fn… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "project_agents_grant\|… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "trusted" src/agent_dis… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 205,216p src/agent_dispat… ✓ (3ms)
+  ▶ $ cat > /tmp/ctl/layer2b.sh <<'EOF' (11 lines) ✓ (1.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 10m 49s (10 ✓)
+
+Meanwhile, read the rest of the hostile test file's header context I'll replace, and the neutered_guards test.
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "REGISTERED_MARKERS\|MAR… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sleep 420; cat /tmp/ctl/layer2.out ✓ (7m 0s)
+  ▶ $ sleep 540; cat /tmp/ctl/layer2.out | tail -n +7
+  (interrupted)
+

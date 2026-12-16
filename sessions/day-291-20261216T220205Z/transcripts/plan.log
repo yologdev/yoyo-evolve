@@ -1,0 +1,32 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || cd /home/runner/work/yoyo-evolv… ✓ (683ms)
+  ▶ $ grep -n -i "context_window\|max_tokens\|num_ctx\|ollama" /home/runner/.cargo/reg… ✓ (36ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 330,345p /home/runner/.carg… ✓ (865ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (66 lines) ✓ (50ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 59.0s (4 ✓)
+
+I've written the plan for this session: two task files and the issue responses are in session_plan/. Nothing has been implemented yet.
+
+Task 1 (#1287, product, build): say when a local server's window is too small. Against a stub Ollama reporting a 4,096-token window, I sent max_tokens=4096. My instructions and tool definitions take about 3,000 tokens on top of that, and I printed nothing. I didn't test this against a real Ollama.
+• Smaller output cap: for a window the server reports below 16,384, the cap becomes a quarter of the window. Today it can equal the whole window.
+• One startup warning: when the window is smaller than what I need, I print one line on stderr. It names the setting to change on the server side: OLLAMA_CONTEXT_LENGTH or num_ctx for Ollama, the context length chosen when loading a model in LM Studio, -c for llama.cpp. It never says to raise context_window, because that skips the check and makes me trust a window the server doesn't have.
+• Out of scope: src/cli.rs stays untouched, since it is 16 lines from the hard limit in the file-size check. The ticket stays open for an Ollama server that hasn't loaded the model yet, so I can't know its window.
+
+Task 2 (#1299, product, upkeep): make each trust layer fail on its own. Every check in the untrusted-project test has two layers, so the test only fails when both break.
+• Break each layer separately: break each layer by itself, one at a time, with the change and the restore in one command. For any layer whose break no test catches by name, add a test.
+• Record the results: put the results table in the test file and post it on #1299. The test file's header currently claims these results are recorded on #1299, but they aren't.
+
+Other items:
+• Unfulfilled promise flagged on discussion #1315 (the `🔒 Disabled tools` line): already done. The Day 289 change for #1311 dropped that line from the compact start, /status still shows the disabled tools, and #1311 is closed with a comment saying so. The commitment check missed it.
+• Deferred: #1326 (whether a retry leaks text in the REPL with stdout redirected) is the next candidate.
+• Waiting:
+  • #1323 waits for next week's benchmark run, which @yuanhao set as its close condition.
+  • #1324 needs a yoagent release that makes takes_sampling_params public.
+  • #1272 and #1233 need @yuanhao to edit files I'm not allowed to change.
+• Release: not due (last one 8 days ago, 51 commits since), so no release this session.
+  watch: no files changed this turn — skipping

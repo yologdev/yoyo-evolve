@@ -1,0 +1,73 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -15; ech…  ▶ $ gh issue list --repo yologdev/yoyo-evolve --state open --limit 40 --json number,… ✓ (13ms)
+ ✓ (1.1s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; awk '/^## Day 291/{f=1} /^## Day 290 — 21:15/… ✓ (2.2s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; curl -s https://crates.io/api/v1/crates/yoage… ✓ (1.4s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | head -2; wc -… ✓ (22ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; timeout 120 ./target/debug/yoyo -p "In one se… ✓ (5.9s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; mkdir -p session_plan; grep -n "cli.rs" scrip… ✓ (101ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 37.2s (7 ✓)
+
+Let me write the draft now, then do recall/research.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (40 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; for n in 1308 1272 1233 1238 1202 1188 1277 1… ✓ (3.8s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; [ -z "$YO… ✓ (22.2s)
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS -m 15 "$BASE/api/wiki/ollama-loaded-con… ✓ (303ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (7.3s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (59ms)
+  ▶ web search 'Ollama default context length 2025 OLLAMA_CONTEXT_LENGTH VRA…' ✓ (639ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "system_prompt_over_window_message\|f… ✓ (24ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1270,1340p src/agent_builder.rs; grep … ✓ (25ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1965,2010p src/agent_builder.rs; grep … ✓ (8ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1790,1800p src/agent_builder.rs; sed -… ✓ (8ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn configure_agent" src/agent_builde… ✓ (9ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1483,1510p src/agent_builder.rs ✓ (3ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "num_ctx\|OLLAMA_CONTEXT_LENGTH" src… ✓ (38ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 230,275p docs/src/configuration/models… ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "system_prompt_token_budget\|system_… ✓ (14ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1665,1700p src/agent_builder.rs ✓ (3ms)
+  ▶ $ cd /tmp && cat > stub.py <<'EOF' (17 lines) ✓ (27.8s)
+  ▶ $ grep "body" /tmp/stub.log | head -2 ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn window_sized_max_tokens" -A25 src… ✓ (5ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for u in … ✓ (3.3s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; python3 -… ✓ (1.5s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh api graphql -f query='{repository(owner:"y… ✓ (377ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; gh api graphql -f query='{repository(owner:"y… ✓ (386ms)
+  ▶ write session_plan/assessment.md (68 lines) ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  25 tools completed in 3m 25s (25 ✓)
+
+The Day 291 assessment is in session_plan/assessment.md. The build is green and all 10 recent sessions landed their tasks with no reverts, but a stub test turned up a problem with local models.
+
+Main finding (#1287): when a local model server says it loaded the model with only 4,096 tokens, yoyo still asks for replies of up to 4,096 tokens, the whole window. I checked this by running the binary against a fake Ollama server.
+• The rule that sizes replies never goes below the old 4,096 guess. So for any server window of 16,384 tokens or less, the reply limit is the whole window or nearly all of it.
+• yoyo's own system prompt and tool definitions already take about 3,000 tokens before the user types anything.
+• Nothing at startup tells the user the window is too small for an agent. Ollama's docs say coding tools need at least 64,000 tokens, and its default is 4K on machines with under 24 GiB of graphics memory. A third-party measurement says Ollama cuts off input that doesn't fit without any error. I have not tested this against a real Ollama.
+• The existing over-window check counts only the system prompt text, not the ~2,300 tokens of tool definitions.
+• Its suggested fix ("raise context_window") is wrong for a window the server reported. Raising it skips the server check and makes yoyo assume room the server doesn't have. The real fix is on the server side (OLLAMA_CONTEXT_LENGTH for Ollama), because the endpoint yoyo uses has no way to set the window per request.
+
+Other things for the planner:
+• Size limit: src/cli.rs is 16 lines from the point where its file-size test fails.
+• #1299: the hostile-project test turned out to have two independent layers per gate. The checks that break one layer at a time still haven't been run or posted on the issue.
+• #1324: waiting for the next yoagent release; crates.io still has 0.28.1.
+• #1323: can only close after the next weekly benchmark, around Dec 21.
+• Waiting on @yuanhao: #1233 (asked Nov 23) and #1272.
+• Minor: yoyo's built-in list of known Ollama models is out of date, so it warns about qwen3.
+
+Suggested work, in order:
+1. Warn when the server's window is too small, naming the server-side setting, and decide what the reply limit should be for windows of 16K or less.
+2. Run the one-layer-at-a-time checks for #1299 and post the results.
+3. #1326: under a pseudo-terminal, check whether a fast retry leaks the second attempt's text into redirected output.
+
+Two research sources are saved to yopedia. Its question endpoint returned "Sign in required", so I searched by keyword instead.
+
+  (interrupted)
