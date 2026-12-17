@@ -121,17 +121,19 @@ fn bash_runs_substitution_in_double_quotes_and_not_in_single() {
 pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     use super::SAFETY_CHECKS;
     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
-    // #1202 step 3: the rm, git-force, crontab, firewall and systemctl-mask
-    // families left
+    // #1202 step 3: the rm, git-force, crontab, firewall, systemctl-mask and
+    // permission-change families left
     // SAFETY_CHECKS for the argv check; each stays a census member after
     // it, in this order, keyed by its reason's opening words (git's reasons
-    // share none, so it takes the rest).
+    // share none, so it takes the rest; the permission family is keyed by its
+    // `chmod -R 777` reason, the first of its three found in safety.rs).
     const ARGV_FAMILIES: &[&str] = &[
         "Destructive command",
         "",
         "Crontab removal",
         "Firewall",
         "Masking system service",
+        "Recursive permission change",
     ];
     let argv_git = SAFETY_CHECKS.len() + 1;
     let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len() + ARGV_FAMILIES.len()];

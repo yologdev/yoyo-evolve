@@ -121,8 +121,8 @@ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
     commands.iter().find_map(|(src, lone_print)| {
         let words = split_words(src)?;
         match unwrap_wrappers(&words, depth) {
-            Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted)
-                .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted))
+            Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted, cmd)
+                .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted, cmd))
                 .or_else(|| nft_stdin_flush(&argv, cmd))
                 .map(Found::Match),
             Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
@@ -137,23 +137,26 @@ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
 /// `eval "$(…)"`) and whose words spell a recursive rm from an `rm` on:
 /// `eval "$(printf '%s %s %s' rm -rf ~)"`. A lone print command's output
 /// goes to the terminal, so `echo rm -rf /` alone is a mention.
-fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool) -> Option<String> {
+fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool, cmd: &str) -> Option<String> {
     if lone_print || !matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
         return None;
     }
     // Every family in `argv_reason` keys on its first word's program name,
     // so trying each suffix finds exactly the printed commands it knows.
-    (1..argv.len()).find_map(|k| argv_reason(&argv[k..], pwd_trusted))
+    (1..argv.len()).find_map(|k| argv_reason(&argv[k..], pwd_trusted, cmd))
 }
 
 /// Every argv family: recursive rm, git's history- and edit-discarding
-/// forms, `crontab -r`, a firewall flush or disable, then `systemctl mask`.
-fn argv_reason(argv: &[String], pwd_trusted: bool) -> Option<String> {
+/// forms, `crontab -r`, a firewall flush or disable, `systemctl mask`, then
+/// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
+/// line, read for paths when a runner hands chmod/chown its operands).
+fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
     rm_reason(argv, pwd_trusted)
         .or_else(|| git_reason(argv))
         .or_else(|| crontab_removes(argv).then(|| CRONTAB_REMOVAL_REASON.to_string()))
         .or_else(|| firewall_reason(argv).map(str::to_string))
         .or_else(|| systemctl_mask_reason(argv).map(str::to_string))
+        .or_else(|| permission_reason(argv, cmd))
 }
 
 /// The deleted text check's words, kept so the prompt reads the same.
@@ -436,6 +439,158 @@ fn crontab_removes(argv: &[String]) -> bool {
                 && a.starts_with('-')
                 && short_cluster_has(a, 'r', &['u', 'n', 'x'])
         })
+}
+
+/// The deleted text check's words, kept so the prompt reads the same.
+pub(super) const CHMOD_RECURSIVE_777_REASON: &str =
+    "Recursive permission change: 'chmod -R 777' makes everything world-writable";
+
+/// The deleted text check's second warning, word for word.
+pub(super) fn chmod_777_system_reason(dir: &str) -> String {
+    format!(
+        "Dangerous permission change: 'chmod 777' on system path '{dir}' makes it world-writable"
+    )
+}
+
+/// The deleted text check's third warning, word for word.
+pub(super) fn chown_recursive_system_reason(dir: &str) -> String {
+    format!("Recursive ownership change on system directory '{dir}'")
+}
+
+/// #1202 step 3, seventh slice (Day 292): `check_permission_changes` as an
+/// argv check. `chmod` (any path) with a world-writable mode (`777`, `0777`,
+/// `1777`, `a+rwx`) asks when it is recursive (`-R` in any short cluster,
+/// `--recursive`, before or after the mode), or when a file operand is a
+/// system directory; `chown` asks when recursive on a system directory.
+/// Like `systemctl`, the program is looked for anywhere in the argv, so a
+/// runner in front (`find /etc -exec chmod 777 {} +`, `xargs`, `ssh host`)
+/// still asks; behind a runner, or with no operand or a `{}` one (xargs and
+/// find supply the files), every word of `cmd` is read for a system path. A non-lone
+/// echo/printf is left to [`printed_rm`].
+fn permission_reason(argv: &[String], cmd: &str) -> Option<String> {
+    if matches!(argv.first().map(|p| base(p)), Some("echo" | "printf")) {
+        return None;
+    }
+    (0..argv.len()).find_map(|k| {
+        let chmod = match base(&argv[k]) {
+            "chmod" => true,
+            "chown" => false,
+            _ => return None,
+        };
+        let args = OwnerArgs::parse(chmod, &argv[k + 1..]);
+        // No operand, or `{}`: xargs or find supplies the files (the runner
+        // may already be stepped over, as `xargs` is), so read the line too.
+        let from_line = k > 0 || args.files.is_empty() || args.files.contains(&"{}");
+        let paths: Vec<&str> = match from_line {
+            false => args.files,
+            true => cmd
+                .split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
+                .filter(|w| !w.is_empty())
+                .collect(),
+        };
+        match chmod {
+            true if !args.first.is_some_and(world_writable_mode) => None,
+            true if args.recursive => Some(CHMOD_RECURSIVE_777_REASON.to_string()),
+            true => system_dir_among(&paths).map(chmod_777_system_reason),
+            false if args.recursive => system_dir_among(&paths).map(chown_recursive_system_reason),
+            false => None,
+        }
+    })
+}
+
+/// chmod's or chown's arguments as GNU getopt reads them: options anywhere
+/// before `--`, `first` is the MODE (chmod) or OWNER (chown) unless
+/// `--reference` stands in for it, `files` are the remaining operands.
+struct OwnerArgs<'a> {
+    recursive: bool,
+    first: Option<&'a str>,
+    files: Vec<&'a str>,
+}
+
+impl<'a> OwnerArgs<'a> {
+    fn parse(chmod: bool, args: &'a [String]) -> Self {
+        let (mut recursive, mut reference, mut dash_mode) = (false, false, false);
+        let (mut opts_done, mut skip_value) = (false, false);
+        let mut positional: Vec<&str> = Vec::new();
+        for a in args {
+            let name = a.split('=').next().unwrap_or(a);
+            if skip_value {
+                skip_value = false;
+            } else if opts_done || a == "-" || !a.starts_with('-') {
+                positional.push(a);
+            } else if a == "--" {
+                opts_done = true;
+            } else if a.starts_with("--") {
+                recursive |= long_flag(name, "--recursive");
+                let takes_value =
+                    long_flag(name, "--reference") || (!chmod && long_flag(name, "--from"));
+                reference |= long_flag(name, "--reference");
+                skip_value = takes_value && !a.contains('=');
+            } else if chmod && !a.chars().skip(1).all(|c| "cfvR".contains(c)) {
+                // GNU chmod reads `-w`, `-rwx`, `-777` as the MODE itself.
+                dash_mode = true;
+            } else {
+                recursive |= short_cluster_has(a, 'R', &[]);
+            }
+        }
+        let mut operands = positional.into_iter();
+        let first = match reference || dash_mode {
+            true => None,
+            false => operands.next(),
+        };
+        OwnerArgs {
+            recursive,
+            first,
+            files: operands.collect(),
+        }
+    }
+}
+
+/// A chmod MODE that grants everyone read, write and execute: octal ending
+/// in `777` (`777`, `0777`, `1777`), or a symbolic clause for all (`a`, or
+/// `u`, `g` and `o`) that adds or sets `rwx` (`a+rwx`, `ugo=rwX`).
+fn world_writable_mode(mode: &str) -> bool {
+    if mode.len() >= 3 && mode.chars().all(|c| ('0'..='7').contains(&c)) {
+        return mode.ends_with("777");
+    }
+    mode.split(',').any(|clause| {
+        let Some(op) = clause.find(['+', '=']) else {
+            return false;
+        };
+        let (who, perms) = (&clause[..op], &clause[op + 1..]);
+        let all = who.contains('a') || ['u', 'g', 'o'].iter().all(|c| who.contains(*c));
+        who.chars().all(|c| "ugoa".contains(c))
+            && all
+            && perms.chars().all(|c| "rwxXst".contains(c))
+            && perms.contains('r')
+            && perms.contains('w')
+            && perms.contains(['x', 'X'])
+    })
+}
+
+/// The first of [`CRITICAL_SYSTEM_DIRS`] (in its order, as the text check
+/// reported) that one of `paths` names.
+fn system_dir_among(paths: &[&str]) -> Option<&'static str> {
+    CRITICAL_SYSTEM_DIRS
+        .iter()
+        .copied()
+        .find(|dir| paths.iter().any(|p| names_system_dir(p, dir)))
+}
+
+/// Whether `path` is `dir` or under it. A plain absolute path is read from
+/// its root (`/usrdata`, `/home/me/lib/x` are not `/usr`, `/lib`); one with a
+/// `..`, a `$` or no leading `/` keeps the text check's reading: `dir`
+/// anywhere, ending at a path boundary (`../../etc`, `$ROOT/etc`, `./usr`).
+fn names_system_dir(path: &str, dir: &str) -> bool {
+    let t = collapse_slashes(path);
+    let plain_absolute = t.starts_with('/') && !t.contains('$') && !t.split('/').any(|c| c == "..");
+    if plain_absolute {
+        return t == dir
+            || t.strip_prefix(dir)
+                .is_some_and(|rest| rest.starts_with('/'));
+    }
+    t.match_indices(dir)
+        .any(|(i, _)| matches!(t.as_bytes().get(i + dir.len()), None | Some(b'/')))
 }
 
 /// #1202 step 3, second slice: a forced `git push` (`--force`, `-f` in any

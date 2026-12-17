@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
 /// and append it here.
 const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_oversized_command,
-    check_permission_changes,
     check_file_overwrites,
     check_fd_redirect,
     check_system_commands,
@@ -457,40 +456,6 @@ fn names_pwd_to_change_it(cmd: &str) -> bool {
         let read = pre.ends_with('$') || pre.ends_with("${");
         !read && !pre.ends_with(word) && !post.starts_with(word)
     })
-}
-
-/// Check for dangerous permission changes.
-fn check_permission_changes(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // chmod -R 777
-    if cmd.contains("chmod") && cmd.contains("-R") && cmd.contains("777") {
-        return Some(
-            "Recursive permission change: 'chmod -R 777' makes everything world-writable".into(),
-        );
-    }
-
-    // chmod 777 on system paths (even without -R, making a system dir world-writable is dangerous)
-    if cmd.contains("chmod") && cmd.contains("777") {
-        for dir in CRITICAL_SYSTEM_DIRS {
-            if cmd.contains(dir) {
-                return Some(format!(
-                    "Dangerous permission change: 'chmod 777' on system path '{dir}' makes it world-writable"
-                ));
-            }
-        }
-    }
-
-    // chown -R on system directories
-    if cmd.contains("chown") && cmd.contains("-R") {
-        for dir in CRITICAL_SYSTEM_DIRS {
-            if cmd.contains(dir) {
-                return Some(format!(
-                    "Recursive ownership change on system directory '{dir}'"
-                ));
-            }
-        }
-    }
-
-    None
 }
 
 /// Check for file overwrites via redirection to sensitive paths.
@@ -1008,7 +973,8 @@ fn check_pkill(cmd: &str, _cmd_lower: &str) -> Option<String> {
 
 /// Check for chmod/chown on critical system files (even without -R).
 ///
-/// The existing `check_permission_changes` only catches `chmod -R 777`.
+/// The `chmod -R 777` / `chown -R` family is `argv_checks::permission_reason`
+/// (it was the text check `check_permission_changes` until Day 292).
 /// This catches targeted permission changes on specific sensitive files.
 fn check_critical_file_permissions(cmd: &str, _cmd_lower: &str) -> Option<String> {
     let critical_files = [

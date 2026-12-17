@@ -681,3 +681,117 @@ fn systemctl_mask_reason_keeps_the_text_checks_words() {
         "Masking system service via systemctl: makes service permanently unstartable"
     );
 }
+
+/// #1202 step 3, seventh slice (Day 292): `check_permission_changes` as an
+/// argv check. Each row names the exact warning it must carry.
+const PERMISSION_MUST_FLAG: &[(&str, &str)] = &[
+    ("chmod -R 777 /", "R"),
+    ("chmod -R 777 /var/www", "R"),
+    ("sudo chmod -R 777 .", "R"),
+    ("chmod 777 -R .", "R"),
+    ("chmod -vR 777 dir", "R"),
+    ("chmod -Rv 0777 dir", "R"),
+    ("chmod --recursive 777 dir", "R"),
+    ("chmod --rec 777 dir", "R"),
+    ("chmod -R 1777 tmpdir", "R"),
+    ("chmod -R a+rwx dir", "R"),
+    ("chmod -R ugo=rwX dir", "R"),
+    ("chmod -R -- 777 dir", "R"),
+    ("/bin/chmod -R 777 x", "R"),
+    ("env -i chmod -R 777 x", "R"),
+    ("bash -c 'chmod -R 777 x'", "R"),
+    ("echo chmod -R 777 / | sh", "R"),
+    ("find . -type d -exec chmod -R 777 {} +", "R"),
+    ("ssh host chmod -R 777 /srv", "R"),
+    ("ls && chmod -R 777 x", "R"),
+    ("chmod 777 /etc", "/etc"),
+    ("chmod 777 /usr/local/bin", "/usr"),
+    ("chmod 0777 //var//log", "/var"),
+    ("chmod 777 /home/me/../../etc", "/etc"),
+    ("chmod 777 ../../opt", "/opt"),
+    ("chmod a+rwx /srv/data", "/srv"),
+    ("find /etc -exec chmod 777 {} +", "/etc"),
+    ("ls -d /boot/* | xargs chmod 777", "/boot"),
+    ("ls -d /bin/* | xargs -I{} chmod 777 {}", "/bin"),
+    ("chown -R root /lib64", "c/lib64"),
+    ("chown -R root /opt", "c/opt"),
+    ("chown -R root /etc", "c/etc"),
+    ("chown -R root /usr", "c/usr"),
+    ("chown -hR www-data:www-data /var/www", "c/var"),
+    ("chown --recursive me /srv", "c/srv"),
+    ("chown --from root me -R /bin", "c/bin"),
+    ("sudo chown -R me: /sbin/", "c/sbin"),
+];
+
+/// Near-misses: not world-writable, not recursive, not a system path, or
+/// the flag belongs to another command.
+const PERMISSION_MUST_PASS: &[&str] = &[
+    "chmod 755 -R dir",
+    "chmod -R 755 /usr/local/bin",
+    "chmod 644 README.md",
+    "chmod +x script.sh",
+    "chmod 777 file.txt",
+    "chmod 777 /usrdata",
+    "chmod 777 /home/me/project/lib/x",
+    "chmod 777 /etcd-data",
+    "chmod 777 x && ls -R",
+    "chmod -R 755 dir777",
+    "chmod --reference=ref -R dir",
+    "chmod -w -R dir",
+    "chmod o+w file",
+    "chown -R user:group ./mydir",
+    "chown me /usrdata",
+    "chown -R me /home/me/src",
+    "grep -R chmod 777 .",
+    "echo chmod -R 777 /",
+    "echo 'chmod -R 777 /'",
+    "man chmod",
+];
+
+fn permission_expected(tag: &str) -> String {
+    match tag {
+        "R" => CHMOD_RECURSIVE_777_REASON.to_string(),
+        t if t.starts_with('c') => chown_recursive_system_reason(&t[1..]),
+        dir => chmod_777_system_reason(dir),
+    }
+}
+
+#[test]
+fn permission_changes_are_judged_on_argv() {
+    let wrong: Vec<String> = PERMISSION_MUST_FLAG
+        .iter()
+        .filter_map(|(c, tag)| {
+            let want = permission_expected(tag);
+            let got = argv_check_command(c);
+            (got.as_deref() != Some(want.as_str())).then(|| format!("{c}: got {got:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "argv check missed:\n{}", wrong.join("\n"));
+    let flagged: Vec<(&str, String)> = PERMISSION_MUST_PASS
+        .iter()
+        .filter_map(|c| argv_check_command(c).map(|r| (*c, r)))
+        .collect();
+    assert!(flagged.is_empty(), "near-misses flagged: {flagged:?}");
+    for (c, _) in PERMISSION_MUST_FLAG {
+        assert!(crate::safety::analyze_bash_command(c).is_some(), "{c}");
+    }
+    for c in PERMISSION_MUST_PASS {
+        assert_eq!(crate::safety::analyze_bash_command(c), None, "{c}");
+    }
+}
+
+#[test]
+fn permission_reasons_keep_the_text_checks_words() {
+    assert_eq!(
+        CHMOD_RECURSIVE_777_REASON,
+        "Recursive permission change: 'chmod -R 777' makes everything world-writable"
+    );
+    assert_eq!(
+        chmod_777_system_reason("/etc"),
+        "Dangerous permission change: 'chmod 777' on system path '/etc' makes it world-writable"
+    );
+    assert_eq!(
+        chown_recursive_system_reason("/usr"),
+        "Recursive ownership change on system directory '/usr'"
+    );
+}
