@@ -274,6 +274,114 @@ fn message_value_ranges(node: tree_sitter::Node, src: &str) -> Vec<(usize, usize
     said
 }
 
+/// #1330: bytes of `cmd` that are the bodies of quoted heredocs (`<<'EOF'`,
+/// `<<"EOF"`, `<<\EOF`) fed to a known data command, which no check reads
+/// as commands, so the analysis limit does not count them. A parse issue
+/// is 0 (count everything). Exempt only when all of these hold, else the
+/// body counts (fail closed):
+/// - the body has no expansion in it (a quoted delimiter guarantees that),
+/// - nothing else on the line takes the data: no `| next`, and a file
+///   redirect only to a plain word (`> >(sh)` runs what it gets),
+/// - the consumer is in [`is_data_consumer`]'s list, at top level (a
+///   `program`/`list` child), or is a bare `cat` inside a `$(…)` that is a
+///   git commit / gh message value ([`message_value_ranges`]).
+pub(crate) fn data_heredoc_body_bytes(cmd: &str) -> usize {
+    let mut total = 0;
+    let _ = walk_nodes(cmd, &["heredoc_redirect"], &mut |_, node| {
+        let mut cursor = node.walk();
+        let kids: Vec<_> = node.named_children(&mut cursor).collect();
+        let quoted = kids.iter().any(|k| {
+            k.kind() == "heredoc_start"
+                && k.utf8_text(cmd.as_bytes())
+                    .is_ok_and(|t| t.contains(['\'', '"', '\\']))
+        });
+        let only_data = kids.iter().all(|k| match k.kind() {
+            "heredoc_start" | "heredoc_end" => true,
+            "heredoc_body" => k.named_child_count() == 0,
+            "file_redirect" => k
+                .child_by_field_name("destination")
+                .is_some_and(|d| d.kind() == "word"),
+            _ => false,
+        });
+        let fed_to_data = node
+            .parent()
+            .filter(|p| p.kind() == "redirected_statement")
+            .is_some_and(|stmt| heredoc_consumer_is_data(stmt, cmd));
+        if quoted && only_data && fed_to_data {
+            total += kids
+                .iter()
+                .filter(|k| k.kind() == "heredoc_body")
+                .map(|k| k.byte_range().len())
+                .sum::<usize>();
+        }
+    });
+    total
+}
+
+/// `stmt` (a `redirected_statement`) hands its heredoc to a data command
+/// whose output nothing runs (see [`data_heredoc_body_bytes`]).
+fn heredoc_consumer_is_data(stmt: tree_sitter::Node, src: &str) -> bool {
+    // `git add -A && git commit -F - <<'EOF'` parses as one statement whose
+    // body is the list; bash hands the heredoc to the list's last command.
+    let mut body = stmt.child_by_field_name("body");
+    while let Some(list) = body.filter(|b| b.kind() == "list") {
+        body = list.named_child(list.named_child_count().saturating_sub(1));
+    }
+    let Some(body) = body.filter(|b| b.kind() == "command") else {
+        return false;
+    };
+    let mut cursor = body.walk();
+    let words: Vec<&str> = body
+        .named_children(&mut cursor)
+        .take_while(|w| !w.kind().ends_with("redirect"))
+        .map(|w| match w.kind() {
+            // A prefix assignment (`GIT_EDITOR=sh git …`) is not a word.
+            "command_name" | "word" => w.utf8_text(src.as_bytes()).unwrap_or("\0"),
+            _ => "\0",
+        })
+        .collect();
+    match stmt.parent().map(|p| p.kind()) {
+        Some("program" | "list") => is_data_consumer(&words),
+        // `git commit -m "$(cat <<'EOF' … EOF)"`: the substitution holds only
+        // this statement and is a message value of its command.
+        Some("command_substitution") => {
+            let Some(subst) = stmt.parent() else {
+                return false;
+            };
+            let command = match subst.parent() {
+                Some(s) if s.kind() == "string" => s.parent(),
+                other => other,
+            };
+            words == ["cat"]
+                && subst.named_child_count() == 1
+                && command.is_some_and(|c| {
+                    message_value_ranges(c, src)
+                        .iter()
+                        .any(|&(s, e)| s <= subst.start_byte() && subst.end_byte() <= e)
+                })
+        }
+        _ => false,
+    }
+}
+
+/// The allowlist for #1330: commands that read a heredoc as data. Exact
+/// names only (a path or wrapper is not one); git only for `commit`/`apply`
+/// after its global options, gh only for its builtin message commands.
+fn is_data_consumer(words: &[&str]) -> bool {
+    match words {
+        ["cat" | "tee", ..] => true,
+        ["git", args @ ..] => {
+            let mut i = 0;
+            while args.get(i).is_some_and(|w| w.starts_with('-')) {
+                i += 1 + usize::from(crate::safety::GIT_GLOBAL_VALUE_OPTS.contains(&args[i]));
+            }
+            matches!(args.get(i), Some(&("commit" | "apply")))
+        }
+        ["gh", sub, ..] => GH_MESSAGE_COMMANDS.contains(sub),
+        _ => false,
+    }
+}
+
 /// The whole of `cmd` is one `echo`/`printf` command (#1196): its quoted
 /// literal text is a mention, so the raw-text pass reads it quote-stripped.
 pub(crate) fn lone_print_command(cmd: &str) -> bool {

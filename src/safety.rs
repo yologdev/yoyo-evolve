@@ -114,9 +114,20 @@ pub fn analyze_bash_command(command: &str) -> Option<String> {
 /// [`analyze_bash_command`] for a command that runs in `cwd` (`None`: unknown).
 pub fn analyze_bash_command_in(command: &str, cwd: Option<&std::path::Path>) -> Option<String> {
     let cmd = command.trim();
+    // #1330: the size verdict is taken once, on the whole command. One that
+    // fits only because its data heredoc bodies are not counted skips the
+    // length check (SAFETY_CHECKS[0]) on the texts derived from it, which
+    // still hold those bodies (a `(` in the prose even splits them apart).
+    if let Some(why) = oversized_command_reason(cmd) {
+        return Some(why);
+    }
+    let checks = match cmd.len() > MAX_ANALYZABLE_COMMAND_BYTES {
+        true => &SAFETY_CHECKS[1..],
+        false => SAFETY_CHECKS,
+    };
     let check = |c: &str| {
         let lower = c.to_lowercase();
-        SAFETY_CHECKS.iter().find_map(|f| f(c, &lower))
+        checks.iter().find_map(|f| f(c, &lower))
     };
     // #1193: a trigger glued to `$(`, `(`, `)` or a backtick slips the token
     // anchors, so each subshell piece (quotes stripped) is checked on its own.
@@ -192,27 +203,66 @@ const SYSTEM_TARGET_PATHS: &[&str] = &[
     "/etc/cron",
 ];
 
-/// Commands longer than this always fail closed, regardless of content.
+/// Commands longer than this fail closed, regardless of content.
 ///
 /// Pattern matching over huge payloads is unreliable: a destructive operation
 /// can hide anywhere inside a 10k+ character blob (encoded scripts, giant
 /// heredocs, generated one-liners), and the per-pattern checks below were
 /// never designed to reason about that much surface. Legitimate interactive
-/// commands are never this long, so the false-positive cost is near zero.
+/// commands are rarely this long, so the false-positive cost is small.
 /// The threshold compares byte length (`.len()`) — a conservative proxy for
 /// character count — and does no slicing, so there is no char-boundary risk
 /// with multi-byte UTF-8 (#250).
+///
+/// #1330: what is counted is the text the checks analyse as commands: the
+/// whole command minus the bodies of quoted heredocs fed to a data command
+/// (`git commit -F - <<'EOF'`, `cat`/`tee`, `gh pr create --body-file -`;
+/// the rule and allowlist are `bash_parse::data_heredoc_body_bytes`). Such a
+/// body is input, never run, so a long commit message is not refused. An
+/// unquoted heredoc (bash expands `$(…)` in it), a body fed to an
+/// interpreter or an unlisted tool (`psql`), and a parse issue all count.
+/// Superseded claim, recorded rather than erased: this comment said
+/// "Legitimate interactive commands are never this long"; a long commit
+/// message through a heredoc is exactly that, and was refused (#1330).
 const MAX_ANALYZABLE_COMMAND_BYTES: usize = 10_000;
 
-/// Fail closed on commands too large to analyze reliably.
+/// #1330: the outer ceiling on the raw length. The exemption above lets the
+/// checks run over a long data body; past this many bytes the command is
+/// refused as before, so analysis cost stays bounded (~1 MB of text).
+const MAX_EXEMPT_COMMAND_BYTES: usize = 1_000_000;
+
+/// Fail closed on text too large to analyze reliably. Every text the passes
+/// derive from a command runs through this (it is `SAFETY_CHECKS[0]`); the
+/// whole command's verdict, with the #1330 exemption, is
+/// [`oversized_command_reason`], and a command it lets through skips this.
 fn check_oversized_command(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    if cmd.len() > MAX_ANALYZABLE_COMMAND_BYTES {
-        return Some(format!(
-            "Oversized command: {} bytes exceeds the {MAX_ANALYZABLE_COMMAND_BYTES}-byte analysis limit — too large to check reliably, failing closed",
-            cmd.len()
-        ));
+    (cmd.len() > MAX_ANALYZABLE_COMMAND_BYTES).then(|| oversized_message(cmd.len(), cmd.len()))
+}
+
+fn oversized_message(counted: usize, raw: usize) -> String {
+    let of = match counted == raw {
+        true => String::new(),
+        false => {
+            format!(" ({raw} in all; quoted heredoc bodies fed to a data command are not counted)")
+        }
+    };
+    format!(
+        "Oversized command: {counted} bytes{of} exceeds the {MAX_ANALYZABLE_COMMAND_BYTES}-byte analysis limit — too large to check reliably, failing closed"
+    )
+}
+
+/// The whole command's size verdict (#1330): the raw length up to the limit
+/// passes; past the ceiling it is refused; between them the bytes left once
+/// data heredoc bodies are discounted must fit the limit.
+fn oversized_command_reason(cmd: &str) -> Option<String> {
+    if cmd.len() <= MAX_ANALYZABLE_COMMAND_BYTES {
+        return None;
     }
-    None
+    if cmd.len() > MAX_EXEMPT_COMMAND_BYTES {
+        return Some(oversized_message(cmd.len(), cmd.len()));
+    }
+    let counted = cmd.len() - crate::bash_parse::data_heredoc_body_bytes(cmd);
+    (counted > MAX_ANALYZABLE_COMMAND_BYTES).then(|| oversized_message(counted, cmd.len()))
 }
 
 /// Check for file-descriptor manipulation forms that can smuggle destructive
@@ -4550,6 +4600,9 @@ mod read_guard_delete_tests;
 #[path = "safety_git_glued_tests.rs"]
 mod safety_git_glued_tests;
 
+#[cfg(test)]
+#[path = "safety_oversized_tests.rs"]
+mod safety_oversized_tests;
 #[path = "safety_rm_parent.rs"]
 pub(crate) mod safety_rm_parent;
 #[cfg(test)]
