@@ -18,8 +18,11 @@
 //! loaded yet) lists nothing for it; Ollama's own launcher would load the
 //! model with an empty generate to measure, but a startup probe must not
 //! cost a model load, so cold means "record nothing" and the guess stays,
-//! exactly as before. A lazy re-probe after the first reply is the
-//! follow-up for the cold case (#1287).
+//! exactly as before. Day 292: after the first completed reply in the REPL
+//! the model IS loaded, with the window `/v1` used, so `/api/ps` is read once
+//! more ([`reprobe_ollama_after_first_reply`]) and the agent is rebuilt for
+//! the next turn ([`apply_window_read_after_first_reply`]). A `-p` run has no
+//! next turn, so a cold `-p` run still runs on the guess.
 //!
 //! LM Studio slice (Day 291): LM Studio has no `/props`, and its
 //! OpenAI-compatible `/v1/models` carries no context field
@@ -491,6 +494,115 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
     }
 }
 
+/// #1287 cold Ollama: the second `/api/ps` read, without the global. Asks
+/// only on the `ollama` arm and only where [`should_probe`] holds (no user
+/// window or cap, an id with no preset); every other case sends nothing.
+/// Returns the base URL the window is keyed by, and the window.
+async fn reread_cold_ollama(
+    provider: &str,
+    model: &str,
+    base_url: Option<&str>,
+    api_key: &str,
+    user_max_tokens: Option<u32>,
+    user_context_window: Option<u32>,
+) -> Option<(String, u32)> {
+    if provider != "ollama" {
+        return None;
+    }
+    let url = probe_base_url(provider, base_url)?;
+    if !should_probe(
+        provider,
+        model,
+        Some(&url),
+        user_max_tokens,
+        user_context_window,
+    ) {
+        return None;
+    }
+    let n = probe_ollama_window(&url, model, api_key).await?;
+    Some((url, u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
+/// After the first completed reply, read a cold Ollama server's window once
+/// more: the reply loaded the model, so `/api/ps` now lists it with the
+/// window it really runs (no load, no VRAM). Records it where
+/// [`probe_and_record`] does, so every reader ([`server_window_for_arm`],
+/// the window-sized cap) sees it. `None`, with no request, when startup
+/// already recorded a window or the re-read does not apply.
+pub(crate) async fn reprobe_ollama_after_first_reply(
+    config: &crate::agent_builder::AgentConfig,
+) -> Option<u32> {
+    if SERVER_WINDOW.get().is_some() {
+        return None;
+    }
+    let (url, n) = reread_cold_ollama(
+        &config.provider,
+        &config.model,
+        config.base_url.as_deref(),
+        &config.api_key,
+        config.max_tokens,
+        config.context_window,
+    )
+    .await?;
+    SERVER_WINDOW
+        .set((url, n, "context_length", ServerKind::Ollama))
+        .ok()?;
+    Some(n)
+}
+
+/// The one stderr line for a window read after the first reply. `cap` is the
+/// output cap the rebuilt agent sends (`None` if it was not window-sized);
+/// with `external_servers` connected the agent is NOT rebuilt (a rebuild
+/// drops MCP/OpenAPI connections), so the line says when it applies instead.
+pub(crate) fn window_after_first_reply_note(
+    model: &str,
+    window: u32,
+    cap: Option<u32>,
+    external_servers: u32,
+    plain: bool,
+) -> String {
+    let mark = if plain { "note:" } else { "ℹ" };
+    let shown = crate::cli::sanitize_for_display(model);
+    let head = format!("{mark} Ollama loaded {shown}: its window is {window} tokens");
+    if external_servers > 0 {
+        let servers = crate::format::pluralize(external_servers as usize, "server", "servers");
+        return format!(
+            "{head}; restart yoyo to use it (rebuilding now would disconnect \
+             {external_servers} MCP/OpenAPI {servers})"
+        );
+    }
+    match cap {
+        Some(cap) => format!("{head}; output cap is now {cap}"),
+        None => format!("{head}; it applies from the next turn"),
+    }
+}
+
+/// REPL wiring for the cold-Ollama re-read: run [`reprobe_ollama_after_first_reply`]
+/// and, when it finds a window, rebuild `agent` (history kept) so the next
+/// turn uses the window-sized cap, the window for compaction and the
+/// small-window notes, exactly as a warm start would have. Call once.
+pub(crate) async fn apply_window_read_after_first_reply(
+    config: &crate::agent_builder::AgentConfig,
+    agent: &mut yoagent::agent::Agent,
+    external_servers: u32,
+) {
+    let Some(window) = reprobe_ollama_after_first_reply(config).await else {
+        return;
+    };
+    if external_servers == 0 {
+        config.rebuild_preserving_messages(agent);
+    }
+    let cap = match crate::model_limits_note::output_cap_source_for(&config.model) {
+        Some(crate::model_limits_note::OutputCapSource::FromServerWindow { cap, .. }) => Some(cap),
+        _ => None,
+    };
+    let plain = crate::format::is_plain_output();
+    eprintln!(
+        "{}",
+        window_after_first_reply_note(&config.model, window, cap, external_servers, plain)
+    );
+}
+
 /// A loopback port where a connect is refused, held for as long as the guard
 /// lives. The unit-test twin of `tests/support/held_port.rs` (src/ tests
 /// cannot reach tests/support), same technique and the same reasons (#1317):
@@ -836,6 +948,120 @@ mod tests {
         let tls = Some("https://llm.example.com/v1");
         assert!(should_probe("custom", "zz-local", tls, None, None));
         assert!(should_probe("openai", "zz-local", tls, None, None));
+    }
+
+    /// A stub `/api/ps` that answers the `i`-th request with `bodies[i]`
+    /// (the last body repeats) and records every request line.
+    fn start_ps_stub(bodies: Vec<String>) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind stub");
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let store = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let n = {
+                    let mut s = store.lock().unwrap();
+                    s.push(request_line.trim_end().to_string());
+                    s.len()
+                };
+                let body = &bodies[(n - 1).min(bodies.len() - 1)];
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (port, seen)
+    }
+
+    /// #1287 cold Ollama: at startup `/api/ps` lists nothing (the model is
+    /// not loaded); after the first reply it lists the model with the
+    /// window it was loaded with, and the re-read returns exactly that.
+    #[tokio::test]
+    async fn cold_ollama_window_is_read_after_the_first_reply() {
+        let loaded = ps(&[("qwen3:8b", "qwen3:8b", "8192")]);
+        let (port, seen) = start_ps_stub(vec!["{\"models\":[]}".to_string(), loaded]);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        // Startup: cold, nothing to record.
+        assert_eq!(probe_ollama_window(&base, "qwen3:8b", "").await, None);
+        // After the first reply: loaded, the window is read.
+        let got = reread_cold_ollama("ollama", "qwen3:8b", Some(&base), "", None, None).await;
+        assert_eq!(got, Some((base.clone(), 8192)));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec!["GET /api/ps HTTP/1.1", "GET /api/ps HTTP/1.1"],
+            "only /api/ps may be asked, once per read"
+        );
+    }
+
+    /// The near-misses that must send nothing: a user window, a user cap,
+    /// and an arm that is not Ollama (a llama.cpp/LM Studio window is read
+    /// at startup or not at all).
+    #[tokio::test]
+    async fn the_re_read_sends_nothing_where_it_does_not_apply() {
+        let loaded = ps(&[("qwen3:8b", "qwen3:8b", "8192")]);
+        let (port, seen) = start_ps_stub(vec![loaded]);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let url = Some(base.as_str());
+        let m = "qwen3:8b";
+        assert_eq!(
+            reread_cold_ollama("ollama", m, url, "", None, Some(4096)).await,
+            None
+        );
+        assert_eq!(
+            reread_cold_ollama("ollama", m, url, "", Some(2048), None).await,
+            None
+        );
+        assert_eq!(
+            reread_cold_ollama("custom", m, url, "", None, None).await,
+            None
+        );
+        assert_eq!(
+            reread_cold_ollama("openai", m, url, "", None, None).await,
+            None
+        );
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "{:?}",
+            seen.lock().unwrap()
+        );
+        // Positive control on the same stub: the applicable case does ask.
+        let got = reread_cold_ollama("ollama", m, url, "", None, None).await;
+        assert_eq!(got, Some((base.clone(), 8192)));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_note_names_the_window_and_the_cap_or_why_it_waits() {
+        let applied = window_after_first_reply_note("qwen3:8b", 8192, Some(4096), 0, false);
+        assert_eq!(
+            applied,
+            "ℹ Ollama loaded qwen3:8b: its window is 8192 tokens; output cap is now 4096"
+        );
+        let plain = window_after_first_reply_note("qwen3:8b", 8192, Some(4096), 0, true);
+        assert!(plain.starts_with("note: Ollama loaded"), "{plain}");
+        assert!(plain.is_ascii(), "{plain}");
+        let waits = window_after_first_reply_note("qwen3:8b", 8192, None, 2, false);
+        assert_eq!(
+            waits,
+            "ℹ Ollama loaded qwen3:8b: its window is 8192 tokens; restart yoyo to use it \
+             (rebuilding now would disconnect 2 MCP/OpenAPI servers)"
+        );
     }
 
     #[tokio::test]

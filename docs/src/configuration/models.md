@@ -251,8 +251,15 @@ loaded with (Ollama's VRAM-based default or `OLLAMA_CONTEXT_LENGTH`); yoyo takes
 name matches your model (`qwen3` matches `qwen3:latest`) and uses it like a window you gave, and
 the cut-off warning says "(context_length = N)". It never asks `/api/show`, whose number is the
 model's trained maximum, not what is loaded, and never loads a model to find out: if the model is
-not loaded yet when yoyo starts (a cold server), nothing is recorded and the 4,096 guess stays, so
-run a prompt in Ollama first or give `--context-window`.
+not loaded yet when yoyo starts (a cold server), nothing is recorded at startup. In the REPL, yoyo
+asks `/api/ps` once more after the first reply, when Ollama has loaded the model, and from the next
+turn on uses that window exactly as if it had been there at startup; it prints one line on stderr,
+for example `ℹ Ollama loaded qwen3:8b: its window is 8192 tokens; output cap is now 2048`. The
+first reply of a cold session still runs on the 4,096 guess. A single `-p` prompt has no next turn,
+so a cold `-p` run keeps the guess: run a prompt in Ollama first or give `--context-window`. If
+MCP or OpenAPI servers are connected, the REPL does not apply the window mid-session (rebuilding
+the agent would disconnect them); the line says so, and the next start reads it while Ollama keeps
+the model loaded.
 
 **LM Studio is asked through its native model list** (provider `custom` or `openai` with a
 `base_url` such as `http://localhost:1234/v1`, same conditions). LM Studio has no `/props`, so
@@ -284,9 +291,10 @@ that is where the window is decided:
 
 Raising yoyo's `context_window` is not the fix here: it skips the probe and makes yoyo plan for a
 window the server does not have. The same server setting is named when the system prompt alone
-overflows a probed window. A cold Ollama server (no model loaded yet) gets no warning: the window
-it will load the model with is its VRAM-tier default (4,096 below 24 GiB of VRAM), and yoyo cannot
-learn it before the model is loaded.
+overflows a probed window. A cold Ollama server (no model loaded yet) gets no warning at startup:
+the window it will load the model with is its VRAM-tier default (4,096 below 24 GiB of VRAM), and
+yoyo cannot learn it before the model is loaded. In the REPL the warning can still come, once,
+after the first reply, when the window is read.
 
 `deepseek` has one
 preset for the whole provider, so it is not warned about. `anthropic` ids without a preset (for

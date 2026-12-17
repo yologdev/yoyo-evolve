@@ -1007,6 +1007,8 @@ pub async fn run_repl(
     let mut session_total = Usage::default();
     let session_start = Instant::now();
     let mut turn_count: usize = 0;
+    // #1287: a cold Ollama server's window is read once, after a reply.
+    let mut window_reread_done = false;
     let mut turns_since_slash_command: usize = 0;
     let mut last_input: Option<String> = None;
     let mut last_error: Option<String> = None;
@@ -1372,6 +1374,16 @@ pub async fn run_repl(
             spawn_tracker: &spawn_tracker,
         })
         .await;
+        if !window_reread_done && outcome.last_api_error.is_none() {
+            window_reread_done = true;
+            let servers = repl_config.mcp_count + repl_config.openapi_count;
+            crate::server_window_probe::apply_window_read_after_first_reply(
+                agent_config,
+                agent,
+                servers,
+            )
+            .await;
+        }
 
         // ── Auto-continue: if the model stopped mid-work, send a follow-up ──
         {
