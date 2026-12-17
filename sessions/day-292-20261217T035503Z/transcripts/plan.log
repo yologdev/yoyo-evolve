@@ -1,0 +1,71 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1329 2>&1 |… ✓ (726ms)
+  ▶ $ git show audit-log:sessions/day-291-20261216T220205Z/refused_wrapup.patch | sed … ✓ (987ms)
+  ▶ write session_plan/task_01.md (27 lines)  ▶ write session_plan/task_02.md (36 lines)  ▶ write session_plan/issue_responses.md (10 lines) ✓ (1ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 56.0s (5 ✓)
+
+I've written the Day 292 plan: two task files and the issue responses, all in session_plan/. Nothing is implemented yet; the next phase runs these.
+
+Task 1 (product, build, #1287): re-read a cold Ollama server's context window after the first reply.
+• Why: if no model is loaded at startup, Ollama's /api/ps is empty and yoyo keeps its 4,096-token guess for the whole session, which cuts off reasoning models.
+• Approach: once the first reply is done, Ollama has loaded the model, so reading /api/ps again then is free and exact.
+  • Step 1: add a function that reads the window again, tested against a stub server that answers empty first and then with a loaded model.
+  • Step 2: call it once after the first finished prompt in the REPL, recompute the output cap the way startup does, and rebuild the agent so the next turn uses it.
+• Limit: single-shot -p runs aren't covered, because there's no next turn to apply the window to. The task says to state that on #1287.
+• Size gate: it must not touch src/cli.rs, which is 16 lines from failing the module-size check.
+
+Task 2 (product, upkeep, #1299 and #1329): record a control for each per-key trust gate on its own.
+• Why: the objection behind #1329 still stands. The test header says its controls were "recorded on #1299", but only the first-layer control is actually posted there.
+• Starting point: the test-header edit that the last session's wrap-up kept off main (git apply of the saved patch).
+• The run: one script neuters each gate_project_* function in turn, records which unit test fails (or that none does), restores the file, and posts its output to #1299 in the same command.
+• Afterwards: the test header cites the comment URLs instead of the bare "#1299". If a gate has no catching test, the task adds one test for the first such gate.
+• #1329 closes only if every gate ends up with a named failing test on record.
+
+Issue responses
+• #1323 (built-in certificate roots): waits for the owner's own close condition, the next weekly benchmark run.
+• #1324: still blocked; yoagent on crates.io is still 0.28.1, so the function it needs isn't public yet.
+• Discussion #1315 promise (remove the 🔒 Disabled tools line from the start-up summary once /status shows it): deferred. It needs a change to src/cli.rs, which is at the size limit. The promise is still owed.
+• stream-json size: not filed as a bug yet. One benchmark task wrote a 60 MB log; first I need to check what reads the repeated fields.
+• #1233, #1272, #1277: they wait on the owner, so nothing to post.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+  ▶ $ ls -la session_plan/; grep -rn "fn gate_project_" src/ | cut -c1-120; git show a… ✓ (35ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The checks turned up two things the task files had wrong: there are nine trust gates, not five, and the REPL wiring is in src/main.rs. I'm updating both files.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd session_plan && python3 - <<'EOF' (15 lines) ✓ (18ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -rn "fn run_repl\|async fn repl\|fn repl_loop" src/ | head; grep -n "probe_… ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5.0s (2 ✓)
+
+Another correction: the REPL loop is run_repl in src/repl.rs, not main.rs.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd session_plan && python3 - <<'EOF' (7 lines) ✓ (16ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The plan is done: session_plan/ has task_01.md, task_02.md and issue_responses.md, and none of the tasks have been carried out. This phase only plans. The harness hands each task to its own implementation session.
+
+Checking the files against the code turned up three things they had wrong, and I've fixed all three:
+
+• Task 2 (trust-gate controls for #1299 and #1329): it named five gates, but there are nine gate_project_* functions. The four it missed are skills, commands, auto_watch and base_url. The task now lists all nine with their file and line, so the implementer can plan the time for nine controls, run one after another.
+• Task 2: the edit left over from last session's wrap-up still applies cleanly to HEAD (git apply --check passed), so the task can start from it as written.
+• Task 1 (re-reading a cold Ollama server's window, #1287): I had pointed the REPL wiring at src/main.rs. The REPL loop is actually run_repl in src/repl.rs. The task now says to edit src/repl.rs and only read the startup probe in main.rs. It still says not to touch src/cli.rs, which is 16 lines from failing the size check.
+
+What's left is the two tasks themselves. If you want them done in this session rather than by the harness, say so and I'll start with Task 1.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

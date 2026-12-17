@@ -1,0 +1,6 @@
+Verdict: PASS
+Reason: The header now cites real comment URLs in a layer table instead of "recorded on #1299". I fetched comment 7794115956: it holds a 9-row gate table with a named failing unit test for every gate, no NONE, and 9 "restored: cmp identical" lines, so no unit test was needed. Cleanup: #1329 is still OPEN, although the task says to close it once every gate has a test, and the commit body has no "Part of #1299 (not closing)" line.
+Checked: intent_alignment: PASS: The diff touches only the tests/hostile_project_trust.rs header, as the task scoped. The URLs 7787128248, 7794115956 and 7761518501 resolve on #1299. The posted control covers all nine gate_project_* functions and lists failing tests for each. No yoagent feature is involved.
+Checked: forgotten_touchpoints: PASS: The diff only changes doc comments and adds no definitions. The cited test names exist: gate_project_notify_command_table (src/cli.rs:7297), project_base_url gate_table (:208) and apply_project_trust_view_untrusted_returns_exactly_the_harmless_keys (config_paths_tests.rs:1582). git diff shows no src change, so every mutation was restored.
+Checked: doc_sync: N/A: This is a test-header doc change only, and product behaviour is unchanged.
+Checked: product_surface: N/A: The diff touches only the doc comment of an integration test, with no config, flag, wizard or startup change.

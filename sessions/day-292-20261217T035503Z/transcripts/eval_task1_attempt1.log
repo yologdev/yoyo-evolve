@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "fn rebuild_preserving_mes… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.3s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md. I did not run the binary myself. The live check (a test server that acts like Ollama, with no model loaded until the first reply) is only claimed in the change's ARCHITECTURE.md entry. My verdict rests on reading the code plus the unit tests the harness already ran.
+
+What the change does:
+• The re-read: after the first prompt that ends without an API error, the REPL asks Ollama's /api/ps once more. It only does this when the provider is Ollama, the user set no window or output cap, and startup found no window.
+• Where it's stored: the window goes in the same place the startup probe writes it, so everything that reads that window sees it.
+• The next turn: the agent is then rebuilt with its history kept. I checked that the rebuild runs the normal build path, which re-reads the stored window, resizes the output cap, updates the context size and can show the small-window warning. Nothing is copied by hand.
+• Once per session: a flag stops it from running again, and it happens before auto-continue, so a continuation already uses the new cap.
+
+Tests: they use a small local test server. One answers "no model loaded" first and then "model loaded with 8,192". A second shows that a user-set window, a user-set cap, or a non-Ollama provider sends no request at all. A third checks the one-line message word for word.
+
+Things to know:
+• Changed from the task: if MCP or OpenAPI servers are connected, the agent is not rebuilt, because a rebuild would disconnect them. The window is still stored and the message says "restart yoyo to use it". I think that's the right call, and it's documented.
+• The output cap can go down: at an 8,192 window it drops from 4,096 to 2,048. That's the same small-window rule a session gets when Ollama already has the model loaded at startup, not a bug.
+• Docs: the Ollama paragraphs in docs/src/configuration/models.md and a new ARCHITECTURE.md entry cover the limits: the first reply still runs on the guess, and -p runs aren't covered.
+• File sizes: src/repl.rs is 3,524 lines, matching its raised limit in tests/module_size.rs. src/server_window_probe.rs is 1,099 lines and has no size limit of its own.
+  watch: no files changed this turn — skipping
