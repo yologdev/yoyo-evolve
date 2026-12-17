@@ -1,0 +1,61 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git show 1dfd4faf --stat |… ✓ (32ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 335,370p src/outside_read.rs; cat src/… ✓ (18ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 80,400p src/format/notify_wait.rs; gre… ✓ (10ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "take_fired_waits\|set_terminal_stan… ✓ (29ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn show_question" -B3 -A15 src/tools… ✓ (10ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (81 lines) ✓ (126ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo fmt && cargo test --bin yoyo outside_pr… ✓ (38.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 4s (7 ✓)
+
+Now the positive control — remove the call, run, restore in one command:
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cp src/outside_read.rs /t… (9 lines) ✓ (1m 13s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (22 lines) ✓ (8ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (18 lines) ✓ (58ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 27s (3 ✓)
+
+Now the full gate.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -2 && cargo clippy --… ✓ (6m 50s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E "FAILED|panicked|fa… ✓ (6m 6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13m 1s (2 ✓)
+
+All green, no failures. Adding the doc changes to the message and committing.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (7 lines) ✓ (59ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The "wants a path outside the launch directory, allow?" prompt now notifies you, so it no longer waits silently in a background tab. It was the last prompt that 1dfd4faf left without a notification. Build, clippy, fmt and the full cargo test run all pass, and it's committed as bd2ca0efc.
+
+What changed (src/outside_read.rs):
+• The printing part of ask_on_terminal is now its own function, show_outside_prompt. It prints the same question, then calls the same notify_waiting_for_user that ask_user and the permission prompts use.
+• The notification text is yoyo is waiting: allow <tool> on '<path>', outside the launch directory?.
+• It obeys the existing switches and thresholds: --no-bell, --no-notify/YOYO_NO_NOTIFY, notify_command (run with YOYO_EVENT=waiting_for_user), a terminal check on stdin and stderr, and the 3 s / 10 s timings. No new flag, config key or policy, no OSC 9, and src/cli.rs is untouched.
+
+Test: outside_read::tests::outside_prompt_notifies_only_at_a_terminal. With no terminal it expects nothing to fire; at a terminal it expects exactly one notification with the message above.
+
+Positive control: I replaced the call with a line marked NEUTERED and restored it in the same command. With the call gone the test failed at its fired.len() == 1 check. That check sits inside a guard that skips it when bell and notifications are both off, so this shows the switches are on here and the test isn't passing by skipping. After the restore it passed, and no NEUTERED marker is left in the file.
+
+Docs:
+• docs/src/usage/repl.md now lists the outside-launch-directory prompt among the prompts that notify.
+• In ARCHITECTURE.md, the notify_wait entry no longer lists this prompt as a gap. The old claim is kept and marked superseded, with the test and control written down.
+
+The commit body says Part of #1308 (not closing): OSC 9 decision still open with the owner. The always-allow follow-ups listed on #1308 still don't notify.
+  watch: no files changed this turn — skipping
