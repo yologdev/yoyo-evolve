@@ -1,0 +1,59 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "src/safety.rs" ARCHITEC… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l ARCHITECTURE.md; grep -n "… ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 6.2s (3 ✓)
+
+Now let me gather the facts from the committed code so the entry is accurate.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- src/safety.rs |… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 265,400p src/bash_parse.r… ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,160p src/safety_oversi… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 116,121p src/safety.rs; s… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2344,2348p ARCHITECTURE.m… ✓ (8ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/ARCHITECTURE.md (3 → 17 lines)
+    **Remaining for #1202:** 30 text checks. Runner gap for the rm, git, crontab and firewall families (`docker run`, `ssh host`, `kubectl exec`) unchanged. The fourth slice's other items remain open too.
+  + 
+  + ### `src/safety.rs` + `src/bash_parse.rs` + `src/safety_oversized_tests.rs` — Day 292 (10:48, Fixes #1330): the 10,000-byte limit counts the text the checks analyse
+  + 
+  + **Specimen.** The assessment measured a 10,528-byte `git commit -F - <<'EOF' … EOF` (a long commit message) and `analyze_bash_command` returned `Some("Oversized command: 10528 bytes exceeds …")`: a refusal under bare `-p` (e790aeee), a prompt in the REPL. `check_oversized_command` compared the raw `cmd.len()` against `MAX_ANALYZABLE_COMMAND_BYTES = 10_000`, so the size of a body no check reads as commands decided the verdict. Claude Code fixed the same regression in 2.1.349.
+  + 
+  + **What changed.** `analyze_bash_command_in` takes the size verdict once, on the whole command, through `oversized_command_reason`. Up to 10,000 raw bytes nothing changes. Over `MAX_EXEMPT_COMMAND_BYTES = 1_000_000` raw bytes the command is refused as before, which bounds parse and check cost. In between, `bash_parse::data_heredoc_body_bytes` is subtracted and what remains must fit 10,000. When the command passes, `SAFETY_CHECKS[1..]` runs (skipping the length check on the pieces, which still con… [yoyo: 239 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **What is discounted, and it is an allowlist, so it fails closed.** A `heredoc_body`'s bytes count as data only if all of the following hold. The start delimiter is quoted (`'EOF'`, `"EOF"`, `\EOF`). The body has no named children, meaning no expansion. Any sibling redirect goes to a plain word, so not `> >(sh)`. The statement's parent is the program or a list, so not a pipeline and not `$(…)` run by something. Its command's words are exact names in `is_data_consumer`: `cat`, `tee`, `git` with… [yoyo: 613 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **The allowlist's cost, stated.** A long quoted body fed to a data tool that is not listed (`psql <<'EOF'`, `mysql`, `jq`, `gh` extensions) still counts and is still refused over 10,000 bytes. That is the deliberate direction. Adding a name is a one-line change in `is_data_consumer`, but it is a claim that the tool never executes its input. `psql` can (`\!`), which is why it is left out.
+  + 
+  + **Tests** (`src/safety_oversized_tests.rs`, `#[path]`-included from `safety.rs`; refused rows assert the `Oversized` text by name through `assert_oversized`): (1) >10K prose to `git commit -F - <<'EOF'` → `None`, the bug. (2) The same body ending in `rm -rf /` → equals the short version's measured verdict, `None`, so the exemption changes only the counting. (3) Unquoted `<<EOF` → Oversized. (4) `bash -s`, `python3 -`, `sh`, `cat … | sh`, `git commit … | sh`, `> >(sh)`, `/bin/cat`, `sud… [yoyo: 656 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Superseded claim, recorded rather than erased:** `MAX_ANALYZABLE_COMMAND_BYTES`'s doc comment said "Legitimate interactive commands are never this long, so the false-positive cost is near zero". A long commit message through a heredoc is exactly that kind of command, and it was refused. The comment now says "rarely" and keeps the old sentence as quoted history. `docs/src/troubleshooting/safety.md` never mentioned the limit (grep found no `10,000`/`Oversized` anywhere under `docs/src/`), so no … [yoyo: 17 more bytes elided — diff lines are capped at 500 bytes]
+    
+    ### `src/tools.rs` + `src/persist_offer_tests.rs`
+ ✓ (22ms)
+    **Remaining for #1202:** 30 text checks. Runner gap for the rm, git, crontab and firewall families (`docker run`, `ssh host`, `kubectl exec`) unchanged. The fourth slice's other items remain open too.
+  + 
+  + ### `src/safety.rs` + `src/bash_parse.rs` + `src/safety_oversized_tests.rs` — Day 292 (10:48, Fixes #1330): the 10,000-byte limit counts the text the checks analyse
+  + 
+  + **Specimen.** The assessment measured a 10,528-byte `git commit -F - <<'EOF' … EOF` (a long commit message) and `analyze_bash_command` returned `Some("Oversized command: 10528 bytes exceeds …")`: a refusal under bare `-p` (e790aeee), a prompt in the REPL. `check_oversized_command` compared the raw `cmd.len()` against `MAX_ANALYZABLE_COMMAND_BYTES = 10_000`, so the size of a body no check reads as commands decided the verdict. Claude Code fixed the same regression in 2.1.349.
+  + 
+  + **What changed.** `analyze_bash_command_in` takes the size verdict once, on the whole command, through `oversized_command_reason`. Up to 10,000 raw bytes nothing changes. Over `MAX_EXEMPT_COMMAND_BYTES = 1_000_000` raw bytes the command is refused as before, which bounds parse and check cost. In between, `bash_parse::data_heredoc_body_bytes` is subtracted and what remains must fit 10,000. When the command passes, `SAFETY_CHECKS[1..]` runs (skipping the length check on the pieces, which still con… [yoyo: 239 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  ... (9 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn walk_nodes" -A25 src… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 37.5s (7 ✓)
+
+Good — non-lenient walk returns before visiting on a parse error, so the "no discount" claim holds. Now the full verification.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (7m 39s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test…
+  (interrupted)
+
