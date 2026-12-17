@@ -11,10 +11,21 @@
 //! so the untrusted run proves the "not trusted" notice and the skill refusal
 //! still print under them (Day 291; #1294 was a refusal silenced by `quiet`).
 //!
-//! Positive controls (Day 291, recorded on #1299): every gate observed here has
-//! two layers, the allowlist view (`config_paths::untrusted_project_view`) and
-//! the per-key gate behind it. Neutering either one alone leaves the markers
-//! unwritten; only neutering both makes the crossing check fail by name.
+//! Every gate observed here has two layers: the allowlist view
+//! (`config_paths::untrusted_project_view`, read through `apply_project_trust_view`)
+//! and the per-key `gate_project_*` function behind it. Neutering one layer
+//! alone leaves this test green, because the other still blocks the key, so
+//! each layer's decay is caught by a unit test instead. Positive controls, each
+//! with its output in the linked comment:
+//!
+//! | layer neutered alone | unit test that fails | record |
+//! |---|---|---|
+//! | 1: the allowlist seam | `apply_project_trust_view_untrusted_returns_exactly_the_harmless_keys` | <https://github.com/yologdev/yoyo-evolve/issues/1299#issuecomment-7787128248> (Day 291) |
+//! | 2: each of the nine per-key gates | one or more named per gate (e.g. `gate_project_notify_command_table`, `project_base_url::tests::gate_table`); none of the nine showed zero | <https://github.com/yologdev/yoyo-evolve/issues/1299#issuecomment-7794115956> (Day 292) |
+//!
+//! Both layers neutered at once is the case this e2e test fails on by name.
+//! That finding is on record as a summary only, with no output, at
+//! <https://github.com/yologdev/yoyo-evolve/issues/1299#issuecomment-7761518501>.
 //!
 //! - **Untrusted:** no marker file is written, the project-chosen host receives
 //!   nothing, and no canary reaches any request body.
