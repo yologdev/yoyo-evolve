@@ -340,6 +340,19 @@ fn decide(
 
 /// Ask on stderr, read one line from stdin.
 fn ask_on_terminal(tool: &str, target: &Path, approval: &Approval) -> bool {
+    show_outside_prompt(tool, target, approval);
+    let mut response = String::new();
+    use std::io::BufRead;
+    if io::stdin().lock().read_line(&mut response).is_err() {
+        return false;
+    }
+    matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+/// Print the outside-path question and tell a user who looked away (#1308):
+/// yoyo is about to block on stdin until they answer. Same notifier, switches
+/// and thresholds as the `ask_user` and permission prompts.
+fn show_outside_prompt(tool: &str, target: &Path, approval: &Approval) {
     let target = crate::cli::sanitize_for_display(&target.display().to_string());
     let dir = crate::cli::sanitize_for_display(&approval.dir().display().to_string());
     let scope = match approval {
@@ -350,12 +363,9 @@ fn ask_on_terminal(tool: &str, target: &Path, approval: &Approval) -> bool {
         "{YELLOW}  ⚠ {tool} wants '{target}', outside the directory yoyo was launched in. Allow {scope} this session? {RESET}({GREEN}y{RESET}/{RED}n{RESET}) "
     );
     io::stderr().flush().ok();
-    let mut response = String::new();
-    use std::io::BufRead;
-    if io::stdin().lock().read_line(&mut response).is_err() {
-        return false;
-    }
-    matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+    crate::format::notify_wait::notify_waiting_for_user(&format!(
+        "allow {tool} on '{target}', outside the launch directory?"
+    ));
 }
 
 /// The path the tool will actually act on. `search`/`list_files` with no
@@ -596,6 +606,34 @@ mod tests {
 
     fn store() -> Mutex<HashSet<Approval>> {
         Mutex::new(HashSet::new())
+    }
+
+    /// #1308: the outside-path prompt is a wait like `ask_user` and the
+    /// permission prompts, so it pings a user who looked away, and only at a
+    /// terminal.
+    #[test]
+    fn outside_prompt_notifies_only_at_a_terminal() {
+        use crate::format::notify_wait as nw;
+        let target = Path::new("/elsewhere/notes.txt");
+        let approval = Approval::Files(PathBuf::from("/elsewhere"));
+        nw::take_fired_waits();
+        nw::backdate_turn_start(std::time::Duration::from_secs(60));
+        nw::set_terminal_standin(false);
+        show_outside_prompt("read_file", target, &approval);
+        assert!(nw::take_fired_waits().is_empty(), "no terminal, no ping");
+        nw::set_terminal_standin(true);
+        show_outside_prompt("read_file", target, &approval);
+        let fired = nw::take_fired_waits();
+        // The bell/notify switches are the real ones (env may turn them off);
+        // whatever is on fired once, naming the tool and the path.
+        if crate::format::notify_enabled() || crate::format::bell_enabled() {
+            assert_eq!(fired.len(), 1);
+            assert_eq!(
+                fired[0].1,
+                "yoyo is waiting: allow read_file on '/elsewhere/notes.txt', outside the launch directory?"
+            );
+            assert_eq!(fired[0].0.desktop, crate::format::notify_enabled());
+        }
     }
 
     #[test]
