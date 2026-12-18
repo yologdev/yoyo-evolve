@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
 /// and append it here.
 const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_oversized_command,
-    check_file_overwrites,
     check_fd_redirect,
     check_system_commands,
     check_database_destruction,
@@ -456,24 +455,6 @@ fn names_pwd_to_change_it(cmd: &str) -> bool {
         let read = pre.ends_with('$') || pre.ends_with("${");
         !read && !pre.ends_with(word) && !post.starts_with(word)
     })
-}
-
-/// Check for file overwrites via redirection to sensitive paths.
-fn check_file_overwrites(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // Check for > (overwrite) redirection to sensitive files
-    // Match "> /etc/passwd" but not ">> /etc/passwd" (append is less dangerous)
-    for path in SENSITIVE_PATHS {
-        // Look for "> path" pattern (with possible spaces)
-        let overwrite_pattern = format!("> {path}");
-        if let Some(pos) = cmd.find(&overwrite_pattern) {
-            // Make sure it's not ">>" (append)
-            if pos == 0 || cmd.as_bytes()[pos.wrapping_sub(1)] != b'>' {
-                return Some(format!("File overwrite: redirecting output to '{path}'"));
-            }
-        }
-    }
-
-    None
 }
 
 /// Check for system shutdown/reboot commands.
@@ -1212,7 +1193,7 @@ fn check_standalone_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
     None
 }
 
-/// Sensitive paths shared by file-overwrite and tee checks.
+/// Sensitive paths shared by the redirect-overwrite (`argv_checks`) and tee checks.
 const SENSITIVE_PATHS: &[&str] = &[
     "/etc/passwd",
     "/etc/shadow",
@@ -1235,7 +1216,8 @@ const SENSITIVE_PATHS: &[&str] = &[
 ///
 /// LLMs commonly generate `echo "..." | tee /etc/somefile` or
 /// `echo "..." | sudo tee /etc/somefile` which bypasses the redirect-based
-/// check in `check_file_overwrites`. This catches both `tee` and `tee -a`.
+/// check (`redirect_overwrite_reason` in `src/safety/argv_checks.rs`, which
+/// replaced `check_file_overwrites`, #1202). This catches both `tee` and `tee -a`.
 fn check_tee_to_sensitive_paths(cmd: &str, _cmd_lower: &str) -> Option<String> {
     // Find all occurrences of "tee " in the command
     let mut search_from = 0;

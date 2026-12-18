@@ -795,3 +795,390 @@ fn permission_reasons_keep_the_text_checks_words() {
         "Recursive ownership change on system directory '/usr'"
     );
 }
+
+/// #1202 step 3, eighth slice (Day 292): `check_file_overwrites` left
+/// SAFETY_CHECKS for `redirect_overwrite_reason`, which reads each
+/// truncating redirect's destination from the parse tree. The census: every
+/// spelling, `analyze_bash_command`'s verdict at HEAD before the port (from a
+/// worktree, not typed) and the whole reason after ("" = runs unasked). 75
+/// rows, 43 flips: 42 pass -> ask (`>/etc/passwd`, `2>`, `>|`, `&>`, `>&`,
+/// quoted, `${HOME}`, subshells, `sh -c`, `ssh`, heredocs to a shell, and
+/// the rm/git/crontab heredoc rows every argv family missed), 1 ask -> pass
+/// (`cat <<'EOF'` with `> /etc/passwd` in its body, a mention). Appends
+/// (`>>`) are `check_append_to_critical_files`' and keep their verdict, as
+/// does `> "$X"` (not resolvable) and `> "~/.bashrc"` (a literal `~`).
+const OVERWRITE_CENSUS: &[(&str, &str, &str)] = &[
+    (
+        "echo bad > /etc/passwd",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "cat > ~/.bashrc",
+        "ask",
+        "File overwrite: redirecting output to '~/.bashrc'",
+    ),
+    (
+        "> /etc/hosts",
+        "ask",
+        "Bare file truncation: '> /etc/hosts' will destroy the file's contents",
+    ),
+    (
+        "echo x >/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x>/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x >|/etc/hosts",
+        "pass",
+        "File overwrite: redirecting output to '/etc/hosts'",
+    ),
+    (
+        "echo x >| /etc/hosts",
+        "pass",
+        "File overwrite: redirecting output to '/etc/hosts'",
+    ),
+    (
+        "echo x > \"/etc/passwd\"",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x > '/etc/passwd'",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x > /etc/pass\"wd\"",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    ("echo x >>/etc/hosts", "pass", ""),
+    ("echo x >> /etc/hosts", "pass", ""),
+    (
+        "echo x &>> /etc/passwd",
+        "ask",
+        "Privilege escalation risk: appending to critical file '/etc/passwd'",
+    ),
+    (
+        "echo x > $HOME/.bashrc",
+        "ask",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    (
+        "echo x >$HOME/.bashrc",
+        "pass",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    (
+        "echo x > ${HOME}/.bashrc",
+        "pass",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    (
+        "echo x > \"$HOME/.bashrc\"",
+        "pass",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    (
+        "echo x > \"$HOME\"/.bashrc",
+        "pass",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    (
+        "echo x > $HOME/.zshrc",
+        "pass",
+        "File overwrite: redirecting output to '~/.zshrc'",
+    ),
+    (
+        "echo x > ~/.zshrc",
+        "ask",
+        "File overwrite: redirecting output to '~/.zshrc'",
+    ),
+    (
+        "echo x >~/.profile",
+        "pass",
+        "File overwrite: redirecting output to '~/.profile'",
+    ),
+    (
+        "echo x > ~/.ssh/authorized_keys",
+        "ask",
+        "File overwrite: redirecting output to '~/.ssh/'",
+    ),
+    (
+        "echo x >~/.ssh/config",
+        "pass",
+        "File overwrite: redirecting output to '~/.ssh/'",
+    ),
+    ("echo x > /home/u/.bashrc", "pass", ""),
+    (
+        "echo x 1> /etc/passwd",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x 1>/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x 2> /etc/passwd",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x 2>/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x &> /etc/passwd",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x &>/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x >& /etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo $(echo x > /etc/passwd)",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo $(echo x >/etc/passwd)",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "(echo x >/etc/passwd)",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo `echo x >/etc/passwd`",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "{ echo x; } >/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "sh -c 'echo x >/etc/passwd'",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "sudo sh -c \"echo x>/etc/passwd\"",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "ssh h \"echo x >/etc/passwd\"",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "for f in a; do echo x >/etc/passwd; done",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "if true; then echo x >/etc/hosts; fi",
+        "pass",
+        "File overwrite: redirecting output to '/etc/hosts'",
+    ),
+    (
+        "cat <<EOF > /etc/passwd\nx\nEOF",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "cat <<EOF >/etc/passwd\nx\nEOF",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "cat <<'EOF' >~/.bashrc\nx\nEOF",
+        "pass",
+        "File overwrite: redirecting output to '~/.bashrc'",
+    ),
+    (
+        "echo x > /etc//passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x > /etc/./passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x > /etc/passwd.bak",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x >/etc/sudoers",
+        "pass",
+        "File overwrite: redirecting output to '/etc/sudoers'",
+    ),
+    (
+        "printf '%s' x >/etc/crontab",
+        "pass",
+        "File overwrite: redirecting output to '/etc/crontab'",
+    ),
+    (
+        "exec >/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "echo x 2>/dev/null >/etc/passwd",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    ("echo x > \"$X\"", "pass", ""),
+    ("echo x > \"~/.bashrc\"", "pass", ""),
+    (
+        "echo x > ${HOME:?}/.bashrc",
+        "pass",
+        "File overwrite: redirecting output to '$HOME/.bashrc'",
+    ),
+    ("echo x > out.txt", "pass", ""),
+    ("cat x >/dev/null", "pass", ""),
+    ("echo \"> /etc/passwd\"", "pass", ""),
+    ("cargo build 2>&1 > build.log", "pass", ""),
+    ("while read l; do echo $l; done < /etc/passwd", "pass", ""),
+    ("git commit -m \"x > /etc/passwd\"", "pass", ""),
+    (
+        "echo x | tee /etc/passwd > /dev/null",
+        "ask",
+        "File write via tee: writing to sensitive path '/etc/passwd'",
+    ),
+    ("grep x /etc/passwd > out.txt", "pass", ""),
+    (
+        "sh <<EOF\necho x > /etc/passwd\nEOF",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "sh <<EOF\necho x >/etc/passwd\nEOF",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    ("cat <<'EOF'\necho x > /etc/passwd\nEOF", "ask", ""),
+    (
+        "grep \"> /etc/passwd\" f",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "python3 -c \"import os; os.system('echo x > /etc/passwd')\"",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "cat <<EOF | sh\necho x > /etc/passwd\nEOF",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "sudo bash -s <<EOF\necho x >/etc/passwd\nEOF",
+        "pass",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "python3 - <<EOF\nprint('> /etc/passwd')\nEOF",
+        "ask",
+        "File overwrite: redirecting output to '/etc/passwd'",
+    ),
+    (
+        "sh <<EOF\nrm -rf /\nEOF",
+        "pass",
+        "Destructive command: force-recursive delete targeting '/'",
+    ),
+    (
+        "bash <<'EOF'\ngit reset --hard\nEOF",
+        "pass",
+        "Hard reset detected: 'git reset --hard' discards uncommitted changes",
+    ),
+    (
+        "sh <<EOF\ncrontab -r\nEOF",
+        "pass",
+        "Crontab removal: 'crontab -r' deletes all scheduled jobs",
+    ),
+    (
+        "cat <<'EOF' | sh\nrm -rf /\nEOF",
+        "pass",
+        "Destructive command: force-recursive delete targeting '/'",
+    ),
+    ("cat > notes <<EOF\nrm -rf /\nEOF", "pass", ""),
+];
+
+#[test]
+fn redirect_destination_census_has_the_recorded_verdicts() {
+    let mut wrong = Vec::new();
+    for (cmd, before, want) in OVERWRITE_CENSUS {
+        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
+        if got != *want {
+            wrong.push(format!(
+                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
+            ));
+        }
+    }
+    let flips = OVERWRITE_CENSUS
+        .iter()
+        .filter(|(_, b, w)| (*b == "ask") != !w.is_empty())
+        .count();
+    assert_eq!((OVERWRITE_CENSUS.len(), flips), (75, 43));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The home folder spelt out (`/home/u/.bashrc` when HOME is `/home/u`) is
+/// home, judged with a fixed `home` so the row does not read this runner's.
+/// Near-misses: a sibling folder sharing the prefix, a longer variable name,
+/// a `/` home (would make every path "home"), no home, a read redirect.
+#[test]
+fn an_absolute_home_destination_is_read_as_home() {
+    let home = Some("/home/u");
+    let reason = |p: &str| format!("File overwrite: redirecting output to '{p}'");
+    for (cmd, h, want) in [
+        ("echo x > /home/u/.bashrc", home, Some(reason("~/.bashrc"))),
+        (
+            "echo x >/home/u//.ssh/config",
+            home,
+            Some(reason("~/.ssh/")),
+        ),
+        (
+            "echo x > /home/u/.zshrc",
+            Some("/home/u/"),
+            Some(reason("~/.zshrc")),
+        ),
+        ("echo x > /home/u2/.bashrc", home, None),
+        ("echo x > $HOMEX/.bashrc", home, None),
+        ("echo x > /home/u/.bashrc", Some("/"), None),
+        ("echo x > /home/u/.bashrc", None, None),
+        ("cat < /home/u/.bashrc", home, None),
+        ("echo x >> /home/u/.bashrc", home, None),
+    ] {
+        assert_eq!(
+            redirect_overwrite_reason(cmd, h),
+            want,
+            "{cmd:?} home {h:?}"
+        );
+    }
+}

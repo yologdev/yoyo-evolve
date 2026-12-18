@@ -117,20 +117,43 @@ enum Found {
 }
 
 fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
+    let home = std::env::var("HOME").ok();
+    if let Some(reason) = redirect_overwrite_reason(cmd, home.as_deref()) {
+        return Some(Found::Match(reason));
+    }
     let commands = crate::bash_parse::simple_commands_as_run(cmd);
-    commands.iter().find_map(|(src, lone_print)| {
-        let words = split_words(src)?;
-        match unwrap_wrappers(&words, depth) {
-            Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted, cmd)
-                .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted, cmd))
-                .or_else(|| nft_stdin_flush(&argv, cmd))
-                .map(Found::Match),
-            Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
-            Unwrapped::Nothing => None,
-            Unwrapped::TooDeep => Some(Found::TooDeep),
-        }
-        .or_else(|| command_line_argument(&words, depth, pwd_trusted))
-    })
+    commands
+        .iter()
+        .find_map(|(src, lone_print)| {
+            let words = split_words(src)?;
+            match unwrap_wrappers(&words, depth) {
+                Unwrapped::Argv(argv) => argv_reason(&argv, pwd_trusted, cmd)
+                    .or_else(|| printed_rm(&argv, *lone_print, pwd_trusted, cmd))
+                    .or_else(|| nft_stdin_flush(&argv, cmd))
+                    .map(Found::Match),
+                Unwrapped::Script(script) => check_at(&script, depth + 1, pwd_trusted),
+                Unwrapped::Nothing => None,
+                Unwrapped::TooDeep => Some(Found::TooDeep),
+            }
+            .or_else(|| command_line_argument(&words, depth, pwd_trusted))
+        })
+        .or_else(|| shell_heredoc(cmd, depth, pwd_trusted))
+}
+
+/// A heredoc a shell runs (`sh <<EOF`, `cat <<EOF | sh`), checked one level
+/// deeper like a `-c` body. Before the eighth slice (Day 292) every argv
+/// family missed `sh <<EOF\nrm -rf /\nEOF`; only the redirect text check
+/// still read these bodies, so porting it closed the gap for all of them.
+fn shell_heredoc(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    crate::bash_parse::shell_heredoc_bodies(cmd, DASH_C_SHELLS)
+        .iter()
+        .find_map(|body| match check_at(body, depth + 1, pwd_trusted)? {
+            Found::Match(reason) => Some(Found::Match(reason)),
+            Found::TooDeep => None,
+        })
 }
 
 /// An `echo`/`printf` whose output may be run (piped to `sh`, inside an
@@ -890,6 +913,131 @@ fn quoted_segments(text: &str) -> Vec<&str> {
         rest = &body[close + 1..];
     }
     out
+}
+
+/// The deleted text check's warning, word for word.
+pub(super) fn file_overwrite_reason(path: &str) -> String {
+    format!("File overwrite: redirecting output to '{path}'")
+}
+
+/// Redirect operators that truncate their destination. `>>` and `&>>`
+/// append (`check_append_to_critical_files`' job, as before); `<`, `<&` and
+/// `<>` do not truncate.
+const OVERWRITE_OPS: &[&str] = &[">", ">|", "&>", ">&"];
+
+/// #1202 step 3, eighth slice (Day 292): the deleted `check_file_overwrites`
+/// as a check on the parse tree's redirect destinations. It matched the text
+/// `> {path}` with exactly one space, so `>/etc/passwd`, `>|`, `2>/etc/…`, a
+/// quoted destination and `${HOME}/.bashrc` ran unasked. Each truncating
+/// redirect's first destination word is dequoted; a leading `~`, `$HOME`,
+/// `${HOME}`, `${HOME:?…}` or the absolute `home` folder is read as home, and
+/// `//` and `/./` as `/`. A destination with any other expansion (`> "$X"`)
+/// is not resolved and keeps its old verdict (pass). Prefix match on
+/// `SENSITIVE_PATHS`, as the text check did (`/etc/passwd.bak` asks).
+fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
+    crate::bash_parse::redirect_destinations(cmd)
+        .iter()
+        .filter(|(op, _)| OVERWRITE_OPS.contains(&op.as_str()))
+        .find_map(|(_, dest)| {
+            destination_spellings(dest, home)?.iter().find_map(|p| {
+                super::SENSITIVE_PATHS
+                    .iter()
+                    .find(|s| p.starts_with(**s))
+                    .map(|s| file_overwrite_reason(s))
+            })
+        })
+}
+
+/// The spellings of a destination `SENSITIVE_PATHS` may list it under: as
+/// typed first (so the warning names what was typed), then `~/…` and
+/// `$HOME/…` for a path under home. `None`: not resolvable.
+fn destination_spellings(dest: &str, home: Option<&str>) -> Option<Vec<String>> {
+    let (typed_home, path) = dequote_destination(dest)?;
+    let tidy = |p: &str| {
+        let p = collapse_slashes(p);
+        p.split('/')
+            .filter(|s| *s != ".")
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    let path = tidy(&path);
+    let home = home.map(tidy).filter(|h| h.len() > 1 && h.starts_with('/'));
+    let home = home.map(|h| h.trim_end_matches('/').to_string());
+    let (typed, rest) = match typed_home {
+        Some(t) => (format!("{t}{path}"), path),
+        None => match home.and_then(|h| path.strip_prefix(&h).map(str::to_string)) {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => (path, rest),
+            // A literal `~` or `$` (quoted) names a file in the folder.
+            _ => {
+                return Some(
+                    vec![path]
+                        .into_iter()
+                        .filter(|p| p.starts_with('/'))
+                        .collect(),
+                )
+            }
+        },
+    };
+    Some(vec![typed, format!("~{rest}"), format!("$HOME{rest}")])
+}
+
+/// Quote removal over one redirect destination, with a leading home
+/// spelling split off (`"~"` or `"$HOME"`). `None` for anything bash
+/// expands at run time other than that home prefix, or a broken quote.
+fn dequote_destination(src: &str) -> Option<(Option<&'static str>, String)> {
+    let c: Vec<char> = src.chars().collect();
+    let (mut out, mut home, mut dq, mut i) = (String::new(), None, false, 0);
+    if c.first() == Some(&'~') && matches!(c.get(1), None | Some('/')) {
+        (home, i) = (Some("~"), 1);
+    }
+    while i < c.len() {
+        match c[i] {
+            '\'' if !dq => {
+                let end = c[i + 1..].iter().position(|&x| x == '\'')?;
+                out.extend(&c[i + 1..i + 1 + end]);
+                i += end + 2;
+            }
+            '"' => (dq, i) = (!dq, i + 1),
+            '\\' => {
+                let next = *c.get(i + 1)?;
+                if dq && !matches!(next, '$' | '`' | '"' | '\\' | '\n') {
+                    out.push('\\');
+                }
+                if next != '\n' {
+                    out.push(next);
+                }
+                i += 2;
+            }
+            '$' if out.is_empty() && home.is_none() => {
+                (home, i) = (Some("$HOME"), i + home_var_len(&c[i..])?);
+            }
+            '$' | '`' => return None,
+            x => {
+                out.push(x);
+                i += 1;
+            }
+        }
+    }
+    (!dq).then_some((home, out))
+}
+
+/// Length of a leading `$HOME`, `${HOME}` or `${HOME:?…}` in `c`.
+fn home_var_len(c: &[char]) -> Option<usize> {
+    let s: String = c.iter().take(64).collect();
+    if let Some(r) = s.strip_prefix("$HOME") {
+        let word = |x: char| x.is_ascii_alphanumeric() || x == '_';
+        return (!r.starts_with(word)).then_some(5);
+    }
+    let r = s.strip_prefix("${HOME")?;
+    match r.strip_prefix(":?") {
+        None => r.starts_with('}').then_some(7),
+        Some(msg) => {
+            let close = msg.find(['}', '$', '`'])?;
+            msg[close..]
+                .starts_with('}')
+                .then(|| 9 + msg[..close].chars().count())
+        }
+    }
 }
 
 /// `t` with each run of `/` read as one `/`, as the kernel reads a path.

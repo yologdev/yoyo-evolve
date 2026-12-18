@@ -126,6 +126,66 @@ pub(crate) fn simple_commands_as_run(cmd: &str) -> Vec<(String, bool)> {
     out
 }
 
+/// #1202 step 3, eighth slice: every file redirect in `cmd` as `(operator,
+/// destination source)`, nested ones (`$(…)`, `( … )`, backticks, a
+/// heredoc's `> path`) included. Only the first destination node: the grammar
+/// gives a redirect every following word, bash only the next. The tree is
+/// read leniently, as the only caller adds refusals.
+pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let _ = walk_tree(cmd, &["file_redirect"], true, &mut |_, node| {
+        let text = |n: tree_sitter::Node| n.utf8_text(cmd.as_bytes()).ok().map(str::to_string);
+        let mut cursor = node.walk();
+        let op = node.children(&mut cursor).find(|c| !c.is_named());
+        let dest = node.child_by_field_name("destination");
+        if let (Some(op), Some(dest)) = (op.and_then(text), dest.and_then(text)) {
+            out.push((op, dest));
+        }
+    });
+    out
+}
+
+/// Bodies of the heredocs in `cmd` a shell may run as a script: handed to a
+/// command with a word in `shells` (`sh <<EOF`, `sudo bash -s <<EOF`), or
+/// to a pipeline stage whose output a later stage may run (`cat <<EOF | sh`).
+/// The argv checks read these one level deeper, as they read `sh -c` bodies;
+/// the deleted text checks saw them as raw text.
+pub(crate) fn shell_heredoc_bodies(cmd: &str, shells: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let _ = walk_tree(cmd, &["heredoc_redirect"], true, &mut |_, node| {
+        let Some(stmt) = node.parent().filter(|p| p.kind() == "redirected_statement") else {
+            return;
+        };
+        // `cat <<EOF | sh` parses with the pipeline inside the heredoc node.
+        let mut kids = node.walk();
+        let piped = stmt.parent().is_some_and(|p| p.kind() == "pipeline")
+            || node
+                .named_children(&mut kids)
+                .any(|k| k.kind() == "pipeline");
+        let mut body = stmt.child_by_field_name("body");
+        while let Some(list) = body.filter(|b| b.kind() == "list") {
+            body = list.named_child(list.named_child_count().saturating_sub(1));
+        }
+        let mut cursor = stmt.walk();
+        let shell = body.filter(|b| b.kind() == "command").is_some_and(|b| {
+            b.named_children(&mut cursor)
+                .filter(|w| matches!(w.kind(), "command_name" | "word"))
+                .filter_map(|w| w.utf8_text(cmd.as_bytes()).ok())
+                .any(|w| shells.contains(&w.rsplit('/').next().unwrap_or(w)))
+        });
+        // A shell is never a data consumer, and a piped one's output may run.
+        if shell || piped {
+            let mut cursor = node.walk();
+            out.extend(
+                node.named_children(&mut cursor)
+                    .filter(|k| k.kind() == "heredoc_body")
+                    .filter_map(|k| k.utf8_text(cmd.as_bytes()).ok().map(str::to_string)),
+            );
+        }
+    });
+    out
+}
+
 /// Where `node`'s argv ends in the source. The grammar reads every word after
 /// a redirect as its target (`rm -rf 2>/dev/null ..` is command `rm -rf`
 /// plus a redirect to `/dev/null ..`), while bash takes only the first and
