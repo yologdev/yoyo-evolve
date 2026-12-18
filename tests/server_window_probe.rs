@@ -44,13 +44,22 @@ struct Seen {
     props_headers: Vec<Vec<(String, String)>>,
     /// Headers of every POST, lowercased names.
     post_headers: Vec<Vec<(String, String)>>,
-    /// Every POST body.
+    /// Every POST body, except Ollama's load call.
     posts: Vec<String>,
+    /// Every `POST /api/generate` body (Ollama's load call), apart from the
+    /// chat posts so `Run::max_tokens` still reads the chat request.
+    loads: Vec<String>,
 }
 
 /// A stub on 127.0.0.1:0 that answers each GET path in `routes` with its
-/// JSON body; any other GET is a 404.
-fn start_stub_routes(routes: Vec<(String, String)>) -> (u16, Arc<Mutex<Seen>>) {
+/// JSON body; any other GET is a 404. With `ps_after_load` set it is also a
+/// cold Ollama: `GET /api/ps` answers its route until a `POST /api/generate`
+/// (Ollama's load call, answered with Ollama's documented load reply) has
+/// arrived, and `ps_after_load` from then on.
+fn start_stub(
+    routes: Vec<(String, String)>,
+    ps_after_load: Option<String>,
+) -> (u16, Arc<Mutex<Seen>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -89,7 +98,26 @@ fn start_stub_routes(routes: Vec<(String, String)>) -> (u16, Arc<Mutex<Seen>>) {
             let _ = reader.read_exact(&mut body);
             let line = request_line.trim_end().to_string();
             let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
-            let resp = if line.starts_with("POST") {
+            let loaded = !store.lock().unwrap().loads.is_empty();
+            let resp = if line.starts_with("POST /api/generate ") {
+                store
+                    .lock()
+                    .unwrap()
+                    .loads
+                    .push(String::from_utf8_lossy(&body).into_owned());
+                let b = "{\"model\":\"zz-local-reasoner\",\"created_at\":\"2026-12-18T08:55:00Z\",\"response\":\"\",\"done\":true}";
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    b.len(),
+                    b
+                )
+            } else if let (true, "/api/ps", Some(b)) = (loaded, path.as_str(), &ps_after_load) {
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    b.len(),
+                    b
+                )
+            } else if line.starts_with("POST") {
                 store
                     .lock()
                     .unwrap()
@@ -118,7 +146,7 @@ fn start_stub_routes(routes: Vec<(String, String)>) -> (u16, Arc<Mutex<Seen>>) {
                 let mut s = store.lock().unwrap();
                 if path.ends_with("props") || path == "/api/ps" {
                     s.props_headers.push(headers);
-                } else if line.starts_with("POST") {
+                } else if line.starts_with("POST") && path != "/api/generate" {
                     s.post_headers.push(headers);
                 }
                 s.lines.push(line);
@@ -207,7 +235,21 @@ fn run_routes(
     routes: Vec<(String, String)>,
     extra: &[&str],
 ) -> Run {
-    let (port, seen) = start_stub_routes(routes);
+    run_stub(proj, home, provider, model, (routes, None), extra, true)
+}
+
+/// The run itself: `one_shot` passes the prompt with `-p`; otherwise it is
+/// piped on stdin (piped mode, which like the REPL is not `-p`).
+fn run_stub(
+    proj: &Path,
+    home: &Path,
+    provider: &str,
+    model: &str,
+    (routes, ps_after_load): (Vec<(String, String)>, Option<String>),
+    extra: &[&str],
+    one_shot: bool,
+) -> Run {
+    let (port, seen) = start_stub(routes, ps_after_load);
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut args: Vec<&str> = vec![
         "--provider",
@@ -220,7 +262,9 @@ fn run_routes(
         "1",
     ];
     args.extend_from_slice(extra);
-    args.extend_from_slice(&["-p", "hi"]);
+    if one_shot {
+        args.extend_from_slice(&["-p", "hi"]);
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_yoyo"))
         .args(&args)
         .current_dir(proj)
@@ -233,11 +277,18 @@ fn run_routes(
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("OPENAI_API_KEY", "dummy-test-key")
         .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
+        .stdin(if one_shot {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn yoyo");
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(b"hi");
+    }
     let deadline = Instant::now() + Duration::from_secs(60);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
@@ -538,15 +589,106 @@ fn ollama_loaded_model_window_sizes_max_tokens() {
     assert!(run.props_requests().is_empty(), "{ctx}");
 }
 
-/// Ollama slice, cold row: nothing is loaded yet (`models: []`), so nothing
-/// is recorded and the 4096 guess goes out exactly as before; silent.
+/// Ollama slice, cold row: nothing is loaded (`models: []`), and here it
+/// stays unlisted even after the load call (Day 293: a `-p` run now sends
+/// one), so nothing is recorded and the 4096 guess goes out as before;
+/// silent. Superseded: until Day 293 this row asserted `/api/ps` was the
+/// only `/api/` request; a cold `-p` run now also loads, then reads again.
 #[test]
 fn ollama_cold_server_keeps_the_blind_guess() {
     let run = run_ollama("zz-local-reasoner", ollama_ps_body(&[]), &[]);
     let ctx = run.ctx();
     assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
-    assert_eq!(ps_requests(&run), vec!["GET /api/ps HTTP/1.1"], "{ctx}");
+    assert_eq!(
+        ps_requests(&run),
+        vec![
+            "GET /api/ps HTTP/1.1",
+            "POST /api/generate HTTP/1.1",
+            "GET /api/ps HTTP/1.1"
+        ],
+        "{ctx}"
+    );
     assert!(!run.stderr.contains("context_length"), "{ctx}");
+}
+
+/// A cold Ollama on the run's arm: `/api/ps` lists nothing until the model
+/// is loaded, then the model with a 40960 window.
+fn run_cold_ollama(extra: &[&str], one_shot: bool) -> Run {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let cold = vec![("/api/ps".to_string(), ollama_ps_body(&[]))];
+    let warm = ollama_ps_body(&[("zz-local-reasoner:latest", 40960)]);
+    run_stub(
+        &proj,
+        &home,
+        "ollama",
+        "zz-local-reasoner",
+        (cold, Some(warm)),
+        extra,
+        one_shot,
+    )
+}
+
+/// #1287 cold Ollama, `-p`: the model is loaded before the first request
+/// (Ollama's documented load call: the model id, no prompt), `/api/ps` is
+/// read again, and the chat request goes out with the window-sized cap (a
+/// quarter of 40960), not the 4096 guess.
+#[test]
+fn ollama_cold_one_shot_loads_the_model_then_sizes_max_tokens() {
+    let run = run_cold_ollama(&[], true);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(10240), "{ctx}");
+    assert_eq!(
+        ps_requests(&run),
+        vec![
+            "GET /api/ps HTTP/1.1",
+            "POST /api/generate HTTP/1.1",
+            "GET /api/ps HTTP/1.1"
+        ],
+        "{ctx}"
+    );
+    assert_eq!(run.seen.loads.len(), 1, "{ctx}");
+    let load: serde_json::Value = serde_json::from_str(&run.seen.loads[0])
+        .unwrap_or_else(|e| panic!("load body is not JSON ({e})\n{ctx}"));
+    assert_eq!(load["model"], "zz-local-reasoner", "{ctx}");
+    assert!(load.get("prompt").is_none(), "a load has no prompt\n{ctx}");
+    // The chat request was sent after the load, never before it.
+    let chat_at = run
+        .seen
+        .lines
+        .iter()
+        .position(|l| l.starts_with("POST /v1/"));
+    let load_at = run
+        .seen
+        .lines
+        .iter()
+        .position(|l| l.starts_with("POST /api/generate"));
+    assert!(load_at < chat_at, "{ctx}");
+}
+
+/// The same cold server, not `-p` (the prompt piped on stdin; the REPL takes
+/// the same not-one-shot path): no load is ever sent, `/api/ps` once, the
+/// guess stays.
+#[test]
+fn ollama_cold_without_dash_p_sends_no_load() {
+    let run = run_cold_ollama(&[], false);
+    let ctx = run.ctx();
+    assert!(run.seen.loads.is_empty(), "a non -p run loaded\n{ctx}");
+    assert_eq!(ps_requests(&run), vec!["GET /api/ps HTTP/1.1"], "{ctx}");
+    assert_eq!(run.max_tokens(), serde_json::json!(4096), "{ctx}");
+}
+
+/// A user window skips the probe, so a cold `-p` run sends no load either.
+#[test]
+fn ollama_cold_user_context_window_sends_no_load() {
+    let run = run_cold_ollama(&["--context-window", "65536"], true);
+    let ctx = run.ctx();
+    assert!(run.seen.loads.is_empty(), "{ctx}");
+    assert!(ps_requests(&run).is_empty(), "probe ran\n{ctx}");
+    assert_eq!(run.max_tokens(), serde_json::json!(16384), "{ctx}");
 }
 
 /// Ollama slice: a different model loaded is not this model's window.
