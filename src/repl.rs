@@ -489,12 +489,47 @@ fn run_bang_command(cmd: &str) {
     }
 }
 
+/// The note printed when a typed or pasted line held bytes that aren't UTF-8.
+pub(crate) const INVALID_UTF8_NOTE: &str =
+    "input contained bytes that aren't valid UTF-8; the line was discarded (yoyo reads UTF-8 only)";
+
+/// #1336 row 10: rustyline 15 reads the terminal one byte at a time and returns
+/// `ReadlineError::Io` with `ErrorKind::InvalidData` on the first byte that is
+/// not UTF-8 (a Latin-1 `é`, a lone `\xff`); kkawakam/rustyline#985 (lossy
+/// decode) is still open upstream. Before this, both readline loops treated it
+/// like any error and the session ended with a silent `bye`.
+pub(crate) fn is_invalid_utf8_input(err: &ReadlineError) -> bool {
+    matches!(err, ReadlineError::Io(e) if e.kind() == std::io::ErrorKind::InvalidData)
+}
+
+/// Tell the user the line was dropped, and on a unix terminal throw away input
+/// the kernel holds but rustyline has not read yet, so the rest of a long
+/// bracketed paste is not replayed as keystrokes and submitted line by line.
+/// (Whatever rustyline had already read into its own per-call 1024-byte
+/// buffer is dropped with the reader when `readline` returns the error.)
+fn discard_invalid_utf8_input() {
+    // rustyline has already moved to a fresh line when it returns the error.
+    eprintln!("{DIM}{INVALID_UTF8_NOTE}{RESET}");
+    #[cfg(unix)]
+    {
+        use std::io::IsTerminal;
+        if std::io::stdin().is_terminal() {
+            // SAFETY: tcflush on fd 0 only discards queued input; no memory is touched.
+            unsafe {
+                libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH);
+            }
+        }
+    }
+}
+
 /// Collect multi-line input using rustyline (for interactive REPL mode).
 /// Same logic as `collect_multiline` but uses rustyline's readline for continuation prompts.
+/// Returns `None` when a continuation line held bytes that aren't UTF-8: the
+/// lines already collected are dropped rather than submitted half-finished.
 pub fn collect_multiline_rl(
     first_line: &str,
     rl: &mut Editor<YoyoHelper, DefaultHistory>,
-) -> String {
+) -> Option<String> {
     let mut buf = String::new();
     let cont_prompt = format!("{DIM}  ...{RESET} ");
 
@@ -502,11 +537,20 @@ pub fn collect_multiline_rl(
         // Code fence mode: collect until closing ```
         buf.push_str(first_line);
         buf.push('\n');
-        while let Ok(line) = rl.readline(&cont_prompt) {
-            buf.push_str(&line);
-            buf.push('\n');
-            if line.trim() == "```" {
-                break;
+        loop {
+            match rl.readline(&cont_prompt) {
+                Ok(line) => {
+                    buf.push_str(&line);
+                    buf.push('\n');
+                    if line.trim() == "```" {
+                        break;
+                    }
+                }
+                Err(e) if is_invalid_utf8_input(&e) => {
+                    discard_invalid_utf8_input();
+                    return None;
+                }
+                Err(_) => break,
             }
         }
     } else {
@@ -521,7 +565,11 @@ pub fn collect_multiline_rl(
                     Ok(line) => {
                         current = line;
                     }
-                    _ => break,
+                    Err(e) if is_invalid_utf8_input(&e) => {
+                        discard_invalid_utf8_input();
+                        return None;
+                    }
+                    Err(_) => break,
                 }
             } else {
                 buf.push_str(&current);
@@ -530,7 +578,7 @@ pub fn collect_multiline_rl(
         }
     }
 
-    buf
+    Some(buf)
 }
 
 /// Run the architect-mode two-phase turn: plan with a strong model, then
@@ -1079,7 +1127,17 @@ pub async fn run_repl(
                 // Ctrl+D: exit
                 break;
             }
-            Err(_) => break,
+            Err(e) if is_invalid_utf8_input(&e) => {
+                ctrl_c_armed = false;
+                discard_invalid_utf8_input();
+                continue;
+            }
+            Err(e) => {
+                // Anything else from the terminal still ends the session, but
+                // says why instead of a bare `bye`.
+                eprintln!("{RED}readline error: {e}; ending session{RESET}");
+                break;
+            }
         };
 
         let input = line.trim();
@@ -1092,7 +1150,10 @@ pub async fn run_repl(
 
         // Multi-line input: collect continuation lines
         let input = if needs_continuation(input) {
-            collect_multiline_rl(input, &mut rl)
+            match collect_multiline_rl(input, &mut rl) {
+                Some(collected) => collected,
+                None => continue,
+            }
         } else {
             input.to_string()
         };
