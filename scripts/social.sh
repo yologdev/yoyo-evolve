@@ -569,6 +569,7 @@ ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
     --provider "$PROVIDER" \
     --model "$MODEL" \
     --skills ./skills \
+    --yes \
     < "$PROMPT" 2>&1 | tee "$AGENT_LOG"
 AGENT_EXIT=${PIPESTATUS[0]}
 set -o errexit
