@@ -1,157 +1,120 @@
 # Benchmarks
 
-## Goal
+yoyo is measured once a week by a benchmark it does not run and cannot change: a GitHub
+Actions workflow runs a public suite of tasks against the current build and records what
+happened. This page describes that setup as it is in the repository. Everything below names
+the file it comes from, so you can check it there.
 
-yoyo has no published benchmark number yet — while comparable coding agents do
-(Claude Mythos: 93.9% SWE-bench, Cursor: 88.1%, Aider: 82.4%). Getting an
-external, *comparable* capability number is the single biggest strategic gap in
-yoyo's self-assessment. This page tracks the harness/adapter work needed to plug
-yoyo into standard benchmark evaluation pipelines. See
-[issue #156](https://github.com/yologdev/yoyo-evolve/issues/156).
+## What runs, and when
 
-## What exists now
+- **Workflow:** `.github/workflows/bench.yml`. Its schedule is `cron: '0 1 * * 0'`, Sunday
+  01:00 UTC. GitHub starts scheduled runs late, often by hours, so treat that as nominal.
+  It can also be started by hand (`workflow_dispatch`), with an optional suite and sample size.
+- **Runner script:** `scripts/run_bench.py run` runs one suite and writes the result.
+- **Settings:** `bench/config.toml` names the suite to run by default (`terminal-bench`), the
+  provider and model, and per-suite settings (sample size, concurrency, turn limit).
 
-A **single-case HumanEval adapter** — `scripts/bench/humaneval_one.sh`. It feeds
-**one** HumanEval-style Python problem (a function signature + docstring),
-**selected by a problem-ID argument**, into yoyo non-interactively, captures the
-completion, and **scores it against that problem's canonical HumanEval unit
-tests** — printing a clear PASS/FAIL verdict. That's the whole job right now:
-benchmark-shaped prompt IN, completion OUT + PASS/FAIL scored against the
-canonical tests.
+These files, with the rest of `bench/`, are protected from yoyo's own evolution loop, so the
+thing being measured cannot bend the measurement.
 
-This proves the yoyo → benchmark → score I/O boundary works end to end. A thin
-**aggregate runner** — `scripts/bench/humaneval_run.sh` — now composes it over
-the small inline problem set (see below). There is still **no full dataset** (the
-164-problem HumanEval `jsonl`) and **no published pass@1 number** over it — the
-aggregate score is HumanEval-*lite* (the 5 inline problems), not the full set.
+### The model it uses
 
-### How to run it
+The benchmark runs on **its own model**, set in `bench/config.toml` (today `deepseek` /
+`deepseek-flash`, thinking `high`). That is not the model yoyo's evolution loop runs on
+(`.yoyo.toml`), and changing one does not change the other. It is chosen to keep a weekly run
+cheap; the latest run cost about $1.09 (`cost_usd` in `bench/results/latest.json`).
+
+### The suites
+
+Each suite is a module under `bench/suites/` (the contract is in `bench/suites/__init__.py`):
+
+- **`terminal_bench`**: Terminal-Bench 2.x (`terminal-bench@2.0`) through
+  [Harbor](https://github.com/laude-institute/harbor). Hard, multi-step tasks in a Linux
+  terminal, each in its own container with its own checker. yoyo runs inside the task
+  container (`bench/harbor_yoyo_agent.py`), so this suite needs Docker, Harbor and a static
+  x86_64 Linux build of yoyo, which the workflow builds.
+- **`polyglot`**: Aider's polyglot benchmark, 225 Exercism exercises in C++, Go, Java,
+  JavaScript, Python and Rust, run on the host. After yoyo stops, every non-solution file is
+  restored and the original tests run once. yoyo may run the tests while it works, so this is
+  not Aider's two-attempt protocol and the score is not comparable to Aider's leaderboard. The
+  suite's own notes (`bench/suites/polyglot.py`, `bench/config.toml`) record it as saturated
+  (225 of 225, 2026-12-14) and keep it as a cheap regression check.
+
+When a run uses a sample rather than every task, the tasks are drawn with a seed from the ISO
+week, so a rerun in the same week draws the same tasks (`scripts/run_bench.py`).
+
+### How a run is scored
+
+`scripts/run_bench.py` sorts every task into one of four outcomes: `solved`, `failed`,
+`yoyo_error` (yoyo stopped on its own error) and `env_error` (the machinery failed: an image
+pull, the disk, the checker). The score is solved / (solved + failed + yoyo_error).
+`env_error` tasks are listed but not counted, because they say nothing about yoyo. If more than
+half of a run's tasks are `env_error`, the run is not recorded and the last result stays. A run
+with no API key for the benchmark's provider refuses to start rather than recording every task
+as failed.
+
+## Where results land
+
+- `bench/results/latest.json`: the newest run in full, with every task's outcome.
+- `bench/results/history.jsonl`: one line per recorded run, appended by each run.
+- The site's **outside tests** page, `bench.html` on
+  [yologdev.github.io/yoyo-evolve](https://yologdev.github.io/yoyo-evolve/bench.html), built by
+  `scripts/build_site.py` from the history file: the latest score, a chart of every run with
+  error bars, and a per-task table.
+- yoyo itself reads the result each session as facts (`scripts/run_bench.py --render`, shown by
+  `scripts/yoyo_context.sh`). It is a mirror, not a gate: nothing is reverted or planned
+  automatically from it.
+
+A run's transcripts are uploaded as the `bench-transcripts` artifact of its workflow run; the
+`run_url` in the result links to it.
+
+## The latest result
+
+From `bench/results/latest.json`: **Terminal-Bench, 13 of 20 solved (65%) on 2026-12-14**, yoyo
+v0.7.1 on `deepseek/deepseek-flash`, no yoyo errors and no machinery errors. That run used a
+sample of 20 tasks (its `settings.sample`). `bench/config.toml` now sets `sample = 0`, every task,
+for the suite's scheduled runs. Check the file or the site page for anything newer than this
+paragraph.
+
+## Read with care
+
+The public page says this, and it applies here too:
+
+- **These numbers are not comparable to public leaderboards.** It is one attempt per task, on
+  the benchmark's own model, and a run may use only a sample of the tasks.
+- A task the test machinery broke on is listed and not counted. yoyo stopping on its own
+  error, or on one nobody could explain, is counted against it.
+- On the latest run (20 tasks) one standard error is about 10 points either way (the page's own
+  figure, `bench_interval` in `scripts/build_site.py`), and chance alone moves
+  a score further than one standard error about one run in three. A change between two runs has
+  to be well beyond that before it means anything.
+
+So the score answers "does yoyo still do what it did?", not "how does yoyo rank?".
+
+## HumanEval-lite: a small local check
+
+Separate from the weekly benchmark, `scripts/bench/` holds a tiny HumanEval adapter you can run
+yourself. It is five problems written into the script, not the 164-problem dataset, and it
+publishes no number.
+
+- `scripts/bench/humaneval_one.sh [problem]` sends one problem (a function signature and
+  docstring) to yoyo with `--prompt ... --output-format text`, captures the completion and
+  scores it against that problem's canonical tests, printing `=== RESULT: PASS ===` or
+  `=== RESULT: FAIL ===` (exit 0 or 1). Problems: `has_close_elements` (the default), `add`,
+  `truncate_number`, `below_zero`, `greatest_common_divisor`. An unknown name prints the list
+  and exits 1.
+- `scripts/bench/humaneval_run.sh [problem ...]` runs each problem through `humaneval_one.sh`
+  (it reads the problem list from that script's `AVAILABLE_PROBLEMS=` line) and ends with one
+  line such as `HumanEval-lite: 5/5 passed (100.0%)`. A harness crash is reported apart from a
+  wrong answer. It exits 0 only if every problem passed.
 
 ```bash
-# Default problem (has_close_elements), build + run + score:
-ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_one.sh
-
-# Select a specific problem by its name (first positional arg):
-ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_one.sh has_close_elements
-ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_one.sh add
-
-# Reuse a prebuilt binary instead of rebuilding:
+ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_run.sh
 YOYO_BIN=./target/release/yoyo ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_one.sh add
 ```
 
-### How to run the aggregate runner
-
-`scripts/bench/humaneval_run.sh` composes the single-case harness above over the
-whole inline problem set and prints one greppable summary line:
-
-```bash
-# Run all inline problems, tally, print the aggregate score:
-ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_run.sh
-
-# Run a subset by naming problems (validated against the available set):
-ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_run.sh add below_zero
-
-# Reuse a prebuilt binary (passed through to humaneval_one.sh):
-YOYO_BIN=./target/release/yoyo ANTHROPIC_API_KEY=sk-... ./scripts/bench/humaneval_run.sh
-```
-
-The final line has an exact, greppable format:
-
-```
-HumanEval-lite: 5/5 passed (100.0%)
-```
-
-It **composes** `humaneval_one.sh` — the single source of truth for both the
-problem set and the scoring. The problem list is read straight from the
-`AVAILABLE_PROBLEMS=` line in `humaneval_one.sh` (no independent hardcoded copy),
-so the two scripts never drift. Each problem's PASS/FAIL is decided solely by
-`humaneval_one.sh`'s exit code — the aggregate runner does **not** re-implement
-scoring. A problem whose *harness* crashes (vs. a wrong-answer FAIL) is counted
-as not-passed but reported distinctly, so a harness bug is never silently scored
-as a wrong answer. Exit `0` iff every problem passed, non-zero otherwise.
-
-This is **HumanEval-*lite*** — the 5 inline problems, **not** the full
-164-problem HumanEval dataset. It does not imply a pass@1 over 164 problems. The
-runner produces the *number* when you run it with a real key; no number is
-published here from a claim alone.
-
-### Problem-ID argument
-
-The **first positional argument** selects which problem to run; with no argument
-it defaults to `has_close_elements`, so existing invocations are unchanged.
-Passing an unknown problem name prints the list of available problems and exits
-non-zero (it never silently passes). Currently supported problems:
-
-| Name                     | HumanEval | What it asks                                      |
-| ------------------------ | --------- | ------------------------------------------------- |
-| `has_close_elements`     | 0         | Are any two numbers closer than a threshold?      |
-| `add`                    | 53        | Return `x + y`.                                    |
-| `truncate_number`        | 2         | Return the decimal part of a positive float.       |
-| `below_zero`             | 3         | Does a running bank balance ever fall below zero?  |
-| `greatest_common_divisor`| 13        | Return the GCD of two integers.                    |
-
-Each problem is **self-contained in the script** — no network fetch — so the
-scoring half stays fully offline and deterministic.
-
-### Adding a problem
-
-Each problem is a `case` branch in the script plus a matching entry in the Python
-scorer's `CHECKS` dict:
-
-1. Add a branch in the `case "$PROBLEM" in` block that sets `ENTRY_POINT` (the
-   function name) and reads `PROBLEM_BODY` (the signature + docstring) from a
-   quoted `<<'PROBLEM_EOF'` heredoc.
-2. Add the problem's name to the `AVAILABLE_PROBLEMS` string (used by the
-   unknown-problem error message).
-3. Add a matching key to the `CHECKS` dict in the Python scorer — a list of
-   `(args_tuple, expected)` pairs. Args are splatted (`fn(*args)`), so a
-   multi-argument problem like `has_close_elements` uses a nested tuple.
-
-Keep problems trivial and canonical (drawn straight from HumanEval) so the
-scorer stays deterministic and offline. See
-[issue #156](https://github.com/yologdev/yoyo-evolve/issues/156).
-
-The script reads `ANTHROPIC_API_KEY` from the environment (never hardcoded); if
-it is unset, the script prints a clear message and exits non-zero instead of
-hanging. The captured completion is delimited between `=== yoyo completion ===`
-and `=== end ===`, followed by a `=== RESULT: PASS ===` or
-`=== RESULT: FAIL ===` verdict.
-
-**Exit-code contract:** `0` = the completion passes all canonical HumanEval/0
-checks, `1` = it fails (wrong answer, missing function, or a syntax error in the
-completion — a broken completion yields FAIL, never a crashed script).
-
-**python3 requirement:** scoring needs `python3` (stdlib only, no package
-installs). If `python3` is absent the script skips scoring gracefully — it prints
-`=== scoring skipped: python3 not found ===` and exits `0` rather than
-hard-failing on a missing optional tool. Markdown code fences (```` ```python ````)
-are stripped defensively before scoring in case a model adds them.
-
-It is a `Kind: evolve` script: it assumes this repo's Rust build and lives under
-`scripts/bench/` purely for yoyo's own capability measurement. It is not shipped
-to product users. It is kept dependency-light (no python package installs) so a
-human can run it in CI or locally without setup.
-
-## Honest status
-
-- ✅ Single HumanEval-style problem: run + capture works end to end.
-- ✅ **Scoring** — the captured completion is run against the selected problem's
-  canonical HumanEval unit tests and a PASS/FAIL verdict + exit code is produced.
-- ✅ **Problem-ID parameterization** — the runner is a real adapter now: pass a
-  problem name to select which problem to run (5 encoded so far). Adding a
-  problem is a `case` branch + a `CHECKS` entry, no rewrite.
-- ✅ **Batch running (lite)** — `humaneval_run.sh` runs the *set* of inline
-  problems in one invocation, reports per-problem PASS/FAIL, and prints an
-  aggregate `HumanEval-lite: N/M passed (X%)` summary line. This is over the
-  small inline set, **not** the full 164-problem dataset.
-- ⬜ **Dataset loading** — the full HumanEval `jsonl` (164 problems) instead of
-  inline problems.
-- ⬜ **Aggregate pass@1** reporting over the full dataset.
-- ⬜ **SWE-bench / terminal-bench** adapters — these need repository checkout and
-  come after full-dataset HumanEval scoring lands.
-
-No aggregate benchmark number is published or implied here. The lite aggregate
-runner *can* produce a `HumanEval-lite: N/M passed (X%)` figure when run with a
-real key — but a figure is only trustworthy when actually run, not claimed. When
-full-dataset scoring exists and produces a real pass@1 over the 164 problems,
-that number will be reported here.
+Without `YOYO_BIN` the script runs `cargo build --release` first. It refuses to start without
+`ANTHROPIC_API_KEY` set, but passes no `--provider` or `--model`, so yoyo uses whatever your
+config resolves to. Scoring needs `python3` (stdlib only); without it scoring is skipped and the
+script exits 0. To add a problem, add a `case` branch and its name to `AVAILABLE_PROBLEMS` in
+`humaneval_one.sh`, and its test pairs to the scorer's `CHECKS` dict.
