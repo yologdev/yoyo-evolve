@@ -115,8 +115,8 @@ def cmd_run(args: dict) -> int:
     LATEST.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
         line = {k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}
-        # Each task's outcome is kept per run: latest.json holds only the newest run, and each week draws
-        # other tasks, so the page of runs (scripts/build_site.py) needs every run's own list.
+        # Each task's outcome is kept per run: latest.json holds only the newest run, and a sampled run's
+        # tasks differ by week, so the page of runs (scripts/build_site.py) needs every run's own list.
         line["tasks"] = {r["task"]: r["outcome"] for r in result["tasks"]}
         f.write(json.dumps(line) + "\n")
     print(f"bench: {suite} {c['solved']}/{s['scored']} solved, {c['yoyo_error']} yoyo errors, {c['env_error']} machine errors, ${s['cost_usd']}")
