@@ -1,0 +1,185 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index 4843edffb..8f5f855d0 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -2396,6 +2396,8 @@ A `StreamingBashTool` with a live `confirm_fn` (the REPL without `--yes`; `build
+ 
+ Census of callers (scripts/, skills/, .github/workflows/): no invocation passes `--yes`/`-y`; every loop call is `yoyo ... < prompt_file` with no terminal, so the parent auto-approves, builds no confirm closure and sets no marker — the loop is unchanged. Limits, stated: the marker is stripped by `env -u` on the same command line (defence against accident; the strip-proof half is #1277 Q2, the parent's own check — landed Day 280, see the entry above); `auto_edit` implied by `--yes` is not undone (it matters only in a REPL, and a child of yoyo's bash has null stdin, so no REPL); non-warned commands run in a nested `-p` child as in any `-p` run (#1149, owner's decision). Tests: `tests/nested_yes.rs` (built binary, stub server: marker + `--yes -p` refused with the note and the nested remedy; marker + piped refused; no marker + `--yes -p` runs) and `src/warned_policy_tests.rs` (marker set only by an asking bash; parse rule; `under_parent` table; `drop_yes_under_parent`; remedy text). Positive controls: `parent_confirms` forced false → 2 of 3 `nested_yes` rows fail; the env line in `execute` forced off → `the_marker_is_set_only_by_a_bash_that_asks` fails; both restored and green.
+ 
++**Day 293 (#1233 proposal) — superseded claim, recorded rather than erased:** "no invocation passes `--yes`/`-y`" stops being true when the proposal PR merges: the nine tool-enabled agent calls in `scripts/evolve.sh` (7), `social.sh` and `dream.sh` then carry `--yes`. Under a confirming parent `drop_yes_under_parent` drops it and prints `YES_IGNORED_NOTE`, so the policy is the same Refuse as before plus one stderr line. CI never sets the marker. See the `scripts/evolve.sh` + `social.sh` + `dream.sh` entry, Day 293.
++
+ ### `scripts/stream_forward.py` + `.github/workflows/evolve.yml` — 2026-12-06: the session's log is streamed live, redacted
+ 
+ The three session steps of `evolve.yml` now run `./scripts/evolve.sh 2>&1 | { python3 scripts/stream_forward.py || cat; }` under `set -o pipefail`. The forwarder writes every byte of its input to stdout, so the Actions log is unchanged, and POSTs a redacted copy (plus the plan files and each new commit) to `vars.STREAM_URL` for the live page at yoyo.meme. Two steps around the attempts send "start" and "end".
+@@ -2530,3 +2532,13 @@ Changed by the creator. Harness only: nothing under `src/` was touched.
+ **Tests (`tests/repl_invalid_utf8_pty.rs`, shared `tests/common/pty.rs`, dummy key, base URL on a closed port):** `lone_invalid_byte_keeps_the_repl_alive`, `pasted_remainder_after_an_invalid_byte_is_not_submitted` (short bracketed paste), `long_paste_remainder_past_the_line_editor_buffer_is_flushed` (3000 filler bytes). Each counts the note exactly once, waits for the prompt to be drawn again, and requires a clean exit after `/quit`. Positive controls (one atomic command each, serial, restored, marker count 0), posted at https://github.com/yologdev/yoyo-evolve/issues/1336#issuecomment-7843403891: (A) main arm put back to `break` → all three fail by name, each with `yoyo exited (exit code 0) before drawing` the note; (B) only `tcflush` removed → only the long-paste test fails (filler assertion), and the short-paste test passes, as the buffer measurement predicts.
+ 
+ **Not covered, stated:** non-unix gets the note but no flush, and nothing tests it there. A continuation-loop invalid byte is handled by the same helper but has no pty test of its own. If a paste arrives in pieces slower than the error path runs, bytes that reach the tty after the flush are still read as keys.
++
++### `scripts/evolve.sh` + `scripts/social.sh` + `scripts/dream.sh` + `tests/` — Day 293 (13:58, proposal, Part of #1233 (not closing)): the loop passes `--yes` on its tool-enabled calls
++
++**What.** One `--yes` line on each tool-enabled agent call that feeds its prompt on piped stdin: `run_agent_with_fallback`'s two branches (assess, plan, plan retry, task, build-fix, evaluator, eval-fix), the build-fix loop, journal, reflect and both issue-response branches in `evolve.sh`, plus the one call each in `social.sh` and `dream.sh`. It sits on the line after `"${YOYO_SKILL_FLAGS[@]}"` (evolve.sh) or `--skills ./skills` (social/dream), because `tests/harness_logic.sh` pins `--model`/`--provider` on the line right after the binary. Left untouched, with reasons: `run_probes.py "$YOYO_BIN"` (probes have no model key, and the one probe uses `-p` on a pty), `scan_commitments.py` (`--safe-mode --no-tools`, nothing to approve), `risk validate`/`risk snapshot` (subcommands, no agent).
++
++**Why.** #1233 option A makes piped stdin without `--yes` refuse warned commands, the way bare `-p` has since e790aeee (#1231). Every loop call was exactly that shape, so the refusal could not ship until the loop opted out explicitly. The `src/` change waits for this PR and a second one covering `skill_evolve.sh` and `daily_diary.sh`.
++
++**Behaviour change for the loop today: none measured in code.** Census of every `src/` reader of `auto_approve`, `explicit_yes` and `auto_edit`, posted at https://github.com/yologdev/yoyo-evolve/issues/1233#issuecomment-7844431659. The agent's `auto_approve` is already `config.auto_approve || !is_interactive`, so it is true either way. `warned_command_policy` gives Run either way. `is_auto_edit` is ORed with `auto_approve` at its only reader. The outside-dir fence, the trust prompt and the wizard key on the TTY, not on `--yes`. Two named differences: under `YOYO_PARENT_CONFIRMS` the flag is dropped with one stderr line, and the policy stays Refuse; and a project `auto_edit = true` would count as the CLI's own, but this repo's `.yoyo.toml` has no such key.
++
++**Guards.** `tests/harness_logic.sh` `no_yes_calls`: every shared-flags line in evolve.sh (seven, counted so the check is not vacuous) and the `--skills` line in social/dream is followed by `--yes`. Its positive control removes the first `--yes` from a copy and expects exactly one call named. Before the edit the helper named all seven evolve.sh calls and social.sh:571. `tests/unattended_warned_command.rs` `piped_stdin_with_yes_runs_the_warned_command` pins the loop's new shape at the binary. Control, mutate→run→restore in one command: with the policy swapped to option A (`else if explicit_yes`), the new test passed and `piped_stdin_without_a_prompt_flag_still_runs_the_warned_command` failed, which is the row option A flips. The marker was removed and the tree is green again. That test's doc line, "every loop script runs yoyo this way", is marked superseded in place.
+diff --git a/scripts/dream.sh b/scripts/dream.sh
+index 0c67465ae..802d27cc3 100755
+--- a/scripts/dream.sh
++++ b/scripts/dream.sh
+@@ -487,6 +487,7 @@ ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
+     --provider "$PROVIDER" \
+     --model "$MODEL" \
+     --skills ./skills \
++    --yes \
+     $fallback_flag \
+     < "$PROMPT_FILE" 2>&1 | tee "$LOG_FILE" || exit_code=$?
+ yoyo_watch_restore
+diff --git a/scripts/evolve.sh b/scripts/evolve.sh
+index c31eaa4c9..99ff32939 100755
+--- a/scripts/evolve.sh
++++ b/scripts/evolve.sh
+@@ -859,6 +859,7 @@ run_agent_with_fallback() {
+         ${TIMEOUT_CMD:+$TIMEOUT_CMD "$timeout_val"} "$YOYO_BIN" \
+             --model "$MODEL" \
+             "${YOYO_SKILL_FLAGS[@]}" \
++            --yes \
+             $fallback_flag \
+             $extra_flags \
+             < "$prompt_file" 2>&1 | tee "$log_file" "$stage_path" || exit_code=$?
+@@ -866,6 +867,7 @@ run_agent_with_fallback() {
+         ${TIMEOUT_CMD:+$TIMEOUT_CMD "$timeout_val"} "$YOYO_BIN" \
+             --model "$MODEL" \
+             "${YOYO_SKILL_FLAGS[@]}" \
++            --yes \
+             $fallback_flag \
+             $extra_flags \
+             < "$prompt_file" 2>&1 | tee "$log_file" || exit_code=$?
+@@ -4292,6 +4294,7 @@ FIXEOF
+         ${TIMEOUT_CMD:+$TIMEOUT_CMD 300} "$YOYO_BIN" \
+             --model "$MODEL" \
+             "${YOYO_SKILL_FLAGS[@]}" \
++            --yes \
+             < "$FIX_PROMPT" || true
+         rm -f "$FIX_PROMPT"
+     else
+@@ -4413,6 +4416,7 @@ JEOF
+     ${TIMEOUT_CMD:+$TIMEOUT_CMD 120} "$YOYO_BIN" \
+         --model "$MODEL" \
+         "${YOYO_SKILL_FLAGS[@]}" \
++        --yes \
+         < "$JOURNAL_PROMPT" || true
+     rm -f "$JOURNAL_PROMPT"
+ 
+@@ -4490,6 +4494,7 @@ REOF
+     ${TIMEOUT_CMD:+$TIMEOUT_CMD 120} "$YOYO_BIN" \
+         --model "$MODEL" \
+         "${YOYO_SKILL_FLAGS[@]}" \
++        --yes \
+         < "$REFLECT_PROMPT" || true
+     rm -f "$REFLECT_PROMPT"
+ fi
+@@ -4614,11 +4619,13 @@ RESPONDEOF
+         ${TIMEOUT_CMD:+$TIMEOUT_CMD 180} "$YOYO_BIN" \
+             --model "$MODEL" \
+             "${YOYO_SKILL_FLAGS[@]}" \
++            --yes \
+             < "$RESPOND_PROMPT" 2>&1 | tee "$RESPOND_LOG" "$RESPOND_STAGE_PATH" || RESPOND_EXIT=$?
+     else
+         ${TIMEOUT_CMD:+$TIMEOUT_CMD 180} "$YOYO_BIN" \
+             --model "$MODEL" \
+             "${YOYO_SKILL_FLAGS[@]}" \
++            --yes \
+             < "$RESPOND_PROMPT" 2>&1 | tee "$RESPOND_LOG" || RESPOND_EXIT=$?
+     fi
+     rm -f "$RESPOND_PROMPT"
+diff --git a/scripts/social.sh b/scripts/social.sh
+index 80503e8a6..23e7a8172 100755
+--- a/scripts/social.sh
++++ b/scripts/social.sh
+@@ -569,6 +569,7 @@ ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
+     --provider "$PROVIDER" \
+     --model "$MODEL" \
+     --skills ./skills \
++    --yes \
+     < "$PROMPT" 2>&1 | tee "$AGENT_LOG"
+ AGENT_EXIT=${PIPESTATUS[0]}
+ set -o errexit
+diff --git a/tests/harness_logic.sh b/tests/harness_logic.sh
+index a6252a007..4d7218a0e 100755
+--- a/tests/harness_logic.sh
++++ b/tests/harness_logic.sh
+@@ -786,6 +786,27 @@ check "calls: positive control, a call that drops the shared flags is named" \
+     "$(bare_calls "$BC_TMP/evolve.sh" | wc -w | tr -d ' ')" "1"
+ rm -rf "$BC_TMP"
+ 
++# #1233: every tool-enabled agent call passes --yes on the line after its shared
++# flags, so warned commands keep running in the loop when piped stdin without
++# --yes stops approving them (option A). Prints the shared-flags line numbers
++# not followed by --yes.
++no_yes_calls() {
++    awk -v pat="$2" '$0 ~ pat {w=NR; next} w && NR==w+1 { if ($0 !~ /^ *--yes \\$/) printf "%d ", w; w=0 }' "$1"
++}
++check "yes: every agent call in evolve.sh passes --yes after the shared flags" \
++    "$(no_yes_calls "$ROOT/scripts/evolve.sh" '^ *"\\$\\{YOYO_SKILL_FLAGS\\[@\\]\\}" \\\\$')" ""
++check "yes: the evolve.sh scan sees seven calls (not vacuous)" \
++    "$(grep -c '^ *"${YOYO_SKILL_FLAGS\[@\]}" \\$' "$ROOT/scripts/evolve.sh")" "7"
++for _s in social.sh dream.sh; do
++    check "yes: $_s passes --yes after --skills" \
++        "$(no_yes_calls "$ROOT/scripts/$_s" '^    --skills \\./skills \\\\$')|$(grep -c '^    --skills \./skills \\$' "$ROOT/scripts/$_s")" "|1"
++done
++YS_TMP=$(mktemp -d)
++awk '/^ *--yes \\$/ && !done {done=1; next} {print}' "$ROOT/scripts/evolve.sh" > "$YS_TMP/evolve.sh"
++check "yes: positive control, a call that drops --yes is named" \
++    "$(no_yes_calls "$YS_TMP/evolve.sh" '^ *"\\$\\{YOYO_SKILL_FLAGS\\[@\\]\\}" \\\\$' | wc -w | tr -d ' ')" "1"
++rm -rf "$YS_TMP"
++
+ # daily_diary.sh reads the yoyo repo's file, not the current directory's.
+ dd_case() { # $1 = toml body for YOYO_REPO, $2 = toml body for the cwd
+     ( repo=$(mktemp -d); cwd=$(mktemp -d); cd "$cwd" || exit 9
+diff --git a/tests/unattended_warned_command.rs b/tests/unattended_warned_command.rs
+index 121e12556..068ce3588 100644
+--- a/tests/unattended_warned_command.rs
++++ b/tests/unattended_warned_command.rs
+@@ -251,7 +251,12 @@ fn explicit_yes_with_a_prompt_flag_runs_the_warned_command() {
+     );
+ }
+ 
+-/// Unchanged by #1231: every loop script runs yoyo this way (census on #1231).
++/// Unchanged by #1231. Superseded claim, recorded rather than erased: this
++/// said "every loop script runs yoyo this way (census on #1231)". The Day-293
++/// proposal for #1233 adds `--yes` to the tool-enabled loop calls in
++/// evolve.sh, social.sh and dream.sh (the next test pins that shape); this
++/// row is now the product user's `echo task | yoyo`, which #1233 option A
++/// would turn into a refusal.
+ #[test]
+ fn piped_stdin_without_a_prompt_flag_still_runs_the_warned_command() {
+     let r = run(&[], true);
+@@ -265,3 +270,25 @@ fn piped_stdin_without_a_prompt_flag_still_runs_the_warned_command() {
+         "piped stdin stopped running the warned command\n{ctx}"
+     );
+ }
++
++/// #1233: the shape the loop's tool-enabled calls use once they carry `--yes`
++/// (prompt on piped stdin, no `-p`). It must keep running warned commands
++/// whatever #1233 decides for piped stdin without `--yes`, or every loop run
++/// refuses its own `chmod`s. Passes today and after option A ships.
++#[test]
++fn piped_stdin_with_yes_runs_the_warned_command() {
++    let r = run(&["--yes"], true);
++    let ctx = r.ctx();
++    assert!(
++        r.bodies.len() >= 2,
++        "the piped --yes run never sent the tool result back\n{ctx}"
++    );
++    assert!(
++        r.ran,
++        "piped stdin with --yes did not run the warned command\n{ctx}"
++    );
++    assert!(
++        !r.bodies.iter().any(|b| b.contains(REFUSAL_STEM)),
++        "piped stdin with --yes was refused\n{ctx}"
++    );
++}

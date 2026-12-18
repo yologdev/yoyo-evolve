@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'libc' Cargo.toml; grep … ✓ (13.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 25.4s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• What the fix does: typing or pasting a byte that isn't valid UTF-8 no longer ends the session. The REPL prints one dim note, throws away the rest of the pending input when stdin is a terminal, and shows the prompt again. Any other line-editor error still ends the session, but now prints the reason instead of just bye.
+• Multi-line input: if a bad byte arrives while collecting a multi-line message, the lines already typed are dropped rather than sent half-finished, and the REPL goes back to the main prompt.
+• Callers: collect_multiline_rl now returns Option<String>. Its one caller (src/repl.rs:1153) was updated and goes back to the prompt on None.
+• Dependencies: none added. libc was already a direct dependency (Cargo.toml:62).
+• Tests: I ran cargo test --test repl_invalid_utf8_pty against the real binary and all 3 tests passed: the two the task asked for, plus an extra 3000-byte paste test that only passes because of the input flush.
+• Docs: ARCHITECTURE.md has a new entry recording before and after, why the flush is needed, the tests, the sabotage checks the author ran and what isn't covered. The module-size limit for src/repl.rs was raised to 3585 lines.
+
+Gaps the author recorded rather than fixed:
+• There is no test for a bad byte arriving during multi-line input.
+• Outside unix, the note prints but nothing is flushed, and nothing tests that case.
+  watch: no files changed this turn — skipping

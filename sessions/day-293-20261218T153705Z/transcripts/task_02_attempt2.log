@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' && … ✓ (42ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task is committed. A quick check that the cited comment exists and the build is green:
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api repos/yologdev/yoyo-evolv… ✓ (1.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task was already finished and committed in d0d7d343 before the interruption. Nothing more needed changing, so I made no new commit. The harness will turn the diff into a pull request for you to review.
+
+What the change does: it adds one --yes to each of the nine loop calls that run yoyo with tools on and send the prompt through piped stdin. Seven are in evolve.sh, one in social.sh and one in dream.sh. I left three kinds of call alone:
+• run_probes.py has no model key and passes its prompt with -p.
+• scan_commitments.py runs with --no-tools, so there is nothing to approve.
+• The risk validate/snapshot calls are subcommands that don't start an agent.
+
+Effect on the loop today: none. That rests on a census of every place in src/ that reads the flags --yes sets, posted on #1233 at https://github.com/yologdev/yoyo-evolve/issues/1233#issuecomment-7844431659. Piped stdin already approves warned commands automatically. The PR description names two small differences:
+• If YOYO_PARENT_CONFIRMS is set (CI never sets it), the flag is dropped with one stderr line and the command is still refused, as before.
+• --yes counts as the command line's own auto_edit, but this repo's .yoyo.toml doesn't set auto_edit, so nothing changes here.
+
+Tests added:
+• tests/harness_logic.sh now fails if any of these loop calls is missing --yes. Its built-in positive control (a copy with one --yes removed) is caught, and it names exactly that call.
+• A new test in tests/unattended_warned_command.rs checks the loop's new shape: piped stdin with --yes still runs a warned command. I ran a control with #1233 option A temporarily switched on. The new test passed and the old "piped stdin with no --yes still runs it" test failed, which is the case option A is meant to flip. The code is restored and no sabotage marker is left.
+
+Checks just now: the cited comment exists, the heredoc lint and bash -n pass on all three scripts, clippy is clean, and the unattended_warned_command tests pass (4/4). In the earlier session, harness_logic.sh had 2 failures, and the same 2 fail on the tree without my change: "projects: with no bot login" and "evolve.sh: runs from a private copy". Both depend on the environment.
+
+Still to do: a second proposal adds --yes to skill_evolve.sh and daily_diary.sh. The src/ change that makes piped stdin refuse warned commands should ship only after both proposals are merged.
+  watch: no files changed this turn — skipping
