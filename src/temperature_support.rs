@@ -23,10 +23,12 @@
 //! `anthropic` and `openai` arms take yoagent's own config; the `bedrock` arm
 //! is built from `custom()`, which leaves the flag on, so it copies it from
 //! yoagent's config for the Anthropic id behind the id; the `openrouter` arm
-//! gets it from `openai()` and also copies it for an `anthropic/…` id. `ollama`, `custom` and unknown OpenAI-compatible providers keep
-//! yoagent's default (on): yoagent infers nothing for them and exports no
-//! id predicate (`takes_sampling_params` is `pub(crate)`), so a Claude id
-//! behind such a gateway still gets the temperature (asked upstream on #1122).
+//! gets it from `openai()` and also copies it for an `anthropic/…` id. `ollama`, `custom` and unknown OpenAI-compatible providers
+//! (#1324) set it from yoagent's public id rule,
+//! `ModelConfig::takes_sampling_params` (yoagent 0.28.2), since their
+//! constructors leave it on. Superseded claim, recorded rather than erased:
+//! until 0.28.2 the rule was `pub(crate)` and those arms kept the flag on, so
+//! a Claude 4.7+ id behind such a gateway still got the temperature.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -233,9 +235,9 @@ mod tests {
             // OpenAI's other reasoning models keep it (yoagent 0.27.4: their
             // default effort may be `none`).
             ("openai", "o3"),
-            // Known limit (#1122): yoagent infers nothing for a gateway and
-            // exports no id predicate, so these keep the flag on.
-            ("custom", "claude-opus-5-5"),
+            // #1324: user-run servers and gateways keep it for ids outside
+            // yoagent's rule (per-arm table below).
+            ("custom", "qwen3"),
             ("ollama", "llama3"),
         ];
         for (provider, model) in accepting {
@@ -244,6 +246,40 @@ mod tests {
                 "{provider}/{model} should keep temperature"
             );
         }
+    }
+
+    /// #1324: the `custom` and `ollama` arms and the OpenAI-compatible
+    /// fallthrough (every other name: `local`, `openai_compat`, a gateway's
+    /// own) set the flag from yoagent's public rule (0.28.2), so a Claude
+    /// 4.7+ or `gpt-6…` id behind a gateway or local server loses its
+    /// temperature, and an ordinary local model keeps it. Built through
+    /// `create_model_config`, with and without a user `base_url`.
+    #[test]
+    fn user_run_and_gateway_arms_take_yoagents_sampling_rule() {
+        let arms = ["custom", "ollama", "openai_compat", "local"];
+        let rejecting = ["claude-opus-4-7", "anthropic/claude-opus-5-5", "gpt-6-sol"];
+        let accepting = ["llama3.1:8b", "qwen3", "claude-sonnet-4-6"];
+        for provider in arms {
+            for url in [None, Some("http://127.0.0.1:4000/v1")] {
+                let built = |m| {
+                    crate::agent_builder::create_model_config(provider, m, url)
+                        .accepts_sampling_params
+                };
+                for model in rejecting {
+                    assert!(!built(model), "{provider}/{model} ({url:?}) should drop it");
+                }
+                for model in accepting {
+                    assert!(built(model), "{provider}/{model} ({url:?}) should keep it");
+                }
+            }
+        }
+        // And the run path drops it: the agent built for such a server
+        // carries no temperature (the stderr note is `effective_temperature`'s).
+        let mut gateway = config("litellm", "claude-opus-4-7", Some(0.5));
+        gateway.base_url = Some("http://127.0.0.1:4000/v1".to_string());
+        assert_eq!(gateway.build_agent().temperature, None);
+        let local = config("ollama", "llama3.1:8b", Some(0.5));
+        assert_eq!(local.build_agent().temperature, Some(0.5));
     }
 
     #[test]
