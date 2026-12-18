@@ -331,6 +331,8 @@ fn cost_prices_dashed_and_dotted_opus_ids_alike() {
 /// window (1,048,576 tokens) and an output cap far above 4096 (yoagent's own
 /// row since 0.28.2; yoyo's stopgap said 393,216), not the
 /// generic guess and its 4096-token cap. Unlisted `deepseek/*` ids keep the guess.
+/// Day 293 (#1339): the stopgap `openrouter_deepseek_preset` is deleted, so
+/// yoagent's row is the only source; the window is compared against it too.
 #[test]
 fn deepseek_v4_ids_on_openrouter_get_deepseeks_documented_limits() {
     use crate::providers::openrouter_routed_preset;
@@ -348,6 +350,7 @@ fn deepseek_v4_ids_on_openrouter_get_deepseeks_documented_limits() {
         let upstream = yoagent::provider::ModelConfig::preset("openrouter", model)
             .unwrap_or_else(|| panic!("{model}: yoagent 0.28.2 has a row"));
         assert_eq!(p.max_tokens, upstream.max_tokens, "{model}");
+        assert_eq!(p.context_window, upstream.context_window, "{model}");
         assert!(p.max_tokens > 4096, "{model}");
         let c = create_model_config("openrouter", model, None);
         assert_eq!(
