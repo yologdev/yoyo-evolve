@@ -328,7 +328,8 @@ fn cost_prices_dashed_and_dotted_opus_ids_alike() {
 }
 
 /// #1275 (Day 280): DeepSeek V4.x behind OpenRouter takes DeepSeek's own
-/// documented limits (1,048,576-token window, 393,216-token output), not the
+/// window (1,048,576 tokens) and an output cap far above 4096 (yoagent's own
+/// row since 0.28.2; yoyo's stopgap said 393,216), not the
 /// generic guess and its 4096-token cap. Unlisted `deepseek/*` ids keep the guess.
 #[test]
 fn deepseek_v4_ids_on_openrouter_get_deepseeks_documented_limits() {
@@ -340,11 +341,18 @@ fn deepseek_v4_ids_on_openrouter_get_deepseeks_documented_limits() {
     ] {
         let p = openrouter_routed_preset(model).unwrap_or_else(|| panic!("{model}: no preset"));
         assert_eq!(p.context_window, 1_048_576, "{model}");
-        assert_eq!(p.max_tokens, 393_216, "{model}");
+        // Day 293 (yoagent 0.28.2, yoagent#478): yoagent's own OpenRouter row
+        // now answers first and caps output at its own figure (64,000 when
+        // read: some hosts OpenRouter routes to write less than DeepSeek's
+        // 393,216). Superseded: this asserted yoyo's stopgap's 393_216.
+        let upstream = yoagent::provider::ModelConfig::preset("openrouter", model)
+            .unwrap_or_else(|| panic!("{model}: yoagent 0.28.2 has a row"));
+        assert_eq!(p.max_tokens, upstream.max_tokens, "{model}");
+        assert!(p.max_tokens > 4096, "{model}");
         let c = create_model_config("openrouter", model, None);
         assert_eq!(
             (c.context_window, c.max_tokens),
-            (1_048_576, 393_216),
+            (1_048_576, upstream.max_tokens),
             "{model}"
         );
         assert_ne!((c.context_window, c.max_tokens), guess(), "{model}");

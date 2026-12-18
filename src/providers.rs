@@ -279,6 +279,10 @@ pub(crate) fn vendor_id_for_router_spelling(provider: &str, model: &str) -> Opti
 /// model's full output maximum (`ModelConfig::deepseek`). No price is copied:
 /// OpenRouter bills its own rate. Any other `deepseek/*` id (and any
 /// `:variant`) keeps the guess and its warning. Upstream ask: #1279.
+/// Superseded Day 293 (yoagent 0.28.2, yoagent#478): `ModelConfig::preset`
+/// now has these three ids and answers first in `openrouter_routed_preset`,
+/// with its own 64,000-token output cap, so this fallback no longer decides
+/// any id it lists. Kept until deleted on its own.
 fn openrouter_deepseek_preset(model: &str) -> Option<yoagent::provider::ModelConfig> {
     const IDS: &[&str] = &[
         "deepseek/deepseek-v4.1-flash",

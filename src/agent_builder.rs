@@ -1038,7 +1038,10 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
         }
         "ollama" => {
             let url = base_url.unwrap_or(OLLAMA_DEFAULT_BASE_URL);
-            ModelConfig::ollama(url, model)
+            let mut config = ModelConfig::ollama(url, model);
+            // #1324: `ollama()` leaves the sampling flag on; take yoagent's id rule.
+            config.accepts_sampling_params = ModelConfig::takes_sampling_params(model);
+            config
         }
         "openrouter" => {
             let mut config = ModelConfig::openai(model, model);
@@ -1183,7 +1186,10 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
         }
         "custom" => {
             let url = base_url.unwrap_or("http://localhost:8080/v1");
-            ModelConfig::local(url, model)
+            let mut config = ModelConfig::local(url, model);
+            // #1324: `local()` leaves the sampling flag on; take yoagent's id rule.
+            config.accepts_sampling_params = ModelConfig::takes_sampling_params(model);
+            config
         }
         _ => {
             // Unknown provider — treat as OpenAI-compatible with custom base URL.
@@ -1207,6 +1213,9 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             }
             let mut config = ModelConfig::local(url, model);
             config.provider = provider.to_string();
+            // #1324: same rule as `custom` (a LiteLLM-style gateway passing a
+            // Claude 4.7+ or `gpt-6…` id through).
+            config.accepts_sampling_params = ModelConfig::takes_sampling_params(model);
             config
         }
     };

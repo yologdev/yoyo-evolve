@@ -76,8 +76,9 @@ Use `--provider <name>` to select a provider. Each provider has a default model 
 > limits and warn. A `--base-url` you set is kept.
 >
 > **DeepSeek V4.x ids on OpenRouter** (`deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4-flash`,
-> `deepseek/deepseek-v4-pro`) get DeepSeek's documented limits: a 1,048,576-token window and
-> `max_tokens = 393,216`, with no guessed-limits warning. Other `deepseek/` ids keep the guess. On
+> `deepseek/deepseek-v4-pro`) get yoagent's OpenRouter preset: DeepSeek's 1,048,576-token window and
+> `max_tokens = 64,000` (below DeepSeek's own 393,216, because some hosts OpenRouter routes these models
+> to write less), with no guessed-limits warning. Other `deepseek/` ids keep the guess. On
 > provider `deepseek` itself, V4.1 Flash is `deepseek-flash`: DeepSeek rejects `deepseek-v4.1-flash`,
 > so that id prints the unknown-model warning naming `deepseek-flash` (the id is not rewritten).
 
