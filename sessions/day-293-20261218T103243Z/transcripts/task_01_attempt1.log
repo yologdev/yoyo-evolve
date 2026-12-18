@@ -1,0 +1,128 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && sed…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1610,1635p src/main.rs &&… ✓ (11ms)
+ ✓ (29ms)
+  ▶ read src/server_window_probe.rs (75 lines)  ▶ read src/server_window_probe.rs:280..710 ✓ (1ms)
+ ✓ (4ms)
+  ▶ read src/server_window_probe.rs:378..660 ✓ (2ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn \|ollama\|api/ps" te… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 7.6s (6 ✓)
+
+Now the integration test harness.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ read tests/server_window_probe.rs:50..260  ▶ read tests/server_window_probe.rs:480..575 ✓ (1ms)
+ ✓ (2ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "is_interactive\|config.… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1670,1765p src/main.rs; s… ✓ (8ms)
+  ▶ web search 'Ollama API "load a model" POST /api/generate empty prompt mo…' ✓ (512ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 58.6s (5 ✓)
+
+Docs confirmed. Now the source changes.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/n… (153 lines) ✓ (101ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "req… (15 lines) ✓ (15.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (15.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "fn test_agent_config\|… ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (46 lines) ✓ (15.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (8.2s)
+  ▶ read src/server_window_probe.rs:630..670 ✓ (1ms)
+  ▶ edit src/server_window_probe.rs (4 → 22 lines)
+  + /// The `ollama` arm's startup read: `/api/ps`, and, only when `one_shot`
+  + /// and the server answered without this model, [`load_then_read_ollama`]
+  + /// within `load_budget` (a parameter so tests can shorten it). A server
+  + /// that did not answer `/api/ps` is never sent a load.
+  + async fn ollama_startup_window(
+  +     base_url: &str,
+  +     model: &str,
+  +     api_key: &str,
+  +     one_shot: bool,
+  +     load_budget: Duration,
+  + ) -> Option<u64> {
+  +     match read_ollama_ps(base_url, model, api_key).await {
+  +         Some(Some(n)) => Some(n),
+  +         Some(None) if one_shot => load_then_read_ollama(base_url, model, api_key, load_budget).await,
+  +         _ => None,
+  +     }
+  + }
+  + 
+    /// Run the probe for `config` if [`should_probe`] holds and record what the
+    /// server reported. Startup only; silent on every failure.
+  ... (1 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | grep -E "^(er… ✓ (9m 14s)
+  + /// The `ollama` arm's startup read: `/api/ps`, and, only when `one_shot`
+  + /// and the server answered without this model, [`load_then_read_ollama`]
+  + /// within `load_budget` (a parameter so tests can shorten it). A server
+  + /// that did not answer `/api/ps` is never sent a load.
+  + async fn ollama_startup_window(
+  +     base_url: &str,
+  +     model: &str,
+  +     api_key: &str,
+  ... (13 more lines)
+ ✗ (9m 14s)
+    │ Command timed out after 120s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 11m 0s (8 ✓, 1 ✗)
+
+Now the unit tests (budget seam lives here, so (c) is a unit test).
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/u… (152 lines) ✓ (45.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (46.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 600 cargo test --bin yoy… ✓ (1.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 57s (3 ✓)
+
+Unit tests pass. Now the integration stub and wire-level tests.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (112 lines) ✓ (36ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (111 lines) ✓ (16.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 41.0s (2 ✓)
+
+All 22 pass. Positive control on (b), atomic mutate→run→restore:
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/server_window_probe.rs /t… ✓ (30.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "cold\|api/ps" docs/s… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 245,262p docs/src/configu… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (49 lines) ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^### " ARCHITECTURE.md … ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt && cargo clippy --all-… ✓ (28.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (315ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (313ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (4.7s)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 34s (9 ✓)
+
+Clippy and fmt are green. Now a file-size gate check, then the full test suite.
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/server_window_probe.rs… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"src/main.rs"\|"src/ser… ✓ (7ms)
+  2 tools completed in 3.5s (2 ✓)
+
+Let the full test suite tell me if any gate trips.
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (8m 28s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test > /tmp/te…
+  (interrupted)
+

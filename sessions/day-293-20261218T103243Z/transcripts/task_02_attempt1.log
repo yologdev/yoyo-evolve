@@ -1,0 +1,71 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && wc …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "cli.rs" tests/module_si… ✓ (13ms)
+ ✓ (42ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1925,2160p src/cli.rs ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "RestrictedDirOutcome\|… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=5960 && NR<=6380 && (/#… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 5984,6363p src/cli.rs | g… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 10,22p src/restricted.rs;… ✓ (15ms)
+  ▶ read src/restricted.rs (22 lines) ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1936,2208p src/cli.rs | g… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 25.5s (9 ✓)
+
+Self-contained. Doing the move with a script (line ranges verified above).
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (28 lines) ✓ (31ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "cli::\(restricted_\|Re… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '4a use crate::restricted… ✓ (16.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "restricted_mode_effects… ✓ (68ms)
+  ▶ read src/commands_spawn.rs:2556..2562 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (25 lines) ✓ (18.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/cli.rs src/restricted.… ✓ (512ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 58.2s (7 ✓)
+
+Now the ARCHITECTURE.md note, then the full suite.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^- \`restricted.rs\`\|^… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "restricted\.rs" ARCHITE… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (8 lines) ✓ (31.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 50.1s (3 ✓)
+
+Clippy and fmt are clean. Next I'm writing the commit message file (the green-build checkpoint), then running the full test suite.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (44 lines) ✗ (2m 0s)
+    │ Command timed out after 120s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test > /tmp/t2… ✓ (8m 0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "restricted::tests::" /t… ✓ (81ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10m 12s (2 ✓, 1 ✗)
+
+I moved the restricted-mode block out of src/cli.rs into src/restricted.rs and committed it as 0e633ff73. Behaviour is unchanged. Build, all tests (8188 passed, 0 failed), clippy with -D warnings and fmt --check all pass.
+
+cli.rs line count: 8008 before, 7356 after (−652). The file was 16 lines away from making the size gate fail outright; it now has plenty of room.
+
+• What moved: RestrictedEffects, RestrictedDirOutcome, restricted_mode_effects, RESTRICTED_REMOVED_TOOLS, restricted_disallowed_tools and restricted_mode_note, with their doc comments unchanged.
+  • This is more than the task listed (the struct and two functions). The note reads RESTRICTED_REMOVED_TOOLS and the enum, and all six items sat in one unbroken block (cli.rs 1936–2208). Moving everything meant the note doesn't reach back into cli.rs. The commit body says this.
+• Tests: 8 tests moved, 8 arrived. restricted.rs went from 7 to 15 tests, and all 15 pass in their new place. restricted_is_a_known_flag_that_takes_no_value stayed in cli.rs because it tests KNOWN_FLAGS, which still lives there.
+• References updated:
+  • cli.rs now imports the three functions from crate::restricted, and banner.rs calls crate::restricted::restricted_disallowed_tools.
+  • Comments in tools.rs, commands_spawn.rs and the restricted.rs header were fixed; the header's old sentence is kept and marked superseded.
+  • I searched src/ and tests/ and found no test that reads cli.rs's text for these names, so none needed repointing.
+• Size gate: I pasted the count it printed, ("src/cli.rs", 7356), with a Day 293 note. restricted.rs (961 lines) passed without needing its own entry.
+• ARCHITECTURE.md: added a Day 293 sentence to the cli.rs entry and a new restricted.rs entry, since there wasn't one.
+
+There was no break-it-and-watch-it-fail check, because a pure move has no new logic to break. The evidence is that the same 8 tests run and pass from their new home.
+  watch: no files changed this turn — skipping

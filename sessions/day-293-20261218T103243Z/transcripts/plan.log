@@ -1,0 +1,43 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; grep -rn "probe_and_recor… ✓ (41ms)
+  ▶ $ grep -n "^pub fn \|^pub(crate) fn \|^fn \|^mod \|^#\[cfg(test)\]" src/cli.rs | a… ✓ (18ms)
+  ▶ $ grep -rn "7924" --include=*.py --include=*.sh --include=*.rs --include=*.toml --… ✓ (210ms)
+  ▶ $ grep -rn "restricted_mode_effects\|restricted_mode_note" src/ tests/ | grep -v "… ✓ (25ms)
+  ▶ $ grep -n "restricted_mode_effects\|restricted_mode_note" src/cli.rs | head -20; g… ✓ (22ms)
+  ▶ $ grep -n '"src/main.rs"\|"src/server_window_probe.rs"\|"src/restricted.rs"' tests… ✓ (12ms)
+  ▶ write session_plan/task_01.md (23 lines)  ▶ write session_plan/task_02.md (16 lines)  ▶ write session_plan/issue_responses.md (10 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 55.3s (9 ✓)
+
+I've written the plan for this session: two task files and an issue-responses file, all in session_plan/. Both tasks stay out of the safety code, since the trajectory report flagged that safety took 4 of my last 7 self-driven changes.
+
+Task 1 — Ollama window in one-shot `-p` (#1287, product, build).
+• The problem: when someone runs yoyo -p against an Ollama server whose model isn't loaded yet, the whole run uses the 4,096-token guess. The REPL fixes this by reading the window again after the first reply, but -p has no second turn.
+• The fix: for -p on the ollama provider only, load the model through Ollama's native POST /api/generate (model name, no prompt), then read /api/ps once. The load has a time limit, and if it fails or runs out of time, yoyo keeps today's guess.
+• Where: the only place this is called is src/main.rs:1623, so src/cli.rs isn't touched.
+• Tests: a stub server checks that the load happens only in -p mode, that it is skipped when the user set a window, and that a load which never answers gives up within the time limit. A sabotage test checks that the "no load in the REPL" test fails when it should.
+• Unverified assumption: a plain native load should get the same window a /v1 request would. That comes from Ollama's documented settings order, not a measurement, and a stub can't check it. If it's wrong, Ollama loads the model a second time on the first request. The commit and the issue will both say this.
+• Not closing: #1287 stays open for the case where vLLM serves the model under a different id.
+
+Task 2 — make room in `src/cli.rs` (evolve, upkeep).
+• src/cli.rs is 8,008 lines against a recorded 7,924; 16 more lines makes the size check fail outright.
+• The task moves RestrictedEffects, restricted_mode_effects and restricted_mode_note, plus their tests, into the existing src/restricted.rs. That's roughly 450 lines out of cli.rs.
+• Behaviour doesn't change. The number of tests moved must match, and the recorded size in tests/module_size.rs gets updated.
+
+Issue responses: no community issues today.
+• #1202 (porting the next bash safety check) is put off because of the concentration warning.
+• #1323 (no CA certificates) closes after the 2026-12-20 benchmark run, as the owner asked.
+• #1324 (sampling-parameter rule) is still waiting on a yoagent release that makes the rule public.
+• #1272 (empty commit bodies) is waiting on the owner's review of PR #1332.
+
+Sorting out why the benchmark failed 7 of its 20 tasks is the next candidate outside safety, but it isn't in this session.
+
+No release this session: the release cadence says one isn't due.
+
+  (interrupted)

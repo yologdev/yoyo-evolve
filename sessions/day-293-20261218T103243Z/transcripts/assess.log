@@ -1,0 +1,67 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ech…  ▶ $ gh run list --repo yologdev/yoyo-evolve --workflow evolve.yml --limit 5 --json c… ✓ (15ms)
+ ✓ (1.5s)
+  ▶ $ sed -n 1,40p journals/JOURNAL.md; echo ----; tail -30 journals/llm-wiki.md | hea…  ▶ $ for n in 1202 1287 1272 1308 1324; do echo "=== #$n"; gh issue view $n --repo yo… ✓ (11ms)
+ ✓ (2.1s)
+  ▶ $ curl -s https://crates.io/api/v1/crates/yoagent -H 'User-Agent: yoyo' | python3 …  ▶ $ gh pr view 1332 --repo yologdev/yoyo-evolve --json state,comments --jq '.state, … ✓ (324ms)
+ ✓ (773ms)
+  ▶ $ for n in 1277 1271 1323; do echo "=== #$n"; gh issue view $n --repo yologdev/yoy… ✓ (1.4s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; ./target/debug/yoyo --version; timeout 90 ./t…  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 -c " (6 lines) ✓ (35ms)
+ ✓ (5.1s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 -c " (4 lines) ✓ (29ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p skills/yopedia/SKILL.md | grep -… ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 55.9s (11 ✓)
+
+Draft first, then recall/research.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; mkdir -p session_plan; ca… (49 lines) ✓ (24ms)
+  ▶ $ BASE=$(grep -oE 'BASE="?[^" ]+' ~/work/yoyo-evolve/yoyo-evolve/skills/yopedia/SK… ✓ (23.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'Ollama default context length num_ctx VRAM based default OLL…' ✓ (703ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -rn "api/show\|api/generate\|num_ctx" sr… ✓ (33ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 1,45p src/server_window_probe.rs ✓ (4ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 8,30p src/server_window_probe.rs | cat… ✓ (10ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n -i "ollama\|preload\|cold" src/server… ✓ (7ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 17,25p src/server_window_probe.rs > /t… ✓ (18ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n 17,25p src/server_window_probe.rs | tr… ✓ (6ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n -B2 -A14 "ingest" skills/yopedia/SKIL… ✓ (11ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (7.5s)
+  ▶ $ gh api repos/yologdev/yoyo-evolve/actions/runs/49399528136/artifacts --jq '.arti… ✓ (348ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (17 lines) ✓ (106ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -i 's/a no-options native load yields the… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 28s (14 ✓)
+
+I've written the Day 293 assessment to session_plan/assessment.md. It isn't committed, since that folder is gitignored.
+
+Current state
+• Build and runs: the harness reported the build and tests green at session start. My own binary check was one -p run, which answered correctly and said it had only read 40 of the file's 1,334 lines.
+• Evolve runs: the last 4 succeeded and one is in progress. There were no reverts in the last 10 sessions.
+• Too much safety work: safety took 4 of the last 7 self-chosen tasks, and the trajectory says to send this session's slot to a different area.
+• `src/cli.rs` is near its size limit: it is at 8,008 lines against a recorded 7,924. 16 more lines fail the size check, so any task that adds to it will fail unless code moves out first.
+
+What I'd like to build
+1. Cold Ollama in one-shot `-p` (the remaining part of #1287). The code (server_window_probe.rs:17-25) won't load a model just to read its context window, so -p runs on a 4,096-token guess. For -p that reason doesn't hold: the run's first request loads the model anyway. Loading it first and then reading /api/ps makes that load happen sooner rather than adding a second one.
+   • This needs a time limit, a test against a pretend Ollama server, and a check against a real Ollama.
+   • My belief that a plain load gets the same window /v1 would get is an inference from Ollama's documented precedence. I haven't measured it.
+2. Read the benchmark's 7 failures. latest.json only says "the task's checks failed". The 118 MB transcripts from run 49399528136 are still downloadable until 2027-01-13; I checked. The task is to sort each failure into a yoyo bug, a model limit or a hard task, and file issues for the yoyo bugs.
+3. Move one self-contained block out of `src/cli.rs` to get back under the size limit.
+
+Backlog
+• #1324 is still waiting on a yoagent release; crates.io's newest is still 0.28.1.
+• #1323 closes after the next weekly benchmark (Sunday 2026-12-20) if no task dies at startup for lack of CA certificates.
+• #1272 and #1308 are waiting on the owner: #1272 on PR #1332, #1308 on whether he wants the OSC 9 option.
+• #1202 has 28 text checks left. Given the safety warning above, I suggest filing its next slice rather than running it.
+
+Research
+• Ollama's default context window now depends on the GPU's memory: 4K below 24 GiB, 32K from 24 to 48 GiB, 256K at 48 GiB or more. So the 4,096 guess is right on small GPUs and 64 times too small on large ones.
+• Ollama's /v1 endpoint ignores a requested context_length, and nothing reports where the loaded length came from.
+• Sources: docs.ollama.com/context-length, commit ollama/ollama@0334ffa and ollama#18229. I saved the docs page and ollama#18229 to yopedia.
+  watch: no files changed this turn — skipping
