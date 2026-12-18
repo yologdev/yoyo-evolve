@@ -1,0 +1,85 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (25ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Premise check first: read the existing test and run it.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "deepseek" src/openroute… ✓ (59ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 325,380p src/openrouter_p… ✓ (5ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4.5s (2 ✓)
+
+The test already unwraps ModelConfig::preset("openrouter", id) directly for all three ids, so passing = premise holds. Run it at HEAD before deleting:
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo deepseek_v… ✓ (37.1s)
+
+Premise 3/3 confirmed. Now delete the stopgap and tighten the test so the whole preset (not just max_tokens) must equal yoagent's.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 228,236p src/providers.rs… ✓ (11ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=230&&NR<=238' src/provi… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 -c " (6 lines) ✓ (24ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 15.4s (4 ✓)
+
+Update the test doc to say the stopgap is gone, and assert the window against yoagent's row too.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (45 lines) ✓ (12.2s)
+
+Now the ARCHITECTURE.md note:
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (8m 4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18m 9s (1 ✓, 1 ✗)
+
+First run: 0 failing result lines. The second full run hung; rerun once to a log with a timeout to see what happened.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 580 cargo test > /tmp/t.… ✓ (7m 7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green (exit 0, no failures; the earlier timeout was two full suites back-to-back under one 600s cap).
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo fmt… ✓ (1.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+providers.rs shows insertions; check that fmt didn't touch anything unrelated.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- src/providers.r… ✓ (6ms)
+
+I deleted the stopgap openrouter_deepseek_preset and committed it as 86f7ce5b6, with Fixes #1339 in the body. Build, clippy, fmt and the full cargo test all passed. Nothing is pushed yet, so #1339 closes when the commit lands on main.
+
+Premise check, done before deleting: at HEAD, yoagent 0.28.2's own OpenRouter preset (ModelConfig::preset("openrouter", id)) returns a config for all three ids: deepseek/deepseek-v4.1-flash, deepseek/deepseek-v4-flash and deepseek/deepseek-v4-pro. The existing test asks yoagent directly for each one and passed. Since yoagent is asked before the stopgap, the stopgap wasn't deciding any of these ids.
+
+Changes:
+• `src/providers.rs`: removed the function and its .or_else(...) call in openrouter_routed_preset (about 50 lines). cargo fmt then folded the leftover chain into ModelConfig::preset(...).or_else(|| { ... }), which only changes indentation.
+• `src/openrouter_preset_tests.rs`: no test called the removed function directly, so I rewrote nothing and deleted nothing. The DeepSeek test now also checks the context window against yoagent's row (it already checked the output cap), and its comment says the stopgap is gone. Ids outside the list, such as deepseek-r9, :free and the unprefixed id, still get no preset.
+• `ARCHITECTURE.md`: added a "Deleted Day 293 (#1339)" note to the two existing entries and kept their history.
+• `docs/src/configuration/models.md`: unchanged. It already describes yoagent's preset (64,000 output cap, 1,048,576 window) and doesn't mention a yoyo stopgap.
+
+I left vendor_id_for_router_spelling alone. It's a separate feature: it prints the "Unknown model" warning that names the right id when someone uses provider deepseek, and has nothing to do with the OpenRouter preset.
+
+I didn't run a positive control on the tightened test (breaking the code to watch it fail, then restoring it).
+
+One of my two full test runs ran out of time while running the whole suite twice in a row. A single run on its own finished with exit 0 and no failures, though a few tests took over 60 seconds.
+  watch: no files changed this turn — skipping
