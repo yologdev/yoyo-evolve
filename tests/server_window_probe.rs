@@ -721,3 +721,23 @@ fn lmstudio_note_quotes_the_field_the_server_sent() {
         assert!(!run.stderr.contains("n_ctx"), "{ctx}");
     }
 }
+
+/// vLLM slice (#1287), end to end: a vLLM server has no `/props` and no LM
+/// Studio lists (all 404), so `/v1/models` is asked last; the model's card
+/// says `max_model_len` 32768, so the request's cap is a quarter of it.
+#[test]
+fn vllm_max_model_len_sizes_max_tokens() {
+    let body = "{\"object\":\"list\",\"data\":[{\"id\":\"zz-local-reasoner\",\
+\"object\":\"model\",\"owned_by\":\"vllm\",\"root\":\"zz-local-reasoner\",\
+\"parent\":null,\"max_model_len\":32768,\"permission\":[]}]}"
+        .to_string();
+    let run = run_custom(vec![("/v1/models".to_string(), body)]);
+    let ctx = run.ctx();
+    assert_eq!(run.max_tokens(), serde_json::json!(8192), "{ctx}");
+    assert_eq!(run.props_requests().len(), 2, "{ctx}");
+    assert_eq!(
+        lmstudio_requests(&run),
+        vec!["GET /api/v1/models HTTP/1.1", "GET /api/v0/models HTTP/1.1"],
+        "{ctx}"
+    );
+}

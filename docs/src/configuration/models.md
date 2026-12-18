@@ -219,7 +219,7 @@ or pass `--max-tokens` / `--context-window`. Setting `max_tokens` is what silenc
 defaults but are not warned about, since you configure those servers yourself.
 
 **A context window you give also sizes the output cap** (#1287). On the OpenAI-compatible
-providers (including `ollama` and `custom`, so LM Studio, llama.cpp and any other `base_url`), a
+providers (including `ollama` and `custom`, so LM Studio, llama.cpp, vLLM and any other `base_url`), a
 model with no preset whose `context_window` you set (flag or `.yoyo.toml`) but whose `max_tokens`
 you did not gets `max_tokens` = a quarter of that window, at most 32,000: `--context-window 131072`
 sends 32,000 and `--context-window 32768` sends 8,192. From 16,384 up it is never below the 4,096
@@ -274,6 +274,11 @@ and the 4,096 guess stays, so load the model in LM Studio first or give `--conte
 every arm, `--context-window` or `--max-tokens` (or `context_window` / `max_tokens` in
 `.yoyo.toml`) skips the probe entirely.
 
+**vLLM is asked last, through `<root>/v1/models`** (same arms and conditions, same budget, only
+after llama.cpp's and LM Studio's paths all gave nothing). yoyo reads `max_model_len` from the card
+whose `id` is your model (matched the same way); a LoRA adapter's card has no window of its own, so
+yoyo takes its `parent` card's. No matching card records nothing and the 4,096 guess stays.
+
 **When the server's window is too small, yoyo says so at startup** (#1287). Every request carries
 yoyo's system prompt and its tools' schemas, and reserves the output cap for the reply: about
 2,700 tokens of instructions and tools with the default tool set, plus 1,024 for a reply in a
@@ -288,6 +293,7 @@ that is where the window is decided:
   or reload the model.
 - **LM Studio**: raise the context length when you load the model.
 - **llama.cpp**: start `llama-server` with a larger `-c` / `--ctx-size`.
+- **vLLM**: restart the server with a larger `--max-model-len`.
 
 Raising yoyo's `context_window` is not the fix here: it skips the probe and makes yoyo plan for a
 window the server does not have. The same server setting is named when the system prompt alone

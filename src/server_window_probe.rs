@@ -42,6 +42,16 @@
 //! are LM Studio's documented v1 shape and a user's pasted v0 reply
 //! (lmstudio-bug-tracker#726), not a live LM Studio.
 //!
+//! vLLM slice (Day 293): vLLM has neither `/props` nor LM Studio's lists,
+//! but its `GET <root>/v1/models` cards carry `max_model_len` (vllm's
+//! `ModelCard`, `vllm/entrypoints/serve/engine/protocol.py`). A LoRA
+//! adapter's card leaves it null and names its base in `parent`
+//! (`vllm/entrypoints/openai/models/serving.py`), so the adapter takes the
+//! parent card's window. Asked LAST, after llama.cpp and LM Studio, inside
+//! the same budget, with the same exact id match; no matching card keeps
+//! the guess. The fixtures are hand-written from those two files, not a
+//! live vLLM.
+//!
 //! The probe runs once at startup, only when [`should_probe`] holds: no user
 //! window, no user cap, a base URL, an arm whose output a window sizes, and
 //! an id with no preset. It is a reqwest GET (the client and TLS stack
@@ -49,8 +59,8 @@
 //! bounded by [`PROBE_BUDGET`] in total, with no retry. Every failure
 //! (refused, TLS error, timeout, non-200, redirect, non-JSON, missing or
 //! non-positive `n_ctx`) is `None`
-//! and silent, so every server that is neither llama.cpp nor LM Studio (nor,
-//! on its own arm, Ollama) behaves exactly as
+//! and silent, so every server that is none of llama.cpp, LM Studio or vLLM
+//! (nor, on its own arm, Ollama) behaves exactly as
 //! before, at the price of at most one budget at startup.
 //!
 //! The result is kept keyed by base URL ([`server_window_for`]), not written
@@ -221,6 +231,45 @@ pub(crate) fn parse_lmstudio_v0_models(body: &str, model: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
+/// vLLM's OpenAI-compatible model list for `base_url`: `<root>/v1/models`
+/// (a trailing `/v1` on the base URL is not doubled).
+pub(crate) fn vllm_models_url(base_url: &str) -> Option<url::Url> {
+    server_url(base_url, "/v1/models")
+}
+
+/// The window vLLM serves `model` with, from its `GET /v1/models` body:
+/// `max_model_len` of the card whose `id` names `model` (the same exact,
+/// case-insensitive match as LM Studio's lists). A LoRA adapter's card
+/// carries `max_model_len: null` and `parent: "<base id>"`; it takes the
+/// parent card's value. No matching card, a parent that is not listed, or
+/// no positive integer: `None`. An OpenAI or LM Studio `/v1/models` body has
+/// no `max_model_len`, so it is `None` too.
+pub(crate) fn parse_vllm_models(body: &str, model: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let cards = v.get("data")?.as_array()?;
+    let card = |name: &str| {
+        cards
+            .iter()
+            .find(|c| lmstudio_same_model(c.get("id"), name))
+    };
+    let window = |c: &serde_json::Value| {
+        c.get("max_model_len")
+            .and_then(|n| n.as_u64())
+            .filter(|n| *n > 0)
+    };
+    let own = card(model)?;
+    if let Some(n) = window(own) {
+        return Some(n);
+    }
+    // Only a null/missing window defers to the parent: a card that states
+    // a bad value (0, negative, a string) is not overridden.
+    if own.get("max_model_len").is_some_and(|n| !n.is_null()) {
+        return None;
+    }
+    let parent = own.get("parent")?.as_str()?;
+    window(card(parent)?)
+}
+
 /// The probe's own HTTP client: the same reqwest (and TLS stack) yoagent's
 /// provider requests use, so an `https` base URL is asked exactly like an
 /// `http` one. Built with `Client::builder()`, never `Client::new()`, which
@@ -318,9 +367,25 @@ async fn ask_lmstudio(
     None
 }
 
+/// Ask a vLLM server at `base_url` which window it serves `model` with
+/// (`<root>/v1/models`, `max_model_len`). Unbounded;
+/// [`probe_self_hosted_window`] bounds it.
+async fn ask_vllm(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+) -> Option<u64> {
+    let u = vllm_models_url(base_url)?;
+    http_get(client, &u, api_key)
+        .await
+        .and_then(|b| parse_vllm_models(&b, model))
+}
+
 /// The non-ollama self-hosted arms: llama.cpp's `/props` first, then LM
-/// Studio's model lists only if that gave nothing, all inside ONE
-/// [`PROBE_BUDGET`] (the budget is not renewed between servers).
+/// Studio's model lists only if that gave nothing, then vLLM's
+/// `/v1/models` last, all inside ONE [`PROBE_BUDGET`] (the budget is not
+/// renewed between servers).
 pub(crate) async fn probe_self_hosted_window(
     base_url: &str,
     model: &str,
@@ -331,7 +396,12 @@ pub(crate) async fn probe_self_hosted_window(
         if let Some(n) = ask_llamacpp(&client, base_url, api_key).await {
             return Some((n, "n_ctx"));
         }
-        ask_lmstudio(&client, base_url, model, api_key).await
+        if let Some(found) = ask_lmstudio(&client, base_url, model, api_key).await {
+            return Some(found);
+        }
+        ask_vllm(&client, base_url, model, api_key)
+            .await
+            .map(|n| (n, "max_model_len"))
     };
     tokio::time::timeout(PROBE_BUDGET, sequence)
         .await
@@ -391,8 +461,8 @@ pub(crate) fn should_probe(
 }
 
 /// The window the server at a base URL reported this process, once, with
-/// the name of the field it came from (`n_ctx`, `context_length` or
-/// `loaded_context_length`).
+/// the name of the field it came from (`n_ctx`, `context_length`,
+/// `loaded_context_length` or `max_model_len`).
 static SERVER_WINDOW: OnceLock<(String, u32, &'static str, ServerKind)> = OnceLock::new();
 
 /// Which server answered the probe, so a note can name that server's own
@@ -406,6 +476,8 @@ pub(crate) enum ServerKind {
     Ollama,
     /// LM Studio, via its native model lists.
     LmStudio,
+    /// vLLM, via `/v1/models` `max_model_len`.
+    Vllm,
 }
 
 /// The kind of server behind a field name [`probe_and_record`] stores, on
@@ -415,6 +487,7 @@ pub(crate) fn server_kind(provider: &str, field: &str) -> ServerKind {
     match (provider, field) {
         ("ollama", _) => ServerKind::Ollama,
         (_, "n_ctx") => ServerKind::LlamaCpp,
+        (_, "max_model_len") => ServerKind::Vllm,
         _ => ServerKind::LmStudio,
     }
 }
@@ -655,6 +728,90 @@ mod tests {
             server_kind("custom", "loaded_context_length"),
             ServerKind::LmStudio
         );
+        assert_eq!(server_kind("custom", "max_model_len"), ServerKind::Vllm);
+        assert_eq!(server_kind("openai", "max_model_len"), ServerKind::Vllm);
+    }
+
+    /// A vLLM `/v1/models` body: one card per `(id, max_model_len JSON,
+    /// parent JSON)`, the shape of vllm's `ModelCard`.
+    fn vllm(cards: &[(&str, &str, &str)]) -> String {
+        let data: Vec<String> = cards
+            .iter()
+            .map(|(id, len, parent)| {
+                format!(
+                    r#"{{"id":"{id}","object":"model","created":1,"owned_by":"vllm","root":"{id}","parent":{parent},"max_model_len":{len},"permission":[]}}"#
+                )
+            })
+            .collect();
+        format!(r#"{{"object":"list","data":[{}]}}"#, data.join(","))
+    }
+
+    #[test]
+    fn vllm_reads_the_matching_cards_max_model_len() {
+        let body = vllm(&[
+            ("Qwen/Qwen3-8B", "32768", "null"),
+            ("other/model", "4096", "null"),
+        ]);
+        assert_eq!(parse_vllm_models(&body, "Qwen/Qwen3-8B"), Some(32768));
+        // Same match as LM Studio's lists: case and outer space only.
+        assert_eq!(parse_vllm_models(&body, " qwen/qwen3-8b "), Some(32768));
+        assert_eq!(parse_vllm_models(&body, "other/model"), Some(4096));
+        // No prefix and no "only model listed" guess.
+        assert_eq!(parse_vllm_models(&body, "Qwen/Qwen3"), None);
+        assert_eq!(parse_vllm_models(&body, "zz-local"), None);
+    }
+
+    #[test]
+    fn vllm_lora_card_takes_its_parents_window() {
+        let body = vllm(&[
+            ("base/model", "16384", "null"),
+            ("my-lora", "null", r#""base/model""#),
+        ]);
+        assert_eq!(parse_vllm_models(&body, "my-lora"), Some(16384));
+        // Missing (not null) on the adapter defers to the parent too.
+        let missing = r#"{"data":[{"id":"base/model","max_model_len":16384},{"id":"my-lora","parent":"base/model"}]}"#;
+        assert_eq!(parse_vllm_models(missing, "my-lora"), Some(16384));
+        // Parent not listed, or no parent at all: nothing.
+        let orphan = vllm(&[("my-lora", "null", r#""gone/model""#)]);
+        assert_eq!(parse_vllm_models(&orphan, "my-lora"), None);
+        let bare = vllm(&[("solo", "null", "null")]);
+        assert_eq!(parse_vllm_models(&bare, "solo"), None);
+    }
+
+    #[test]
+    fn vllm_rejects_everything_but_a_positive_integer() {
+        for bad in ["0", "-1", "\"32768\"", "32768.5", "true", "{}"] {
+            let body = vllm(&[("m", bad, "null")]);
+            assert_eq!(parse_vllm_models(&body, "m"), None, "{bad}");
+            // A stated bad value is not papered over by the parent's.
+            let body = vllm(&[("base", "8192", "null"), ("m", bad, r#""base""#)]);
+            assert_eq!(parse_vllm_models(&body, "m"), None, "{bad} with parent");
+        }
+        // An OpenAI or LM Studio `/v1/models` body names the model but has
+        // no window: nothing, not a guess.
+        let openai = r#"{"object":"list","data":[{"id":"m","object":"model","owned_by":"organization_owner"}]}"#;
+        assert_eq!(parse_vllm_models(openai, "m"), None);
+        for junk in ["", "not json", "[]", r#"{"data":{}}"#] {
+            assert_eq!(parse_vllm_models(junk, "m"), None, "{junk}");
+        }
+    }
+
+    #[test]
+    fn vllm_url_is_root_v1_models_without_doubling() {
+        for (base, want) in [
+            ("http://h:8000/v1", "http://h:8000/v1/models"),
+            ("http://h:8000/v1/", "http://h:8000/v1/models"),
+            ("http://h:8000", "http://h:8000/v1/models"),
+            ("https://u:p@h/proxy/v1?x=1#f", "https://h/proxy/v1/models"),
+        ] {
+            assert_eq!(
+                vllm_models_url(base).map(|u| u.to_string()),
+                Some(want.to_string()),
+                "{base}"
+            );
+        }
+        assert_eq!(vllm_models_url("ftp://h/v1"), None);
+        assert_eq!(vllm_models_url("not a url"), None);
     }
 
     #[test]
@@ -1062,6 +1219,84 @@ mod tests {
             "ℹ Ollama loaded qwen3:8b: its window is 8192 tokens; restart yoyo to use it \
              (rebuilding now would disconnect 2 MCP/OpenAPI servers)"
         );
+    }
+
+    /// A stub that answers GET `path` with `body` and every other path with
+    /// a 404, recording each request line.
+    fn start_route_stub(
+        path: &'static str,
+        body: String,
+    ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind stub");
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let store = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let got = request_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_string();
+                store.lock().unwrap().push(got.clone());
+                let (status, b) = if got == path {
+                    ("200 OK", body.as_str())
+                } else {
+                    ("404 Not Found", "{}")
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{b}",
+                    b.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (port, seen)
+    }
+
+    /// vLLM slice: no `/props`, no LM Studio lists (404 on all four), so
+    /// `/v1/models` is asked last and its `max_model_len` is the window.
+    #[tokio::test]
+    async fn a_vllm_server_reports_max_model_len_last() {
+        let body = vllm(&[
+            ("zz-local", "32768", "null"),
+            ("zz-lora", "null", r#""zz-local""#),
+        ]);
+        let (port, seen) = start_route_stub("/v1/models", body);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        assert_eq!(
+            probe_self_hosted_window(&base, "zz-local", "k").await,
+            Some((32768, "max_model_len"))
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                "/v1/props",
+                "/props",
+                "/api/v1/models",
+                "/api/v0/models",
+                "/v1/models"
+            ]
+        );
+        assert_eq!(
+            probe_self_hosted_window(&base, "zz-lora", "k").await,
+            Some((32768, "max_model_len"))
+        );
+        // A model the server does not serve: nothing, never another card's.
+        assert_eq!(probe_self_hosted_window(&base, "zz-other", "k").await, None);
     }
 
     #[tokio::test]

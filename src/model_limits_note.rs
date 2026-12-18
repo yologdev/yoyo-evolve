@@ -138,6 +138,7 @@ in a Modelfile, then restart Ollama or reload the model"
         }
         ServerKind::LmStudio => "raise the context length when loading the model in LM Studio",
         ServerKind::LlamaCpp => "restart llama-server with a larger -c / --ctx-size",
+        ServerKind::Vllm => "restart the vLLM server with a larger --max-model-len",
     }
 }
 
@@ -1032,6 +1033,7 @@ means its default trips the guessed-limits warning (#1037)"
             ServerKind::Ollama,
             ServerKind::LmStudio,
             ServerKind::LlamaCpp,
+            ServerKind::Vllm,
         ] {
             assert_eq!(
                 server_window_too_small_note("m", 65_536, big, Some(kind), false),
@@ -1072,6 +1074,7 @@ means its default trips the guessed-limits warning (#1037)"
             ServerKind::Ollama,
             ServerKind::LmStudio,
             ServerKind::LlamaCpp,
+            ServerKind::Vllm,
         ] {
             assert!(!server_window_remedy(kind).contains("context_window"));
         }
@@ -1088,6 +1091,7 @@ means its default trips the guessed-limits warning (#1037)"
                 (ServerKind::Ollama, "OLLAMA_CONTEXT_LENGTH"),
                 (ServerKind::LmStudio, "LM Studio"),
                 (ServerKind::LlamaCpp, "--ctx-size"),
+                (ServerKind::Vllm, "--max-model-len"),
             ] {
                 let m = crate::agent_builder::system_prompt_over_window_message(
                     5000,

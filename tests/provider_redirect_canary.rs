@@ -59,15 +59,20 @@ impl Seen {
     /// Since Day 288 (#1287) the `openai` and `custom` arms, given an `http`
     /// base URL and an id with no preset, first ask the same origin for its
     /// window (`GET <root>/v1/props`, `GET <root>/props`, then LM Studio's
-    /// `GET <root>/api/v1/models` and `<root>/api/v0/models`, Day 291), with
-    /// the run's key. Same origin, so not what this file is about; the probe
+    /// `GET <root>/api/v1/models` and `<root>/api/v0/models`, Day 291, then
+    /// vLLM's `GET <root>/v1/models`, Day 293), with the run's key. Same origin, so not what this file is about; the probe
     /// never follows a redirect, which B's zero (counted over every request)
     /// still checks.
     fn is_window_probe(&self) -> bool {
         self.line.starts_with("GET ")
-            && ["/props ", "/api/v1/models ", "/api/v0/models "]
-                .iter()
-                .any(|p| self.line.contains(p))
+            && [
+                "/props ",
+                "/api/v1/models ",
+                "/api/v0/models ",
+                "/v1/models ",
+            ]
+            .iter()
+            .any(|p| self.line.contains(p))
     }
 }
 
