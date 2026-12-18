@@ -1703,7 +1703,7 @@ pub(crate) const READ_ONLY_CHILD_REMOVED_TOOLS: &[&str] =
 /// nicety.** A user who already passed `--disallowed-tools read_file` keeps
 /// that entry, so this can only ever *narrow* what a child may do and can never
 /// widen a fence the caller is already living inside. Same asymmetry
-/// `cli::restricted_disallowed_tools` encodes for `--restricted` (Day 188), and
+/// `restricted::restricted_disallowed_tools` encodes for `--restricted` (Day 188), and
 /// the same one `gate_project_permissions` encodes for project config: refuse
 /// the granting direction, keep the narrowing one verbatim.
 ///
