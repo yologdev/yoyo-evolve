@@ -10,9 +10,16 @@ use std::io::{self, BufRead, Write};
 
 /// Providers offered in the interactive wizard menu (subset of KNOWN_PROVIDERS
 /// that most users will care about, in a friendly order).
+///
+/// Labels name a provider and, at most, its model *family* (Claude, GPT,
+/// Gemini, Grok, Nova) — never a model id. #1336 (Day 293): the OpenAI row
+/// said "GPT-4o" while `default_model_for_provider("openai")` had long moved on
+/// (src/providers.rs), so the menu promised a model the wizard would not pick.
+/// A family name doesn't go stale with each release; the default model is
+/// shown in step 3 of the wizard, read from that function.
 pub const WIZARD_PROVIDERS: &[(&str, &str)] = &[
     ("anthropic", "Anthropic (Claude)"),
-    ("openai", "OpenAI (GPT-4o)"),
+    ("openai", "OpenAI (GPT)"),
     ("google", "Google (Gemini)"),
     ("ollama", "Ollama (local, no API key needed)"),
     ("openrouter", "OpenRouter (multi-provider gateway)"),
