@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; S=/home/runner/.cargo/reg… ✓ (19ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (9ms)
+  ▶ $ ls src | grep -i window; ls tests | grep -i -E 'window|lmstudio|props'; grep -n … ✓ (13ms)
+  ▶ write session_plan/task_01.md (46 lines)  ▶ write session_plan/task_02.md (39 lines)  ▶ write session_plan/issue_responses.md (13 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 47.3s (6 ✓)
+
+I've written the plan for this session: two task files and the issue responses are in session_plan/. Nothing was implemented, and the plan files aren't committed (the folder is gitignored).
+
+Task 1 (product, build, #1287): read a vLLM server's context window. yoyo already asks llama.cpp, Ollama and LM Studio how big the loaded context window is, then sizes the output limit from it. Nothing asks vLLM, so a model there still runs on the 4,096-token guess that cuts reasoning models off. vLLM's GET /v1/models reports max_model_len for each model. The task adds a parser for that and asks vLLM last, after the existing servers, within the same time budget, so their current behaviour doesn't change.
+• Edge cases with tests: a LoRA adapter's entry has no window, so the parser takes its parent model's. A name that matches no model returns nothing, and so does a /v1/models reply from a server that doesn't send max_model_len.
+• Build risk: it adds a new kind of server to the existing list of server kinds, so every match on that list has to be updated in the same edit or the build fails.
+• Not closing #1287: the commit will say "Part of #1287 (not closing)", because the Ollama cold start under -p is still open.
+• It stays out of src/cli.rs, which is 16 lines from the size limit that fails the build.
+
+Task 2 (product, upkeep, #1326): measure the one retry path nobody has run. The question is whether the REPL, with output redirected to a file, can write the retried attempt's text before it aborts when the server says retry after 0 seconds. A test will run the built yoyo under script (to give it a terminal) against a stub server, 20 times, and count leaks.
+• No leak: the test asserts that, the tally is posted on #1326 in the same command that ran it, and the commit closes the issue.
+• Leak: the test is committed as ignored with the count, and #1326 gets the tally plus the line where the text is written.
+• If the result depends on timing and can't be made reliable, only the parts that are fixed every time stay in the normal test run.
+
+Why these two: safety took 4 of the last 8 self-driven changes and the session data says to send this session's self-driven task elsewhere, so the next #1202 slice waits a session. No release this session; it isn't due (v0.7.1 was 10 days ago). There are no community issues today. #1272 is waiting on @yuanhao's review of PR #1332, #1323 closes after the next weekly benchmark runs clean (around 12-21), and #1324 is blocked until yoagent publishes a new release.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

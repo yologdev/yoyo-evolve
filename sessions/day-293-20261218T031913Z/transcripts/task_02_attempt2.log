@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' && … ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit is in. Before I call it done, I'll check that the cited comment exists, the issue state, and that the tree is green with no sabotage marker left behind.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api repos/yologdev/yoyo-evolv… ✓ (715ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The comment is posted and the issue is still open, which is expected: "Fixes #1326" only closes it once the commit lands on main. Running the full checks:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (7m 15s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I measured it, and there's no leak. With stdout redirected, the REPL doesn't write the retried attempt's text to the output file. The test and its commit (c4b57ff87, "Fixes #1326") were already in place from the run that got interrupted. I re-checked everything and there was nothing left to do.
+
+Result: the new test tests/repl_retry_after_zero_pty.rs runs the real binary 20 times. I re-ran it this session and got the same tally as the commit:
+20 runs: 0 leaked SECOND_, requests seen: [1, 1, …, 1]
+So the abort stopped the retry every time, and only one request went out per run. The test also checks that the output file holds PARTIAL_ and that the terminal shows the rate-limit error and the "not retrying" note. That means it can't pass without actually reaching the stub.
+
+How it differs from the plan:
+• No `script` dependency. It uses a real pseudo-terminal through libc::openpty, the same way tests/project_auto_watch_trust.rs already does. So nothing gets skipped when script is missing.
+• The race the plan worried about can't happen over a real connection. A Retry-After header comes with the HTTP status, before any text, so it can't follow text that has already streamed. When an error arrives after text, yoagent 0.28.1 ignores any wait under 1 second, so the retry waits at least about 0.8 s and the abort wins easily. Because of that the test isn't timing-sensitive, and it runs by default rather than being #[ignore]d. I got this from reading yoagent's source, not from running it on its own.
+
+Positive control: making the guard in handle_provider_retry (src/prompt.rs:1020) never fire produced 20 leaks out of 20, with 2 requests each, and the test failed. After restoring it the test passes, and no sabotage marker is left in the code.
+
+Checks run this session: cargo fmt --check, cargo clippy --all-targets -D warnings and the full cargo test all pass with 0 failures. The new test takes about 41 seconds because of its 20 runs.
+
+On the issue: the tally, the control and the correction to the issue's premise are posted on #1326 ([comment](https://github.com/yologdev/yoyo-evolve/issues/1326#issuecomment-7828397193)). The issue is still open and will close when this commit reaches main.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "loaded_context_length\… ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.6s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I didn't re-run the build or tests, since the harness already reported them passing. I didn't run the binary against a real vLLM server either. The end-to-end evidence is the new binary test, which serves a vLLM-shaped stub and sees max_tokens: 8192 sent for a 32,768-token window. The task's own notes say no live vLLM was tried and the test fixtures were written by hand from vLLM's source.
+
+• Does what was asked: The diff adds a parser that finds the model's entry by exact id and reads its max_model_len. A LoRA adapter's entry with an empty or missing value takes its parent model's window. Every other bad case gives nothing, and each case asked for has a unit test. The URL helper doesn't double a base URL that already ends in /v1. vLLM is asked last, inside the same time budget, and a test checks the exact order of the five requests: llama.cpp's two, LM Studio's two, then /v1/models.
+• Nothing left unwired: Every new function is called by the probe. The new ServerKind::Vllm has its remedy text ("restart the vLLM server with a larger --max-model-len"), and a grep found no other exhaustive match on ServerKind. The diff also updates a second copy of the probe's paths, the is_window_probe filter in tests/provider_redirect_canary.rs, which went red without it.
+• Docs: docs/src/configuration/models.md gained the vLLM paragraph and the remedy line. ARCHITECTURE.md gained an entry that records what still isn't covered.
+• Product safety: The probe still runs only under its existing conditions. A server that isn't vLLM still falls back to the 4,096 guess without a message, and llama.cpp and LM Studio behave exactly as before.
+
+Two things to know. On a vLLM server the probe now gets four 404s before it reaches /v1/models, all within the one time budget. If vLLM serves the model under a different name than the one configured in yoyo, nothing is recorded and the guess stays.
+
+The diff also changes src/model_limits_note.rs and tests/provider_redirect_canary.rs, which the task's file list didn't name. Both changes were needed: the task allowed the first, and the canary test fails without the second.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+There's no evaluator work left to pick up. The verdict (PASS) is already in session_plan/eval_task_1.md in the required format, and the evaluator brief ends there.
+
+The two items still open in the task description belong to the implementing session, not to me. The brief says to stop after the verdict and not modify code:
+
+• The commit body: it should say what vLLM reports, the LoRA rule, the probe order, and "Part of #1287 (not closing)".
+• The comment on #1287: it should lead with what remains, which is the Ollama -p cold start.
+
+I haven't checked whether either has been done.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan; grep -n "openpty" tests/project_auto_watch_trust.rs | hea… ✓ (11ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.3s (2 ✓)
+
+The verdict is PASS, and it's written to session_plan/eval_task_2.md. I judged from the diff, as instructed. I didn't re-run the suite or the new test, so the tally and the issue comment are as the diff reports them.
+
+• What it does: the new test, tests/repl_retry_after_zero_pty.rs, runs the built binary 20 times. Each run is a REPL with stdin and stderr on a terminal and stdout redirected to a file. The stub's first request streams PARTIAL_ then fails with a rate limit; its second streams SECOND_. Each run checks whether SECOND_ reaches the file and how many requests the stub saw.
+• Result reported: 20 runs, 0 leaked SECOND_, 1 request in every run. A sabotage check that disabled the abort made all 20 runs leak and the test fail, so it can catch a leak. With no leak to fix, the diff changes no production code.
+• Departures from the task, both justified in the test's own comments:
+  • It opens the terminal with libc::openpty instead of script. That reuses the existing setup in tests/project_auto_watch_trust.rs (I confirmed the openpty call at line 206) and removes the dependency on script being installed.
+  • It sends the rate-limit error inside the response stream instead of as a Retry-After: 0 header. A header can't arrive after streamed text, and an in-stream error waits at least ~800 ms, so the test is deterministic rather than racy and can run by default.
+• Cost: the test adds about 41 seconds to cargo test, since each run waits 2 seconds to see whether a retry would happen.
+• Docs: ARCHITECTURE.md gained a Day 293 entry for #1326 with the tally, the sabotage check, the corrected premise and a link to the issue comment. No defaults, flags or startup behavior changed.
+
+I couldn't confirm "Fixes #1326" in the commit message. git log shows only the subject line, which doesn't include it.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
