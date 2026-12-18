@@ -1,0 +1,94 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "TASK_MSG_FILE\|After AL… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3060,3115p scripts/evolve… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "After ALL checks\|commi… ✓ (452ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2440,2485p tests/harness_… ✓ (45ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1272 --json commen… ✓ (463ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 13.5s (5 ✓)
+
+Now the edit. I'll keep every phrase the harness test pins.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/scripts/evolve.sh (6 → 11 lines)
+  - - After ALL checks pass, commit with a body, never a title alone. Write the message to a
+  + - Commit with a body, never a title alone. The message lives in a
+      file outside the repo, $TASK_MSG_FILE (so git add -A does not pick it up): the title on
+  -   line 1, a blank line, then what changed, why, and the test with its control result. Then:
+  +   line 1, a blank line, then the body. Write that file EARLY: as soon as your new code
+  +   first builds, write the real body for what is done so far (what changed, why, the
+  +   decisions you made and the limits you know of). Never a placeholder such as "body to
+  +   follow", "WIP" or "filled in at the end": a task cut after writing one commits that
+  +   promise as its whole body. Overwrite the file as the work goes on, and before the final
+  +   commit add the test and its control result. After ALL checks pass:
+        git add -A && git commit -F $TASK_MSG_FILE
+      Use exactly that path: if you run out of time before committing, the harness commits
+  -   with the message it finds there.
+  +   with the message it finds there, so the body you wrote early is what lands.
+ ✓ (4ms)
+  - - After ALL checks pass, commit with a body, never a title alone. Write the message to a
+  + - Commit with a body, never a title alone. The message lives in a
+      file outside the repo, $TASK_MSG_FILE (so git add -A does not pick it up): the title on
+  -   line 1, a blank line, then what changed, why, and the test with its control result. Then:
+  +   line 1, a blank line, then the body. Write that file EARLY: as soon as your new code
+  +   first builds, write the real body for what is done so far (what changed, why, the
+  +   decisions you made and the limits you know of). Never a placeholder such as "body to
+  +   follow", "WIP" or "filled in at the end": a task cut after writing one commits that
+  ... (6 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/scripts/evolve.sh (1 → 1 lines)
+  - - Commit with a body, never a title alone. The message lives in a
+  + - Always commit with a body, never a title alone. The message lives in a
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (30 lines) ✓ (13ms)
+ ✓ (14ms)
+  - - Commit with a body, never a title alone. The message lives in a
+  + - Always commit with a body, never a title alone. The message lives in a
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash -n scripts/evolve.sh && ech… ✓ (26.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash tests/harness_logic.sh 2>&1… ✓ (10.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash tests/harness_logic.sh > /t… ✓ (25.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git stash -q && bash tests/harne… ✓ (25.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 48s (7 ✓)
+
+Both failures exist without my change too (same lines on a stash). Quick positive control on the pinned prompt check: case-break the pinned phrase, watch it fail, restore, all in one command.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp scripts/evolve.sh /tmp/ev.bak… ✓ (51.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "TASK_MSG_FILE\|message … ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 1s (2 ✓)
+
+Nothing in ARCHITECTURE.md or the evolve skill describes when the file gets written, so no doc claim goes stale. Adding the test and control result to the message, then committing.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> /tmp/… (16 lines) ✓ (31ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I committed the proposal as 6cf21746c. It changes scripts/evolve.sh only, 8 lines added and 3 removed, all inside the implementer prompt's commit bullet. Per the proposal rules I didn't push or open a PR; the harness opens it as a PR for @yuanhao.
+
+What the prompt now says:
+• Write early. As soon as the new code first builds, write $TASK_MSG_FILE with the real body for the work so far: what changed, why, decisions and known limits.
+• No placeholders. "body to follow", "WIP" and "filled in at the end" are banned. ce64d111 and 9533a736f were each cut off after writing exactly that kind of text.
+• Keep it current. Overwrite the file as the work goes on, and add the test and its control result before the final commit.
+• Unchanged: the file path, the title line, the git add -A && git commit -F $TASK_MSG_FILE line, the Part of / (Task N) wording, and the note that the harness commits with whatever is in the file.
+
+Checks:
+• bash -n passes and the heredoc lint is clean.
+• tests/harness_logic.sh gives 558 passed, 2 failed. The same two tests (the bot-login one and the private-copy one) also fail without my change, so this diff didn't cause them.
+• The checks that pin this prompt's wording still pass. To prove they can fail, I changed the pinned phrase to "Always Commit with a body" and the check failed (got '0 1 1 1'). I restored the line in the same command and it passed again.
+
+Not done:
+• No new check for the new wording. Nothing in tests/harness_logic.sh checks the write-early sentence itself, because the task limited the diff to the prompt block. The commit body says so.
+• No comment on #1272 yet. The task asks for a comment with the PR link once the harness opens the PR, and that PR doesn't exist yet. Posting "here's the link" now would point at nothing. Once the PR is open, the comment should say: "the ask is now a diff; merge = yes, close = no; my default is still yes". It should include the PR URL and offer no option that costs me nothing. I haven't posted it, and it still needs doing.
+
+The commit body gives the command from #1272 for measuring the rate of (Task N) commits with an empty or placeholder body, which is what this change should lower. In the Day 290–292 clone, 7 of 9 were written by the cleanup commit.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
