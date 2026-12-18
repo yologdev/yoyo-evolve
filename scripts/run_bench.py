@@ -4,6 +4,7 @@
     run_bench.py run [--suite NAME] [--sample N] [--yoyo-bin P] [--yoyo-linux-bin P] [--work DIR]
                      [--transcripts DIR] [--run-url URL]
         runs one suite and writes bench/results/latest.json, adding one line to bench/results/history.jsonl
+        (the run's facts and each task's outcome)
     run_bench.py --render
         prints the facts block scripts/yoyo_context.sh shows every session (=== OUTSIDE TESTS ===)
 
@@ -113,7 +114,11 @@ def cmd_run(args: dict) -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
     LATEST.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
-        f.write(json.dumps({k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}) + "\n")
+        line = {k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}
+        # Each task's outcome is kept per run: latest.json holds only the newest run, and a sampled run's
+        # tasks differ by week, so the page of runs (scripts/build_site.py) needs every run's own list.
+        line["tasks"] = {r["task"]: r["outcome"] for r in result["tasks"]}
+        f.write(json.dumps(line) + "\n")
     print(f"bench: {suite} {c['solved']}/{s['scored']} solved, {c['yoyo_error']} yoyo errors, {c['env_error']} machine errors, ${s['cost_usd']}")
     return 0
 

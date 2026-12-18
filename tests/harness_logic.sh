@@ -2585,9 +2585,101 @@ check "bench: a suite's rows become latest.json and one history line; a machine 
     "$(rb_q "$d/bench/results/latest.json" 'r["scored"], r["counts"]["solved"], r["score"], r["counts"]["env_error"], r["cost_usd"]') $(grep -c . "$d/bench/results/history.jsonl")" "3 1 0.3333 1 2.0 1"
 check "bench: the block gives the score, names what was not solved and yoyo's own error in its words, and sets the machine's failures apart" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -cE '^Solved 1 of 3 \(33%\)\. 1 more were stopped by the test machinery and are not counted\.$|^Stopped on your own error before doing the work \(1: t3\): "no CA certificates"$|^Not solved \(1\): t2\.$')" "3"
+check "bench: the history line keeps each task's outcome, so a run can be shown after latest.json has moved on" \
+    "$(python3 -c 'import json,sys; print(json.dumps(json.loads(open(sys.argv[1]).readline())["tasks"], sort_keys=True))' "$d/bench/results/history.jsonl")" \
+    '{"t1": "solved", "t2": "failed", "t3": "yoyo_error", "t4": "env_error"}'
 printf '{"date": "2000-01-01", "suite": "fake", "score": 0.5}\n' >> "$d/bench/results/history.jsonl"
 check "bench: earlier runs of the same suite are shown beside this one" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -c '^Earlier runs: 50% (2000-01-01)\.$')" "1"
+# The page of runs (scripts/build_site.py, site/bench.html), from the same history file. The line added
+# above has a score and no counts: the build leaves it out, warns on stderr here (bp sends the warnings
+# there, so $page is the page alone), and the page itself says a recorded line is not shown.
+bp() { python3 - "$ROOT/scripts/build_site.py" "$@" <<'PY'
+import contextlib, importlib.util, sys
+spec = importlib.util.spec_from_file_location("bs", sys.argv[1]); bs = importlib.util.module_from_spec(spec); spec.loader.exec_module(bs)
+with contextlib.redirect_stdout(sys.stderr):
+    runs, problems = bs.load_bench_runs(sys.argv[2])
+print(bs.render_bench_page(runs, problems, sys.argv[3] if len(sys.argv) > 3 else None, "set<1>", "loop-model"))
+PY
+}
+bcount() { grep -o "$1" | wc -l | tr -d ' '; }   # occurrences, not lines: the chart is one line
+bday=$(rb_q "$d/bench/results/latest.json" 'r["date"]')
+page=$(bp "$d/bench/results/history.jsonl" 2>"$d/bp.err")
+check "bench page: the score counts what run_bench.py counts (a machine failure is not scored)" \
+    "$(printf '%s' "$page" | grep -c '<strong>1 of 3</strong> solved')" "1"
+check "bench page: each task of the run is a square saying its outcome in words" \
+    "$(printf '%s' "$page" | grep -o 'class="cell [a-z_]*" title="[0-9-]*: [^"]*"' | sort | tr '\n' '|')" \
+    "class=\"cell env_error\" title=\"$bday: test machinery failed (not counted)\"|class=\"cell failed\" title=\"$bday: not solved\"|class=\"cell solved\" title=\"$bday: solved\"|class=\"cell yoyo_error\" title=\"$bday: yoyo&#x27;s own error, or one nobody could explain\"|"
+check "bench page: a recorded line it cannot read draws no point, is warned about by line number, and is said on the page" \
+    "$(printf '%s' "$page" | bcount '<circle class="dot"') $(grep -c '^::warning file=bench/results/history.jsonl,line=2::line 2 is not shown on the page' "$d/bp.err") $(printf '%s' "$page" | grep -c '1 recorded line of .*could not be read and is not shown here (line 2)')" "1 1 1"
+check "bench page: the bar is one standard error of this run (1 of 3: about 24 points), and the page says what the numbers cannot carry" \
+    "$(printf '%s' "$page" | grep -c 'about 24 points either way on the latest run (3 tasks)') $(printf '%s' "$page" | grep -c 'has to be well over the bars before it means anything') $(printf '%s' "$page" | grep -c 'not comparable to public leaderboards')" "1 1 1"
+check "bench page: with no history it says no run has been recorded, and draws nothing" \
+    "$(bp "$d/nope.jsonl" | grep -c 'No run has been recorded yet') $(bp "$d/nope.jsonl" | bcount '<svg')" "1 0"
+printf 'not json\n{"date": "2026-01-01", "suite": "fake"}\n' > "$d/allbad.jsonl"
+check "bench page: a history with only unreadable lines is not 'no run': it says two recorded lines could not be read" \
+    "$(bp "$d/allbad.jsonl" 2>/dev/null | grep -c 'No run has been recorded yet') $(bp "$d/allbad.jsonl" 2>/dev/null | grep -c '2 recorded lines of .*could not be read and are not shown here (line 1, line 2)')" "0 1"
+# Several runs, out of date order, with another suite's run among them and tasks that come and go.
+bl() { printf '{"date": "%s", "suite": "%s", "provider": "p", "model": "m", "commit": "abcdef1", "counts": {"solved": %s, "failed": %s, "yoyo_error": 0, "env_error": %s}, "cost_usd": 1.5, "run_url": "https://github.com/o/r/actions/runs/1", "tasks": %s}\n' "$@"; }
+{ bl 2026-02-01 fake 1 1 1 '{"a": "solved", "b": "failed", "z": "env_error"}'
+  bl 2026-01-01 fake 1 1 0 '{"a": "failed", "c": "solved"}'
+  bl 2026-01-15 old  1 0 0 '{"q": "solved"}'
+  bl 2026-03-01 fake 2 1 0 '{"a": "solved", "b": "failed", "c": "solved"}'; } > "$d/multi.jsonl"
+mpage=$(bp "$d/multi.jsonl" fake 2>/dev/null)
+check "bench page: several runs are one point each with a line through them, listed newest first; another suite's run is left out and named" \
+    "$(printf '%s' "$mpage" | bcount '<circle class="dot"') $(printf '%s' "$mpage" | bcount '<polyline') $(printf '%s' "$mpage" | grep -o '<tr><td>20[0-9-]*</td>' | tr -d '\n') $(printf '%s' "$mpage" | grep -c 'Runs of other suites (old)') $(printf '%s' "$mpage" | grep -c '<strong>2 of 3</strong> solved')" \
+    "3 1 <tr><td>2026-03-01</td><tr><td>2026-02-01</td><tr><td>2026-01-01</td> 1 1"
+check "bench page: tasks never solved come first, a run a task was not in is an empty square, and a machine failure is not in the tally" \
+    "$(printf '%s' "$mpage" | python3 -c 'import re,sys; print(" ".join(t+":"+",".join(re.findall(r"cell (\w+)",c))+":"+n for t,c,n in re.findall(r"<td class=\"task\">([^<]*)</td><td class=\"cells\">(.*?)</td><td class=\"num\">([^<]*)</td>", sys.stdin.read())))')" \
+    "b:none,failed,failed:0 of 2 a:failed,solved,solved:2 of 3 c:solved,none,solved:2 of 2 z:none,env_error,none:—"
+check "bench page: a well-formed commit and run URL are linked, once per run; runs of unequal size are said not to be the same exam" \
+    "$(printf '%s' "$mpage" | bcount 'href="https://github.com/yologdev/yoyo-evolve/commit/abcdef1"') $(printf '%s' "$mpage" | bcount '>log</a>') $(printf '%s' "$mpage" | grep -c 'not all the same exam: they used between 2 and 3 tasks')" "3 3 1"
+check "bench page: one run of another suite by hand does not replace the record of the configured suite" \
+    "$( { cat "$d/multi.jsonl"; bl 2026-04-01 old 1 0 0 '{"q": "solved"}'; } > "$d/multi2.jsonl"; bp "$d/multi2.jsonl" fake 2>/dev/null | bcount '<circle class="dot"')" "3"
+printf '{"date": "2026-01-01", "suite": "<s>", "provider": "<pv>", "model": "<m>", "commit": "<c>", "counts": {"solved": 1, "failed": 1, "yoyo_error": 0}, "run_url": "javascript:alert(1)", "tasks": {"<t>": "solved", "u": "timeout"}}\n' > "$d/x.jsonl"
+xpage=$(bp "$d/x.jsonl" 2>/dev/null)
+check "bench page: every string from the history file is escaped, and a commit or run URL of the wrong shape is not made a link" \
+    "$(printf '%s' "$xpage" | grep -cE '<(s|pv|m|c|t|1)>') $(printf '%s' "$xpage" | grep -o '&lt;[a-z0-9]*&gt;' | sort -u | tr -d '\n') $(printf '%s' "$xpage" | grep -c 'javascript:') $(printf '%s' "$xpage" | grep -c '/commit/')" \
+    "0 &lt;1&gt;&lt;m&gt;&lt;pv&gt;&lt;s&gt;&lt;t&gt; 0 0"
+check "bench page: an outcome the page does not know is shown as that, not as a task that was not run, and the mismatch with the counts is said" \
+    "$(printf '%s' "$xpage" | grep -c 'class="cell unknown" title="2026-01-01: unrecognised outcome: timeout"') $(printf '%s' "$xpage" | grep -c 'does not add up to the counts')" "1 1"
+{ bl 2026-01-01 fake 1 1 0 '{"a": "solved", "b": "failed"}'; printf '{"date": "2026-01-08", "suite": "fake", "counts": {"solved": 1, "failed": 0, "yoyo_error": 0, "env_error": 0}}\n'; } > "$d/norec.jsonl"
+check "bench page: a run recorded without its tasks keeps its column, marked as not recorded" \
+    "$(bp "$d/norec.jsonl" 2>/dev/null | bcount 'class="cell norec" title="2026-01-08: outcomes not recorded for this run"')" "2"
+printf '%s\n' '{"date": "2026-01-01", "suite": "fake", "counts": {"solved": 5, "failed": -2, "yoyo_error": 0}}' '{"date": "14 Dec 2026", "suite": "fake", "counts": {"solved": 1, "failed": 1, "yoyo_error": 0}}' '{"date": "2026-01-03", "suite": "fake", "counts": {"solved": 1, "failed": 1, "yoyo_error": 0}, "tasks": {"a": ["solved"]}, "cost_usd": "1.09"}' > "$d/odd.jsonl"
+opage=$(bp "$d/odd.jsonl" 2>"$d/odd.err"); orc=$?
+check "bench page: a negative count and a date that is no date are refused by line, a task list of the wrong shape costs only the grid, and nothing raises" \
+    "$orc $(grep -c '^::warning .*line [12] is not shown' "$d/odd.err") $(grep -c 'line 3: the task list is unreadable' "$d/odd.err") $(printf '%s' "$opage" | grep -c '<strong>1 of 2</strong> solved') $(printf '%s' "$opage" | grep -c 'No run shown here recorded its tasks one by one')" "0 2 1 1 1"
+check "bench page: its outcomes are run_bench.py's, neither file ahead of the other" \
+    "$(python3 - "$ROOT/scripts" <<'PY'
+import importlib.util, sys
+def load(n):
+    spec = importlib.util.spec_from_file_location(n, f"{sys.argv[1]}/{n}.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+print(tuple(load("build_site").BENCH_OUTCOMES) == tuple(load("run_bench").OUTCOMES))
+PY
+)" "True"
+# build() end to end, in a copy of the tree: the repo's own history file, then one that makes the page fail.
+bt=$(mktemp -d); mkdir -p "$bt/scripts" "$bt/journals" "$bt/bench/results"
+cp "$ROOT/scripts/build_site.py" "$bt/scripts/"; cp "$ROOT/DAY_COUNT" "$ROOT/IDENTITY.md" "$ROOT/.yoyo.toml" "$bt/"; cp "$ROOT/journals/JOURNAL.md" "$bt/journals/"
+cp "$ROOT/bench/config.toml" "$bt/bench/"; cp "$ROOT/bench/results/history.jsonl" "$ROOT/bench/results/latest.json" "$bt/bench/results/"
+bout=$(python3 "$bt/scripts/build_site.py" 2>&1); brc=$?
+check "bench page: the site builds from the repo's own results with nothing skipped, names the dataset, and the journal page links to it" \
+    "$brc $(printf '%s' "$bout" | grep -c '::warning\|::error\|WARNING: bench') $(grep -c 'href="bench.html">outside tests' "$bt/site/index.html") $(grep -c '^\.cell\.env_error' "$bt/site/style.css") $(bcount '<svg class="bench-chart"' < "$bt/site/bench.html") $(grep -c '(terminal-bench@2.0)' "$bt/site/bench.html") $(grep -c 'not the one yoyo evolves on' "$bt/site/bench.html")" "0 0 1 1 1 1 1"
+mkdir "$bt/bench/results/history.jsonl.d"; rm "$bt/bench/results/history.jsonl"; mv "$bt/bench/results/history.jsonl.d" "$bt/bench/results/history.jsonl"
+bout=$(python3 "$bt/scripts/build_site.py" 2>&1); brc=$?
+check "bench page: a history that cannot be read at all still lets the journal page build, and the page says a record exists it cannot show" \
+    "$brc $(grep -c 'yoyo --status' "$bt/site/index.html") $(grep -c 'No run has been recorded yet' "$bt/site/bench.html") $(grep -c 'could not be read' "$bt/site/bench.html")" "0 1 0 1"
+bout=$(python3 - "$bt/scripts/build_site.py" 2>&1 <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("bs", sys.argv[1]); bs = importlib.util.module_from_spec(spec); spec.loader.exec_module(bs)
+def boom(*a, **k): raise RuntimeError("a bug in the page")
+bs.render_bench_page = boom
+bs.build()
+PY
+); brc=$?
+check "bench page: a failure inside the page's own code is contained: the journal page is still written, the error is annotated, and the page says it could not be built" \
+    "$brc $(grep -c 'yoyo --status' "$bt/site/index.html") $(printf '%s' "$bout" | grep -c '^::error file=scripts/build_site.py::site/bench.html could not be built (RuntimeError: a bug in the page)') $(grep -c 'This page could not be built from the recorded results (RuntimeError)' "$bt/site/bench.html") $(grep -c 'No run has been recorded yet' "$bt/site/bench.html")" "0 1 1 1 0"
+rm -rf "$bt"
 python3 "$d/scripts/run_bench.py" run --suite fake2 --work "$d/w2" >/dev/null 2>&1
 check "bench: --suite swaps the suite without touching the config" \
     "$(rb_q "$d/bench/results/latest.json" 'r["suite"], r["score"]') $(grep -c '^suite = "fake"$' "$d/bench/config.toml")" "fake2 1.0 1"
