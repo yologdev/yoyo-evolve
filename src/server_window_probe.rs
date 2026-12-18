@@ -22,7 +22,18 @@
 //! the model IS loaded, with the window `/v1` used, so `/api/ps` is read once
 //! more ([`reprobe_ollama_after_first_reply`]) and the agent is rebuilt for
 //! the next turn ([`apply_window_read_after_first_reply`]). A `-p` run has no
-//! next turn, so a cold `-p` run still runs on the guess.
+//! next turn, so a cold `-p` run still ran on the guess (superseded Day 293,
+//! below; the sentence is kept as the record).
+//!
+//! Cold `-p` slice (Day 293): "a startup probe must not cost a model load"
+//! does not hold for a one-shot `-p` run on the `ollama` arm, whose first
+//! request loads the model anyway. There only, when `/api/ps` answered
+//! without the model, [`load_then_read_ollama`] sends Ollama's documented
+//! load call (`POST <root>/api/generate`, `{"model": <id>}`, no prompt)
+//! and reads `/api/ps` once more, bounded by [`OLLAMA_LOAD_BUDGET`]: the
+//! load moves earlier rather than being added (reasoning; no real Ollama's
+//! latency was measured). The REPL and piped mode never load; the REPL
+//! keeps its after-first-reply re-read.
 //!
 //! LM Studio slice (Day 291): LM Studio has no `/props`, and its
 //! OpenAI-compatible `/v1/models` carries no context field
@@ -413,14 +424,108 @@ pub(crate) async fn probe_self_hosted_window(
 /// (`GET <root>/api/ps`). Bounded by [`PROBE_BUDGET`], no retry. Never loads
 /// a model: a model that is not loaded is `None`, and the guess stays.
 pub(crate) async fn probe_ollama_window(base_url: &str, model: &str, api_key: &str) -> Option<u64> {
+    read_ollama_ps(base_url, model, api_key).await.flatten()
+}
+
+/// [`probe_ollama_window`], telling "no answer" (outer `None`: refused,
+/// timeout, non-200, not a `/api/ps` body) apart from "answered, and this
+/// model is not loaded" (`Some(None)`). Only the second is a cold server
+/// worth a load ([`load_then_read_ollama`]); a server that did not answer
+/// `/api/ps` in [`PROBE_BUDGET`] is not sent a load that could wait
+/// [`OLLAMA_LOAD_BUDGET`].
+async fn read_ollama_ps(base_url: &str, model: &str, api_key: &str) -> Option<Option<u64>> {
     let client = probe_client()?;
     let url = ollama_ps_url(base_url)?;
     let ask = async {
-        http_get(&client, &url, api_key)
-            .await
-            .and_then(|b| parse_ollama_ps(&b, model))
+        let body = http_get(&client, &url, api_key).await?;
+        let listed = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()?
+            .get("models")?
+            .is_array();
+        listed.then(|| parse_ollama_ps(&body, model))
     };
     tokio::time::timeout(PROBE_BUDGET, ask).await.ok().flatten()
+}
+
+/// How long a one-shot `-p` run waits for a cold Ollama server to load the
+/// model before giving up and keeping the guess. A load reads the weights
+/// from disk into (V)RAM: seconds for a small model on an SSD, tens of
+/// seconds for a large one. The run's first `/v1` request would wait for
+/// that same load, so the wait is moved earlier, not added; the bound only
+/// stops a server that never answers from hanging the run. 60 s covers a
+/// typical load; a slower one times out here and the run continues on the
+/// guess exactly as before (the server may still be loading, and the first
+/// request then waits for it as it always did).
+pub(crate) const OLLAMA_LOAD_BUDGET: Duration = Duration::from_secs(60);
+
+/// One `POST` of a JSON body with the run's bearer key (same rule as
+/// [`http_get`]); `true` on a 200. The response body is not read beyond
+/// what reqwest needs to finish the exchange.
+async fn http_post_json(
+    client: &reqwest::Client,
+    url: &url::Url,
+    api_key: &str,
+    body: &serde_json::Value,
+) -> bool {
+    // The body by hand, not `.json()`: yoyo's own reqwest features do not
+    // include `json` (it is only unified in through yoagent today).
+    let mut req = client
+        .post(url.as_str())
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string());
+    if !api_key.is_empty() && !api_key.chars().any(|c| c.is_control()) {
+        req = req.bearer_auth(api_key);
+    }
+    match req.send().await {
+        Ok(resp) => resp.status() == reqwest::StatusCode::OK,
+        Err(_) => false,
+    }
+}
+
+/// `<root>/api/generate`, Ollama's native generate endpoint, at the same
+/// root as [`ollama_ps_url`].
+fn ollama_generate_url(base_url: &str) -> Option<url::Url> {
+    server_url(base_url, "/api/generate")
+}
+
+/// #1287, cold Ollama in one-shot `-p`: load `model`, then read its window.
+///
+/// Ollama documents a generate request with no prompt as "Load a model"
+/// (<https://github.com/ollama/ollama/blob/main/docs/api.md#load-a-model>:
+/// "If an empty prompt is provided, the model will be loaded into memory",
+/// body `{"model": "llama3.2"}`). So this sends exactly `{"model": <id>}`,
+/// no prompt and no `options`, so the load takes the server's own window
+/// (default, `OLLAMA_CONTEXT_LENGTH`, Modelfile `num_ctx`), then asks
+/// `/api/ps` once. That this matches the window the run's `/v1` requests
+/// get rests on Ollama's documented precedence (ollama#18229), not on a
+/// measurement; if it does not, Ollama reloads at the first `/v1` request
+/// (one extra load) and the window read here may describe the first load.
+///
+/// The whole exchange, load and read, is bounded by `budget`; any failure
+/// or timeout is `None` and silent.
+pub(crate) async fn load_then_read_ollama(
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    budget: Duration,
+) -> Option<u64> {
+    let generate = ollama_generate_url(base_url)?;
+    let client = reqwest::Client::builder()
+        .timeout(budget)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let load_and_read = async {
+        let body = serde_json::json!({ "model": model });
+        if !http_post_json(&client, &generate, api_key, &body).await {
+            return None;
+        }
+        probe_ollama_window(base_url, model, api_key).await
+    };
+    tokio::time::timeout(budget, load_and_read)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// The arms a user points at their own server. A hosted vendor's arm
@@ -538,9 +643,35 @@ pub(crate) fn reported_window_field() -> &'static str {
     SERVER_WINDOW.get().map_or("n_ctx", |(_, _, f, _)| *f)
 }
 
+/// The `ollama` arm's startup read: `/api/ps`, and, only when `one_shot`
+/// and the server answered without this model, [`load_then_read_ollama`]
+/// within `load_budget` (a parameter so tests can shorten it). A server
+/// that did not answer `/api/ps` is never sent a load.
+async fn ollama_startup_window(
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    one_shot: bool,
+    load_budget: Duration,
+) -> Option<u64> {
+    match read_ollama_ps(base_url, model, api_key).await {
+        Some(Some(n)) => Some(n),
+        Some(None) if one_shot => {
+            load_then_read_ollama(base_url, model, api_key, load_budget).await
+        }
+        _ => None,
+    }
+}
+
 /// Run the probe for `config` if [`should_probe`] holds and record what the
 /// server reported. Startup only; silent on every failure.
-pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig) {
+///
+/// `one_shot` is `true` only for a `-p` run. There, on the `ollama` arm, a
+/// server that answers `/api/ps` without this model (cold) is sent Ollama's
+/// load call first ([`load_then_read_ollama`]): a `-p` run has no second
+/// turn for [`reprobe_ollama_after_first_reply`], and its first request
+/// would load the model anyway. Every other run never loads a model.
+pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig, one_shot: bool) {
     let Some(base_url) = probe_base_url(&config.provider, config.base_url.as_deref()) else {
         return;
     };
@@ -554,9 +685,15 @@ pub(crate) async fn probe_and_record(config: &crate::agent_builder::AgentConfig)
         return;
     }
     let reported = if config.provider == "ollama" {
-        probe_ollama_window(&base_url, &config.model, &config.api_key)
-            .await
-            .map(|n| (n, "context_length"))
+        ollama_startup_window(
+            &base_url,
+            &config.model,
+            &config.api_key,
+            one_shot,
+            OLLAMA_LOAD_BUDGET,
+        )
+        .await
+        .map(|n| (n, "context_length"))
     } else {
         probe_self_hosted_window(&base_url, &config.model, &config.api_key).await
     };
@@ -1201,6 +1338,146 @@ mod tests {
         let got = reread_cold_ollama("ollama", m, url, "", None, None).await;
         assert_eq!(got, Some((base.clone(), 8192)));
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A cold Ollama stub: `GET /api/ps` lists nothing until a
+    /// `POST /api/generate` has been received, then lists `loaded`. With
+    /// `load_hangs` the load is read but never answered. Records every
+    /// request line and every POST body.
+    #[allow(clippy::type_complexity)]
+    fn start_cold_ollama_stub(
+        loaded: String,
+        load_hangs: bool,
+    ) -> (
+        u16,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind stub");
+        let port = listener.local_addr().unwrap().port();
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let posts = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (l2, p2) = (lines.clone(), posts.clone());
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                let mut len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.trim_end().split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = vec![0u8; len];
+                let _ = reader.read_exact(&mut body);
+                let line = request_line.trim_end().to_string();
+                l2.lock().unwrap().push(line.clone());
+                let reply = if line.starts_with("POST /api/generate ") {
+                    p2.lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&body).into_owned());
+                    if load_hangs {
+                        held.push(stream); // never answered, never closed
+                        continue;
+                    }
+                    "{\"model\":\"m\",\"created_at\":\"2026-12-18T00:00:00Z\",\"response\":\"\",\"done\":true}".to_string()
+                } else if p2.lock().unwrap().is_empty() {
+                    "{\"models\":[]}".to_string()
+                } else {
+                    loaded.clone()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    reply.len(),
+                    reply
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (port, lines, posts)
+    }
+
+    /// #1287 cold Ollama, one-shot: the model is not loaded, so the load
+    /// call goes out (the model id, no prompt), then `/api/ps` is read once
+    /// more and its window is the answer.
+    #[tokio::test]
+    async fn one_shot_loads_a_cold_ollama_model_then_reads_its_window() {
+        let loaded = ps(&[("qwen3:8b", "qwen3:8b", "32768")]);
+        let (port, lines, posts) = start_cold_ollama_stub(loaded, false);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let got = ollama_startup_window(&base, "qwen3:8b", "", true, Duration::from_secs(5)).await;
+        assert_eq!(got, Some(32768));
+        assert_eq!(
+            *lines.lock().unwrap(),
+            vec![
+                "GET /api/ps HTTP/1.1",
+                "POST /api/generate HTTP/1.1",
+                "GET /api/ps HTTP/1.1"
+            ]
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&posts.lock().unwrap()[0]).expect("load body is JSON");
+        assert_eq!(body, serde_json::json!({ "model": "qwen3:8b" }));
+    }
+
+    /// Not one-shot (the REPL, piped mode): the same cold server is asked
+    /// `/api/ps` once and is never sent a load.
+    #[tokio::test]
+    async fn not_one_shot_never_loads_a_cold_ollama_model() {
+        let loaded = ps(&[("qwen3:8b", "qwen3:8b", "32768")]);
+        let (port, lines, posts) = start_cold_ollama_stub(loaded, false);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let got = ollama_startup_window(&base, "qwen3:8b", "", false, Duration::from_secs(5)).await;
+        assert_eq!(got, None);
+        assert_eq!(*lines.lock().unwrap(), vec!["GET /api/ps HTTP/1.1"]);
+        assert!(posts.lock().unwrap().is_empty());
+    }
+
+    /// A load that never answers: the probe gives up at the budget and
+    /// records nothing.
+    #[tokio::test]
+    async fn a_load_that_never_answers_gives_up_at_the_budget() {
+        let loaded = ps(&[("qwen3:8b", "qwen3:8b", "32768")]);
+        let (port, lines, _posts) = start_cold_ollama_stub(loaded, true);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let budget = Duration::from_millis(400);
+        let start = std::time::Instant::now();
+        let got = ollama_startup_window(&base, "qwen3:8b", "", true, budget).await;
+        let took = start.elapsed();
+        assert_eq!(got, None);
+        assert!(took >= budget, "gave up before the budget: {took:?}");
+        assert!(
+            took <= budget + PROBE_BUDGET + Duration::from_millis(300),
+            "took {took:?}"
+        );
+        assert_eq!(
+            *lines.lock().unwrap(),
+            vec!["GET /api/ps HTTP/1.1", "POST /api/generate HTTP/1.1"]
+        );
+    }
+
+    /// A server whose `/api/ps` is not Ollama's list (here a 200 with a
+    /// non-JSON body, e.g. some other server on 11434) is not sent a load,
+    /// even one-shot: only an answered "not loaded" is a cold server.
+    #[tokio::test]
+    async fn no_ps_list_means_no_load() {
+        let (port, seen) = start_ps_stub(vec!["<html>not ollama</html>".to_string()]);
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let got = ollama_startup_window(&base, "qwen3:8b", "", true, Duration::from_secs(5)).await;
+        assert_eq!(got, None);
+        assert_eq!(*seen.lock().unwrap(), vec!["GET /api/ps HTTP/1.1"]);
     }
 
     #[test]

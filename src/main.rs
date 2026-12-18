@@ -1618,9 +1618,10 @@ async fn async_main() {
 
     apply_bedrock_credentials(&mut agent_config);
 
-    // #1287: a llama.cpp server is asked for its loaded window when the user
-    // gave none (≤1 s, silent on failure, skipped otherwise).
-    server_window_probe::probe_and_record(&agent_config).await;
+    // #1287: a self-hosted server is asked for its loaded window when the user
+    // gave none (≤1 s, silent on failure, skipped otherwise). A `-p` run on a
+    // cold Ollama loads the model first (its first request would anyway).
+    server_window_probe::probe_and_record(&agent_config, config.prompt_arg.is_some()).await;
 
     // Record the resolved provider so error diagnosis names the *configured*
     // provider's env var (not one guessed from the model name) on auth failures (#590).
