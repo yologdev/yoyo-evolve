@@ -746,7 +746,7 @@ mod tests {
         assert!(web_search_tool_available(
             false,
             &[],
-            &crate::cli::restricted_disallowed_tools(&[], true)
+            &crate::restricted::restricted_disallowed_tools(&[], true)
         ));
         // --lite's computed list excludes web_search.
         assert!(!web_search_tool_available(

@@ -2555,8 +2555,9 @@ mod tests {
     /// *still* receives project context, because neither one touches the real
     /// global: the seam reads `cli_config::is_safe_mode()`, and `--restricted`
     /// (which the task measuring this door is as much about as `--safe-mode`)
-    /// reaches that global by a different road — `cli.rs`'s
-    /// `restricted_mode_effects` sets `Config.safe_mode`, and `main.rs`
+    /// reaches that global by a different road — `restricted.rs`'s
+    /// `restricted_mode_effects` (called from `cli.rs`; moved there Day 293)
+    /// sets `Config.safe_mode`, and `main.rs`
     /// `apply_config_flags` copies it into the global. That road is what this
     /// test drives, and it is the only assertion in this file that can fail if
     /// the global is ever keyed to the `--safe-mode` *flag* instead of safe
