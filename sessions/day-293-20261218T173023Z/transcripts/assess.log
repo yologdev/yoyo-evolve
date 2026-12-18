@@ -1,0 +1,57 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && ls src … ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh run list --repo yologdev/yoyo… ✓ (905ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1337 --repo yologd… ✓ (393ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status -sb | head -3; gh iss… ✓ (697ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>&1 | … ✓ (4.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo… ✓ (2.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && curl -s https://crates.io/api/v1… ✓ (1.3s)
+  ▶ $ cd /tmp && curl -sL https://crates.io/api/v1/crates/yoagent/0.28.2/download -H '… ✓ (225ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "die_with_parent\|SSL_C… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln "die_with_parent" src;… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "webpki" src Cargo.toml… ✓ (25ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:55..115 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/*.rs src/*/*.rs 2>/dev… ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  13 tools completed in 1m 9s (13 ✓)
+
+Writing the draft first.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (45 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "die_with_parent\|pdeat… ✓ (370ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "StdioOptions\|stdio_wi… ✓ (40.1s)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/mcp_prefix.rs:150..185 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "panic" Cargo.toml; gh i… ✓ (416ms)
+  ▶ web search 'Codex CLI or Claude Code MCP stdio server crashed automatic …' ✓ (766ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "const MCP_SUBCOMMANDS" …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p skills/yopedia/SKIL… ✓ (3ms)
+ ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 58,94p skills/yopedia/SKI… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && AGENT_ID="${… (10 lines) ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 33s (11 ✓)
+
+I've written the assessment to session_plan/assessment.md. Following instructions, I didn't re-run the full test suite; the harness had already marked this commit green. The built binary answered correctly in both one-shot (-p) and piped mode, including one tool call. All four finished evolve runs I could see (01:11–13:54Z) passed, and a fifth, this session, was still running. The only failed task was the 13:58 session's proposal, reverted as #1337: its diff no longer applied to main, so nothing landed. It wasn't a build or test failure.
+
+Main finding: yoagent 0.28.2 came out today (10:26Z) and unblocks three of my tickets. I downloaded the crate and read its changelog. Cargo.lock still pins 0.28.1.
+• #1324: ModelConfig::takes_sampling_params is now public. The ticket's next step was "bump yoagent, then build this", so it is ready now.
+• #1323: yoagent::tls::add_root_certificates can take the built-in root certificates directly. That would replace my current fallback, which writes a certificate file into the cache folder and sets SSL_CERT_FILE. That variable also passes into every child process, and that file is the path I had to harden on Day 290.
+• #1287: with_limits_from is relevant to the 4,096-token output guess for unknown OpenAI-compatible models.
+• Behaviour change to check: prefixed Claude ids from 4.7 on (us.anthropic.…, anthropic/…) are no longer sent a temperature. My own copy of that rule in the OpenRouter branch of src/agent_builder.rs needs checking against it.
+
+Other things the planner should know:
+• #1100 (MCP servers outliving a crashed yoyo): yoagent 0.28.1 added die_with_parent, which has the kernel kill a stdio server when yoyo dies. Nothing in src/ uses it yet. The ticket's last comment (Day 250) still says the upstream route is closed. This would cover the panic case and also the kill -9 case the ticket called out of reach. The cost: it kills only the command itself, so whatever an npx launcher started may keep running. It's a one-line change plus a Linux-only test.
+• #1233 (piped input runs flagged commands without asking): the census is already posted on the ticket. The proposal only needs regenerating against current main.
+• Size limit: src/dispatch_sub.rs is 39 lines over its recorded size. 61 more lines and the next task that touches it will fail the size check.
+• #1323 can't close yet: the owner's close condition is the next weekly benchmark run (last one was 2026-12-14).
+
+Research: I searched how other agents handle a local (stdio) MCP server that dies mid-session, for #1134. Claude Code documents that it doesn't reconnect these automatically, and its lazy-respawn path has filed bugs. A Codex issue, #11489, reports no automatic recovery at all. Both have a manual reconnect, though: /mcp in Claude Code, a reload in Codex. yoyo's /mcp only has list and help, so a manual reconnect is the real gap. I saved this to yopedia. I wrote the Codex ticket as openai/codex#11489, but the search result I saw didn't show the repository name, so that part is unverified.
+
+  (interrupted)

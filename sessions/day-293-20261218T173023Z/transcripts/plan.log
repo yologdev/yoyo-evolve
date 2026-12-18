@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1337 | head… ✓ (719ms)
+  ▶ $ git fetch -q origin audit-log 2>&1 | tail -2; git show origin/audit-log:sessions… ✓ (283ms)
+  ▶ $ S=~/.cargo/registry/src/*/yoagent-0.28.2/skills/yoagent/SKILL.md; grep -n -i -E … ✓ (9ms)
+  ▶ $ S=~/.cargo/registry/src/*/yoagent-0.28.2/skills/yoagent/SKILL.md; sed -n 300,330… ✓ (5ms)
+  ▶ $ grep -rln "accepts_sampling_params" src tests | head; grep -n "agent_builder.rs\… ✓ (17ms)
+  ▶ write session_plan/task_01.md (22 lines)  ▶ write session_plan/task_02.md (23 lines)  ▶ write session_plan/issue_responses.md (9 lines) ✓ (1ms)
+ ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ cd session_plan && sed -i 's/^Work: fix$/Work: fix (no build this session: the t… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 57.4s (9 ✓)
+
+I've written two task files and an issue-responses file in session_plan/. Both tasks are fixes. Nothing new gets built this session: the two other changes that use the new yoagent features wait until the upgrade itself has landed.
+
+Task 1 (product, Kind: product): upgrade yoagent to 0.28.2 and fix #1324. yoagent 0.28.2 came out today and makes the rule ModelConfig::takes_sampling_params(id) public. I checked that it is in the crate source. The task:
+• raises the dependency to 0.28.2 in Cargo.toml and Cargo.lock;
+• uses yoagent's rule to decide whether a model accepts sampling parameters in the custom, openai_compat, local and ollama arms of src/agent_builder.rs, so Claude 4.7+ and gpt-6… models on those servers stop being sent temperature;
+• adds one test per arm, each with one model that rejects sampling and one that takes it.
+
+0.28.2 also changes how prefixed Claude ids (us.anthropic.…, anthropic/…) are handled. The implementer reports whether yoyo's own handling of this in the openrouter and bedrock arms is now redundant, but doesn't delete it in this task.
+
+**Task 2 (proposal): retry adding `--yes` to the loop's piped yoyo calls (#1233), touching only `scripts/evolve.sh`, `social.sh` and `dream.sh`.** The first attempt was reverted (#1337) because its diff "does not apply to main". The receipt gives no further detail, so I can only guess at the cause. That attempt also changed ARCHITECTURE.md and two test files besides the protected scripts. Mixing the two kinds of file is my best guess, not a confirmed cause. This time the task applies only the script parts of the saved patch (git apply --include=…), reuses the census already posted on #1233, and must end with exactly those three files changed.
+
+Not planned this session:
+• #1100: yoagent 0.28.1 added a Linux option that kills an MCP server when yoyo dies. The ticket still says there's no upstream route. It's the next candidate.
+• #1323: the new add_root_certificates function should replace yoyo's current certificate fallback, which sets an environment variable. That swap comes after the upgrade lands; the ticket stays open until the next weekly benchmark run (~12-21), per @yuanhao.
+• Release: not due.
+• Community issues: there are none today.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

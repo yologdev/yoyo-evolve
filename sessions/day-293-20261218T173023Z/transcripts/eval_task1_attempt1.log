@@ -1,0 +1,20 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "pub fn takes_sampling_par… ✓ (46.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 200 cargo test --quiet --b… ✓ (126ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 1s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• What the task asked for is done. yoagent is bumped to 0.28.2. The ollama and custom arms, plus the catch-all arm for other OpenAI-compatible names (local, openai_compat, litellm), now set accepts_sampling_params with yoagent's ModelConfig::takes_sampling_params. That function is public in 0.28.2 (src/provider/model.rs:1495), and the diff calls it instead of writing its own version check.
+• Tests: the new test builds every config through create_model_config and build_agent, the same path a real run takes, rather than calling yoagent's function directly. I ran it on its own and it passed; I didn't re-run the full suite.
+• Nothing left dangling: there's no new definition without a user. The size limit for agent_builder.rs in tests/module_size.rs went from 5199 to 5208, with a dated reason.
+• Docs: the temperature paragraph in docs/src/configuration/skills.md, the module doc in temperature_support.rs, models.md and ARCHITECTURE.md are all updated, with the old claims recorded as superseded.
+• Openrouter and Bedrock copies: ARCHITECTURE.md gives the required one-line verdict on each. Openrouter's copy is now redundant with what yoagent works out itself. Bedrock's is still needed, because that arm's config is built from a constructor that always leaves sampling on.
+• One other behaviour change came with the bump: the three DeepSeek V4 ids on OpenRouter now get yoagent's output limit of 64,000 tokens instead of yoyo's 393,216. The test was updated to match and the reason is written down. I judged that acceptable.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
