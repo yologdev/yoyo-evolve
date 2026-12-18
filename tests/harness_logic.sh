@@ -2585,9 +2585,28 @@ check "bench: a suite's rows become latest.json and one history line; a machine 
     "$(rb_q "$d/bench/results/latest.json" 'r["scored"], r["counts"]["solved"], r["score"], r["counts"]["env_error"], r["cost_usd"]') $(grep -c . "$d/bench/results/history.jsonl")" "3 1 0.3333 1 2.0 1"
 check "bench: the block gives the score, names what was not solved and yoyo's own error in its words, and sets the machine's failures apart" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -cE '^Solved 1 of 3 \(33%\)\. 1 more were stopped by the test machinery and are not counted\.$|^Stopped on your own error before doing the work \(1: t3\): "no CA certificates"$|^Not solved \(1\): t2\.$')" "3"
+check "bench: the history line keeps each task's outcome, so a run can be shown after latest.json has moved on" \
+    "$(python3 -c 'import json,sys; print(json.dumps(json.loads(open(sys.argv[1]).readline())["tasks"], sort_keys=True))' "$d/bench/results/history.jsonl")" \
+    '{"t1": "solved", "t2": "failed", "t3": "yoyo_error", "t4": "env_error"}'
 printf '{"date": "2000-01-01", "suite": "fake", "score": 0.5}\n' >> "$d/bench/results/history.jsonl"
 check "bench: earlier runs of the same suite are shown beside this one" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -c '^Earlier runs: 50% (2000-01-01)\.$')" "1"
+# The page of runs (scripts/build_site.py, site/bench.html), from the same history file. The line added
+# above has a score and no counts: the page skips it and says so, it does not draw a point for it.
+bp() { python3 - "$ROOT/scripts/build_site.py" "$1" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("bs", sys.argv[1]); bs = importlib.util.module_from_spec(spec); spec.loader.exec_module(bs)
+runs = bs.load_bench_runs(sys.argv[2]); print(bs.render_bench_page(runs, "set<1>", 4))
+PY
+}
+page=$(bp "$d/bench/results/history.jsonl")
+check "bench page: the score counts what run_bench.py counts, a machine failure is shown and not counted, and a line without counts is skipped by name" \
+    "$(printf '%s' "$page" | grep -c '<strong>1 of 3</strong> solved') $(printf '%s' "$page" | grep -o 'class="cell [a-z_]*" title="[0-9-]*: [^"]*"' | sort | tr '\n' '|') $(printf '%s' "$page" | grep -c 'WARNING: bench history line 2 skipped') $(printf '%s' "$page" | grep -c '<circle class="dot"')" \
+    "1 class=\"cell env_error\" title=\"$(date +%F): test machinery failed (not counted)\"|class=\"cell failed\" title=\"$(date +%F): not solved\"|class=\"cell solved\" title=\"$(date +%F): solved\"|class=\"cell yoyo_error\" title=\"$(date +%F): yoyo&#x27;s own error\"| 1 1"
+check "bench page: text from the results file is escaped, and the page says what the numbers cannot carry" \
+    "$(printf '%s' "$page" | grep -c '(set&lt;1&gt;)') $(printf '%s' "$page" | grep -c 'set<1>') $(printf '%s' "$page" | grep -c 'A change smaller than the bars is not a change') $(printf '%s' "$page" | grep -c 'not comparable to public leaderboards')" "1 0 1 1"
+check "bench page: with no history it says no run has been recorded, and draws nothing" \
+    "$(bp "$d/nope.jsonl" | grep -c 'No run has been recorded yet') $(bp "$d/nope.jsonl" | grep -c '<svg')" "1 0"
 python3 "$d/scripts/run_bench.py" run --suite fake2 --work "$d/w2" >/dev/null 2>&1
 check "bench: --suite swaps the suite without touching the config" \
     "$(rb_q "$d/bench/results/latest.json" 'r["suite"], r["score"]') $(grep -c '^suite = "fake"$' "$d/bench/config.toml")" "fake2 1.0 1"

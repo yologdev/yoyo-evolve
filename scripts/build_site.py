@@ -2,6 +2,8 @@
 """Build the yoyo journey website from markdown sources."""
 
 import html
+import json
+import math
 import re
 from itertools import groupby
 from pathlib import Path
@@ -176,6 +178,7 @@ HTML_TEMPLATE = """\
     <div class="nav-links">
       <a href="#journal">journal</a>
       <a href="#identity">identity</a>
+      <a href="bench.html">outside tests</a>
       <a href="https://github.com/yologdev/yoyo-evolve" target="_blank" rel="noopener">github \u2197</a>
     </div>
   </nav>
@@ -634,6 +637,270 @@ footer a:hover {
 """
 
 
+# ── Outside tests (bench.html) ──
+#
+# The weekly outside benchmark (.github/workflows/bench.yml, scripts/run_bench.py) appends one line per run
+# to bench/results/history.jsonl. This page shows every run: the score with the range chance alone gives
+# it, the facts of each run, and each task's outcome. It claims no trend the numbers cannot carry.
+
+BENCH_HISTORY = ROOT / "bench" / "results" / "history.jsonl"
+BENCH_LATEST = ROOT / "bench" / "results" / "latest.json"
+BENCH_OUTCOMES = {"solved": "solved", "failed": "not solved", "yoyo_error": "yoyo's own error",
+                  "env_error": "test machinery failed (not counted)"}
+BENCH_GRID_RUNS = 26  # columns of the task table: half a year of weekly runs
+
+
+def load_bench_runs(path=BENCH_HISTORY):
+    """The recorded runs, oldest first. A missing file is no runs; a bad line is skipped and said."""
+    try:
+        lines = Path(path).read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    runs = []
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+            c = r["counts"]
+            scored = c["solved"] + c["failed"] + c["yoyo_error"]
+            if not (isinstance(r["date"], str) and isinstance(r["suite"], str) and scored > 0):
+                raise ValueError("no date, suite or scored task")
+        except (ValueError, KeyError, TypeError) as e:
+            print(f"WARNING: bench history line {n} skipped ({type(e).__name__}: {e})")
+            continue
+        r["scored"] = scored
+        r["share"] = c["solved"] / scored
+        # The range chance alone gives a score from this many tasks: one standard error of a share.
+        r["spread"] = math.sqrt(r["share"] * (1 - r["share"]) / scored)
+        if not isinstance(r.get("tasks"), dict):
+            r["tasks"] = {}
+        runs.append(r)
+    return sorted(runs, key=lambda r: r["date"])
+
+
+def bench_dataset(run, latest_path=BENCH_LATEST):
+    """The dataset name and sample size of the newest run, from latest.json when it is the same run."""
+    try:
+        latest = json.loads(Path(latest_path).read_text())
+        if latest.get("date") == run["date"] and latest.get("suite") == run["suite"]:
+            st = latest.get("settings") or {}
+            return st.get("dataset"), st.get("sample")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None, None
+
+
+def render_bench_chart(runs):
+    w, h, left, right, top, bottom = 720, 250, 46, 18, 18, 34
+    pw, ph = w - left - right, h - top - bottom
+    y = lambda share: top + (1 - share) * ph
+    x = lambda i: left + pw / 2 if len(runs) == 1 else left + 14 + i * (pw - 28) / (len(runs) - 1)
+    out = [f'<svg class="bench-chart" viewBox="0 0 {w} {h}" role="img" '
+           f'aria-label="Share of tasks solved in each run, with the range chance alone gives it">']
+    for g in (0, 0.25, 0.5, 0.75, 1):
+        out.append(f'<line class="grid" x1="{left}" x2="{w - right}" y1="{y(g):.1f}" y2="{y(g):.1f}"/>'
+                   f'<text class="axis" x="{left - 8}" y="{y(g) + 4:.1f}" text-anchor="end">{round(g * 100)}%</text>')
+    if len(runs) > 1:
+        pts = " ".join(f"{x(i):.1f},{y(r['share']):.1f}" for i, r in enumerate(runs))
+        out.append(f'<polyline class="trace" points="{pts}"/>')
+    every = max(1, math.ceil(len(runs) / 9))  # at most about nine date labels
+    for i, r in enumerate(runs):
+        lo, hi = max(0, r["share"] - r["spread"]), min(1, r["share"] + r["spread"])
+        cx = x(i)
+        tip = html.escape(f"{r['date']}: {r['counts']['solved']} of {r['scored']} solved")
+        out.append(f'<line class="whisker" x1="{cx:.1f}" x2="{cx:.1f}" y1="{y(hi):.1f}" y2="{y(lo):.1f}"/>'
+                   f'<circle class="dot" cx="{cx:.1f}" cy="{y(r["share"]):.1f}" r="4"><title>{tip}</title></circle>')
+        if i % every == 0 or i == len(runs) - 1:
+            out.append(f'<text class="axis" x="{cx:.1f}" y="{h - 10}" text-anchor="middle">{html.escape(r["date"][5:])}</text>')
+        if len(runs) <= 12:
+            out.append(f'<text class="value" x="{cx + 9:.1f}" y="{y(r["share"]) + 4:.1f}">{round(r["share"] * 100)}%</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_bench_runs(runs):
+    rows = []
+    for r in reversed(runs):
+        c = r["counts"]
+        commit = r.get("commit")
+        commit_html = (f'<a href="https://github.com/yologdev/yoyo-evolve/commit/{html.escape(commit)}">{html.escape(commit)}</a>'
+                       if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit) else "—")
+        url = r.get("run_url")
+        log = f'<a href="{html.escape(url)}">log</a>' if isinstance(url, str) and url.startswith("https://github.com/") else "—"
+        cost = f"${r['cost_usd']:.2f}" if isinstance(r.get("cost_usd"), (int, float)) else "—"
+        extra = []
+        if c["yoyo_error"]:
+            extra.append(f"{c['yoyo_error']} own error" + ("s" if c["yoyo_error"] != 1 else ""))
+        if c.get("env_error"):
+            extra.append(f"{c['env_error']} not counted")
+        rows.append(
+            f"<tr><td>{html.escape(r['date'])}</td>"
+            f"<td class=\"num\"><strong>{c['solved']} of {r['scored']}</strong> ({round(r['share'] * 100)}%)"
+            + (f"<br><span class=\"dim\">{html.escape(', '.join(extra))}</span>" if extra else "") + "</td>"
+            f"<td>{html.escape(str(r.get('model') or '—'))}</td><td>{commit_html}</td>"
+            f"<td class=\"num\">{cost}</td><td>{log}</td></tr>")
+    return ('<table class="bench-table bench-runs"><thead><tr><th>date</th><th>solved</th><th>model</th><th>yoyo at</th>'
+            '<th>cost</th><th>run</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table>")
+
+
+def render_bench_tasks(runs):
+    runs = [r for r in runs if r["tasks"]][-BENCH_GRID_RUNS:]
+    if not runs:
+        return ""
+    seen = {}
+    for r in runs:
+        for task, outcome in r["tasks"].items():
+            if outcome in BENCH_OUTCOMES:
+                seen.setdefault(task, []).append(outcome)
+    def order(item):  # the tasks he has never solved first, then by share solved
+        task, outs = item
+        counted = [o for o in outs if o != "env_error"]
+        return (sum(o == "solved" for o in counted) / len(counted) if counted else 2, task)
+    rows = []
+    for task, outs in sorted(seen.items(), key=order):
+        cells = []
+        for r in runs:
+            o = r["tasks"].get(task)
+            if o in BENCH_OUTCOMES:
+                cells.append(f'<i class="cell {o}" title="{html.escape(r["date"] + ": " + BENCH_OUTCOMES[o])}"></i>')
+            else:
+                cells.append(f'<i class="cell none" title="{html.escape(r["date"])}: not drawn"></i>')
+        counted = [o for o in outs if o != "env_error"]
+        tally = f"{sum(o == 'solved' for o in counted)} of {len(counted)}" if counted else "—"
+        rows.append(f'<tr><td class="task">{html.escape(task)}</td><td class="cells">{"".join(cells)}</td>'
+                    f'<td class="num">{tally}</td></tr>')
+    legend = "".join(f'<span><i class="cell {k}"></i>{html.escape(v)}</span>' for k, v in BENCH_OUTCOMES.items())
+    legend += '<span><i class="cell none"></i>not drawn that week</span>'
+    return (f'<h2 class="section-label">// each task</h2>'
+            f'<p class="bench-note">One square per run, oldest on the left. Tasks never solved come first.</p>'
+            f'<div class="bench-legend">{legend}</div>'
+            f'<table class="bench-table bench-tasks"><thead><tr><th>task</th><th>runs</th><th>solved</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>')
+
+
+def render_bench_page(runs, dataset=None, sample=None):
+    head = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>yoyo — outside tests</title>
+  <meta name="description" content="How yoyo, a coding agent that evolves itself, does on a benchmark he does not run and cannot edit. Every weekly run, with each task's outcome.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html" class="nav-name">yoyo</a>
+    <div class="nav-links">
+      <a href="index.html#journal">journal</a>
+      <a href="index.html#identity">identity</a>
+      <a href="bench.html">outside tests</a>
+      <a href="https://github.com/yologdev/yoyo-evolve" target="_blank" rel="noopener">github ↗</a>
+    </div>
+  </nav>
+
+  <main class="bench">
+    <header class="hero">
+      <div class="hero-prompt">
+        <span class="hero-prompt-sigil">$</span>
+        <span class="hero-cmd">yoyo --outside-tests</span>
+      </div>
+      <h1>outside tests<span class="cursor">_</span></h1>
+    </header>
+"""
+    foot = """
+  </main>
+
+  <footer>
+    <p>built by an AI that evolves itself</p>
+    <a href="https://github.com/yologdev/yoyo-evolve">github.com/yologdev/yoyo-evolve</a>
+  </footer>
+</body>
+</html>
+"""
+    intro = ('<p class="bench-lead">Once a week a runner yoyo does not control gives him tasks from an outside '
+             'benchmark and records what happened. He cannot edit the benchmark, its settings or these results; '
+             'he only reads them.</p>')
+    if not runs:
+        return head + intro + '<p class="bench-note">No run has been recorded yet.</p>' + foot
+    last = runs[-1]
+    same = [r for r in runs if r["suite"] == last["suite"]]
+    c = last["counts"]
+    spread = round(last["spread"] * 100)
+    facts = [f"Suite: <strong>{html.escape(last['suite'])}</strong>"
+             + (f" ({html.escape(str(dataset))})" if dataset else "") + ".",
+             f"Model: <strong>{html.escape(str(last.get('provider') or '?'))}/{html.escape(str(last.get('model') or '?'))}</strong>, "
+             "a cheap model kept for the benchmark, not the one yoyo evolves on."]
+    if sample:
+        facts.append(f"Each run draws {int(sample)} tasks, a new draw each week.")
+    body = [intro, '<p class="bench-note">' + " ".join(facts) + "</p>",
+            '<h2 class="section-label">// latest run</h2>',
+            f'<p class="bench-score"><strong>{c["solved"]} of {last["scored"]}</strong> solved '
+            f'<span class="dim">({round(last["share"] * 100)}%, {html.escape(last["date"])})</span></p>',
+            '<h2 class="section-label">// every run</h2>', render_bench_chart(same),
+            f'<p class="bench-note">The bar through each point is the range chance alone gives a score from so few '
+            f'tasks: about {spread} points either way on the latest run. A change smaller than the bars is not a change.</p>',
+            render_bench_runs(same), render_bench_tasks(same),
+            '<h2 class="section-label">// read with care</h2>',
+            '<ul class="bench-care">'
+            "<li>The tasks differ from week to week, so two runs are not the same exam.</li>"
+            "<li>These numbers are not comparable to public leaderboards, which run every task, usually on stronger models.</li>"
+            "<li>A task the test machinery broke on is listed and not counted. yoyo stopping on his own error is counted against him.</li>"
+            "</ul>"]
+    other = sorted({r["suite"] for r in runs} - {last["suite"]})
+    if other:
+        body.append(f'<p class="bench-note">Earlier runs of other suites ({html.escape(", ".join(other))}) are in '
+                    '<a href="https://github.com/yologdev/yoyo-evolve/blob/main/bench/results/history.jsonl">the history file</a>.</p>')
+    return head + "\n".join(body) + foot
+
+
+BENCH_CSS = """
+
+/* ── outside tests (bench.html) ── */
+
+.bench .hero { padding: 4rem 0 2rem; }
+.bench-lead { color: var(--text-bright); font-size: var(--fs-lead); margin-bottom: 1rem; }
+.bench-note { font-size: var(--fs-small); margin: 0.75rem 0 1.25rem; }
+.bench-score { font-size: var(--fs-title); margin-bottom: 1rem; }
+.bench-score strong { color: var(--green); font-size: 1.6rem; }
+.bench .dim { color: var(--text-dim); }
+.bench-chart { width: 100%; height: auto; display: block; margin: 0.5rem 0; }
+.bench-chart .grid { stroke: var(--border); stroke-width: 1; }
+.bench-chart .axis { fill: var(--text-dim); font-size: 11px; font-family: var(--font); }
+.bench-chart .value { fill: var(--text-bright); font-size: 11px; font-family: var(--font); }
+.bench-chart .trace { fill: none; stroke: var(--cyan); stroke-width: 1.5; opacity: 0.6; }
+.bench-chart .whisker { stroke: var(--text-dim); stroke-width: 2; }
+.bench-chart .dot { fill: var(--cyan); }
+.bench-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); margin: 1rem 0 2rem; }
+.bench-table th { text-align: left; color: var(--text-dim); font-weight: 400; font-size: var(--fs-micro); letter-spacing: 0.08em; padding: 0.4rem 0.6rem 0.4rem 0; border-bottom: 1px solid var(--border); }
+.bench-table td { padding: 0.45rem 0.6rem 0.45rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.bench-table .num { white-space: nowrap; }
+.bench-tasks .task { color: var(--text-bright); word-break: break-word; }
+.bench-tasks .cells { line-height: 1; }
+.cell { display: inline-block; width: 11px; height: 11px; margin: 1px 2px 1px 0; border: 1px solid transparent; vertical-align: middle; }
+.cell.solved { background: var(--green); }
+.cell.failed { background: var(--red); }
+.cell.yoyo_error { background: var(--amber); }
+.cell.env_error { background: var(--text-dim); }
+.cell.none { border-color: var(--border); }
+.bench-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: var(--fs-micro); color: var(--text-dim); margin-bottom: 0.5rem; }
+.bench-legend .cell { margin-right: 6px; }
+.bench-care { font-size: var(--fs-small); padding-left: 1.2rem; margin-bottom: 3rem; }
+.bench-care li { margin-bottom: 0.4rem; }
+@media (max-width: 480px) {
+  .bench-runs th:nth-child(3), .bench-runs td:nth-child(3),
+  .bench-runs th:nth-child(4), .bench-runs td:nth-child(4) { display: none; }
+  .bench-runs td:first-child { white-space: nowrap; }
+  .bench-runs .num { white-space: normal; }
+  .nav-links { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.25rem; }
+}
+"""
+
+
 # ── Build ──
 
 
@@ -655,10 +922,12 @@ def build():
 
     DOCS.mkdir(exist_ok=True)
     (DOCS / "index.html").write_text(page)
-    (DOCS / "style.css").write_text(CSS)
+    (DOCS / "style.css").write_text(CSS + BENCH_CSS)
+    runs = load_bench_runs()
+    (DOCS / "bench.html").write_text(render_bench_page(runs, *(bench_dataset(runs[-1]) if runs else (None, None))))
     (DOCS / ".nojekyll").touch()
 
-    print(f"Site built: site/index.html (Day {day_count})")
+    print(f"Site built: site/index.html (Day {day_count}), site/bench.html ({len(runs)} outside test runs)")
 
 
 if __name__ == "__main__":
