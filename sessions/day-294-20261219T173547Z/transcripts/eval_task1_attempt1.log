@@ -1,0 +1,29 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format=%B | head -40;… ✓ (13ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17.7s (2 ✓)
+
+Verdict: PASS. The change does what the task asked, and the verdict is written to session_plan/eval_task_1.md. I judged it from the diff and the commit message. I didn't rerun the 30-run loops or the positive control.
+
+What the diff does:
+• One shared lock. src/format/tools.rs gets a single process-wide lock. The confirm question holds it from its first character until the answer is read.
+• Spinner. The spinner checks the lock before each frame and skips the frame if a question holds it. It re-checks its stop flag while holding the lock, so it can't draw after stop() returns.
+• `▶` line. The event handler in src/prompt.rs waits for any open question to close, with Ctrl-C still able to end the turn. Then it prints the ▶ line under the lock, so the line appears whole before the question or after the answer.
+• Signals. No Ctrl-C or signal path takes the lock.
+• Confirm site. confirm_file_operation now draws its preview, question, answer and "always" save offer under the lock.
+
+Evidence in the commit message:
+• The file confirm test passed 91 of 100 runs before the fix and 30/30 after.
+• The bash confirm test passed 30/30, but the commit says this proves nothing: that site isn't covered by the lock, and the test already passed 50/50 before.
+• With the lock disabled on purpose, 9 of 30 runs failed with the ▶ line inside the question; restored, 10/10 passed.
+• The commit lists the confirm sites still not covered: the bash confirm and its save offer, ask_user, and the outside-directory read question.
+
+Other checks: Every new definition is used in this diff, and the existing test that counts the screen-clearing calls was updated to match. ARCHITECTURE.md has a new entry, including a correction to its earlier "no defect found" note for this test. src/dispatch_sub.rs is untouched.
+
+Worth a follow-up on #1336 (didn't affect the verdict): there's a small timing gap. A question can open right after the handler's check, before it takes the lock. The handler then blocks one of the runtime's threads until the question is answered, and Ctrl-C isn't handled in that time. It only happens in that narrow case.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

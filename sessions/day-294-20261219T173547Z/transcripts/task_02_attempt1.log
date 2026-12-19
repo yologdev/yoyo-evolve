@@ -1,0 +1,98 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git status --short | head;… ✓ (678ms)
+  ▶ $ pwd; git status --short; git diff --cached --stat ✓ (29ms)
+  ▶ $ git diff --cached -- src/bash_parse.rs src/safety/argv_checks.rs src/safety.rs s… ✓ (22ms)
+  ▶ $ grep -n "fd_redirect_reason\|FD_WRITE_OPS" src/safety/argv_checks.rs | head; sed… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 8.3s (4 ✓)
+
+The saved patch captured a sabotage line (// NEUTERED POSITIVE CONTROL) — that's precisely the "whole target must be digits" gap. Let me look at the old Shape 3 to match it.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ git show HEAD:src/safety.rs | sed -n 266,366p ✓ (5ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Fix the gap: take the leading digit run, as Shape 3 did.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/safety/argv_checks.rs (2 → 4 lines)
+  -             let digits = if dest.bytes().all(|b| b.is_ascii_digit()) { dest.len() } else { 0 }; // NEUTERED POSITIVE CONTROL
+  +             // `4x` too: the text check flagged a digit-prefixed junk target,
+  +             // and this slice keeps its verdicts (#1342's five recovered rows).
+  +             let digits = dest.bytes().take_while(u8::is_ascii_digit).count();
+                let dest = &dest[..digits]; // ASCII digits: always a char boundary
+  ▶ $ grep -n "fd_redirect_census_has_the_recorded_verdicts" -A40 src/safety/argv_chec… ✓ (7ms)
+ ✓ (8m 1s)
+  -             let digits = if dest.bytes().all(|b| b.is_ascii_digit()) { dest.len() } else { 0 }; // NEUTERED POSITIVE CONTROL
+  +             // `4x` too: the text check flagged a digit-prefixed junk target,
+  +             // and this slice keeps its verdicts (#1342's five recovered rows).
+  +             let digits = dest.bytes().take_while(u8::is_ascii_digit).count();
+                let dest = &dest[..digits]; // ASCII digits: always a char boundary
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -n 980,1005p src/safety/argv_checks.rs; grep -n "FD_CENSUS: " -A5 src/safety… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 8m 6s (3 ✓)
+
+Edit landed (the grep raced it). Now the census rows for the 5 receipt rows and the recorded ask→pass ones:
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ grep -n '4-\|4x\|"ask", ""\|"pass", "[a-z]' src/safety/argv_checks_tests.rs | se… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -n 1176,1192p src/safety/argv_checks_tests.rs; sed -n 1260,1305p src/safety/… ✓ (105ms)
+  ▶ $ cargo test --bin yoyo fd_ 2>&1 | tail -25 ✓ (38.5s)
+  ▶ $ python3 - <<'EOF' (14 lines) ✓ (38.4s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 29s (4 ✓)
+
+Tree text confirmed (4-, 4x whole as destination). Now the commit message, then the positive control (atomic, serial).
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ sed -n 1186,1192p src/safety/argv_checks_tests.rs; grep -n "fd_redirect\|ninth s… ✓ (13ms)
+  ▶ $ sed -n 2381,2396p ARCHITECTURE.md ✓ (4ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.8s (2 ✓)
+
+The ARCHITECTURE entry claims the fix landed, but the saved diff still had the sabotaged line. Correcting that paragraph:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (14 lines) ✓ (36ms)
+  ▶ $ grep -n "^const SAFETY_CHECKS" -A40 src/safety.rs | sed -n 1,40p | grep -n "chec… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 11.3s (2 ✓)
+
+Now the commit message, written early:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (37 lines) ✓ (5ms)
+
+Positive control, one atomic command:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cp src/safety/argv_checks.rs /tmp/ac.bak && python3 - <<'EOF… (9 lines) ✓ (1m 18s)
+
+Control fails by name, restored and green, marker count 0. Full gate:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cargo fmt && cargo fmt -- --check && cargo clippy --all-targets -- -D warnings 2… ✓ (7m 47s)
+  ▶ $ cargo test 2>&1 | grep -E "FAILED|panicked|failed;" | grep -v " 0 failed" | head… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17m 51s (1 ✓, 1 ✗)
+
+The first full run printed no failures; the second timed out because it was a duplicate run. One run into a file, to get the totals:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ timeout 590 cargo test > /tmp/ct.log 2>&1; echo rc=$?; grep -E "^test result" /t…
+  (interrupted)
+
