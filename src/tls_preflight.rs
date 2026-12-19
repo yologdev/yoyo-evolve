@@ -69,10 +69,12 @@
 //!
 //! **No CA store at all (#1323).** With neither variable set and a system
 //! store that loads nothing (a slim container without `ca-certificates`),
-//! [`use_builtin_roots_if_needed`] writes Mozilla's roots (`webpki-root-certs`)
-//! to yoyo's cache dir and points `SSL_CERT_FILE` at them before the tokio
-//! runtime exists; the pre-flight above then finds them and passes. A user's
-//! own setting that loads nothing is never replaced ([`decide_ca_source`]).
+//! [`use_builtin_roots_if_needed`] hands Mozilla's roots (`webpki-root-certs`)
+//! to `yoagent::tls::add_root_certificates` before any HTTP client is built,
+//! and keeps a copy for yoyo's own clients ([`add_fallback_roots`]). Nothing
+//! is written to disk and the environment is not touched (Day 290-293 wrote a
+//! cache file and set `SSL_CERT_FILE`; superseded Day 294). A user's own
+//! setting that loads nothing is never replaced ([`decide_ca_source`]).
 
 #![cfg_attr(
     not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))),
@@ -311,128 +313,79 @@ pub(crate) fn pem_bundle<C: AsRef<[u8]>>(certs: &[C]) -> String {
     out
 }
 
-/// Where the built-in roots bundle goes, and how far it can be trusted.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum CacheDir {
-    /// Under the user's own `$XDG_CACHE_HOME` or `$HOME`.
-    Home(PathBuf),
-    /// The temp-dir fallback (no usable `XDG_CACHE_HOME` or `HOME`). The temp
-    /// dir is shared with every local user, who can pre-create our directory
-    /// and swap the trust anchor, so on unix this is `<temp>/yoyo-<euid>` and
-    /// must pass [`private_dir_verdict`] before anything is written to it.
-    SharedTemp(PathBuf),
+/// The built-in roots as one PEM text: Mozilla's list from
+/// `webpki-root-certs`, which ships inside the binary.
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+pub(crate) fn builtin_roots_pem() -> String {
+    pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS)
 }
 
-/// yoyo's cache directory: `$XDG_CACHE_HOME/yoyo`, else `$HOME/.cache/yoyo`,
-/// else `<temp>/yoyo-<uid>` (`<temp>/yoyo` when `uid` is `None`, non-unix).
-/// A relative or empty `XDG_CACHE_HOME` is ignored (the XDG spec says
-/// relative paths are invalid), as is an empty `HOME`.
-pub(crate) fn cache_dir_from(
-    xdg_cache: Option<OsString>,
-    home: Option<OsString>,
-    temp: PathBuf,
-    uid: Option<u32>,
-) -> CacheDir {
-    if let Some(x) = xdg_cache.map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return CacheDir::Home(x.join("yoyo"));
-    }
-    if let Some(h) = home.filter(|h| !h.is_empty()) {
-        return CacheDir::Home(PathBuf::from(h).join(".cache").join("yoyo"));
-    }
-    CacheDir::SharedTemp(temp.join(match uid {
-        Some(u) => format!("yoyo-{u}"),
-        None => "yoyo".to_string(),
-    }))
+/// The built-in roots when the #1323 fallback was taken, for yoyo's own
+/// `reqwest` clients ([`add_fallback_roots`]); unset otherwise. yoagent keeps
+/// its own copy (`yoagent::tls::add_root_certificates`), which yoyo cannot read.
+static FALLBACK_ROOTS: std::sync::OnceLock<Vec<reqwest::Certificate>> = std::sync::OnceLock::new();
+
+/// `builder`, also trusting yoyo's built-in roots when the #1323 fallback was
+/// taken; unchanged otherwise. Every `reqwest::Client` yoyo builds itself goes
+/// through this, since yoagent's added roots reach only clients yoagent builds.
+pub(crate) fn add_fallback_roots(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    with_roots(builder, FALLBACK_ROOTS.get().map(Vec::as_slice))
 }
 
-/// May a directory in the shared temp dir hold a TLS trust anchor? Only if it
-/// is a real directory (not a symlink), owned by me, and nobody else has any
-/// access (`mode & 0o077 == 0`). `Err` is the reason, for the refusal message.
-pub(crate) fn private_dir_verdict(
-    is_symlink: bool,
-    is_dir: bool,
-    owner_uid: u32,
-    my_uid: u32,
-    mode: u32,
-) -> Result<(), String> {
-    if is_symlink {
-        return Err("it is a symlink".to_string());
+/// [`add_fallback_roots`] with the roots passed in, so a test can tell an
+/// applied set from a skipped one without touching the process-wide state.
+/// Merged beside the system store (`tls_certs_merge`), as yoagent does.
+pub(crate) fn with_roots(
+    builder: reqwest::ClientBuilder,
+    roots: Option<&[reqwest::Certificate]>,
+) -> reqwest::ClientBuilder {
+    match roots {
+        Some(r) if !r.is_empty() => builder.tls_certs_merge(r.to_vec()),
+        _ => builder,
     }
-    if !is_dir {
-        return Err("it is not a directory".to_string());
-    }
-    if owner_uid != my_uid {
-        return Err(format!("it is owned by uid {owner_uid}, not {my_uid}"));
-    }
-    if mode & 0o077 != 0 {
-        return Err(format!(
-            "group or other users have access to it (mode {:04o})",
-            mode & 0o7777
-        ));
-    }
-    Ok(())
 }
 
-/// Create `dir` with mode 0700 (not recursively: its parent is the temp dir)
-/// unless it exists, then judge what is actually there with
-/// [`private_dir_verdict`], reading `symlink_metadata` so a planted symlink
-/// is seen as one. Non-unix has no such check (and no caller: the built-in
-/// roots step only runs on Linux-like unix).
-#[cfg(unix)]
-pub(crate) fn ensure_private_dir(dir: &Path, my_uid: u32) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(format!("it could not be created ({e})")),
-    }
-    let md = std::fs::symlink_metadata(dir).map_err(|e| format!("it could not be read ({e})"))?;
-    private_dir_verdict(
-        md.file_type().is_symlink(),
-        md.is_dir(),
-        md.uid(),
-        my_uid,
-        md.mode(),
-    )
+/// The #1323 fallback once it has been chosen: hand `pem` to yoagent through
+/// `add` (in production `yoagent::tls::add_root_certificates`, which every
+/// HTTPS client yoagent builds afterwards reads) and parse yoyo's own copy for
+/// [`add_fallback_roots`]. `Ok((note, roots))`: print the note. `Err(msg)`:
+/// the roots could not be loaded; print it and exit 1. Nothing is written to
+/// disk and no environment variable is set: the roots live in this process.
+pub(crate) fn take_builtin_roots(
+    pem: &str,
+    add: impl FnOnce(&[u8]) -> Result<usize, String>,
+) -> Result<(String, Vec<reqwest::Certificate>), String> {
+    let failed = |why: String| {
+        no_roots_error(&format!(
+            "yoyo's built-in roots could not be loaded ({}).",
+            sanitize_for_display(&why)
+        ))
+    };
+    let roots =
+        reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|e| failed(e.to_string()))?;
+    add(pem.as_bytes()).map_err(failed)?;
+    Ok((
+        "note: no CA certificates found on this system; using yoyo's built-in \
+         Mozilla roots (set SSL_CERT_FILE to use your own)"
+            .to_string(),
+        roots,
+    ))
 }
 
-/// The cached bundle's file name, versioned by webpki-root-certs (build.rs).
-pub(crate) fn builtin_roots_file_name() -> String {
-    let v = option_env!("WEBPKI_ROOT_CERTS_VERSION").unwrap_or("1");
-    format!("mozilla-roots-{v}.pem")
-}
-
-/// Write `pem` to `dir/name` unless an identical file is already there.
-/// Temp file + rename (`session_store::write_atomic`, pid-suffixed temp), so a
-/// concurrent yoyo never reads a half-written bundle.
-pub(crate) fn write_pem_once(dir: &Path, name: &str, pem: &str) -> std::io::Result<PathBuf> {
-    let path = dir.join(name);
-    if std::fs::read(&path).is_ok_and(|b| b == pem.as_bytes()) {
-        return Ok(path);
-    }
-    std::fs::create_dir_all(dir)?;
-    crate::session_store::write_atomic(&path, pem.as_bytes())?;
-    Ok(path)
-}
-
-/// The #1323 startup step. Must run before any thread exists (it may call
-/// `set_var`), so `main` calls it before building the tokio runtime.
-/// `Ok(Some(note))`: the built-in roots are now in `SSL_CERT_FILE`; print the
-/// note. `Ok(None)`: nothing to do (the system store loads, or the user's
-/// variables are judged later by [`preflight_ca_env`]). `Err(msg)`: the
-/// fallback was needed and failed; print it and exit 1.
+/// The #1323 startup step; `main` calls it before the tokio runtime and before
+/// any agent or MCP/OpenAPI client is built, since yoagent's added roots reach
+/// only clients built afterwards. `Ok(Some(note))`: the built-in roots are now
+/// trusted by yoagent's clients and yoyo's own; print the note. `Ok(None)`:
+/// nothing to do (the system store loads, or the user's variables are judged
+/// later by [`preflight_ca_env`]). `Err(msg)`: the fallback was needed and
+/// failed; print it and exit 1.
 ///
-/// Scope of the effect, not only its reason: `SSL_CERT_FILE` is set for the
-/// whole process, so every child yoyo starts inherits it (bash tool commands,
-/// hooks, MCP servers, `/run`, `/bg`, `notify_command`). That is usually a
-/// help, since curl or python in the same slim image now find roots too; a
-/// user who wants otherwise sets `SSL_CERT_FILE`/`SSL_CERT_DIR` themselves,
-/// which turns this step off.
-///
-/// When `HOME` is unset the cache is in the shared temp dir: there it must be
-/// `<temp>/yoyo-<euid>`, created 0700 and passing [`ensure_private_dir`], or
-/// the built-in roots are not used at all (a file there decides who yoyo
-/// trusts with the API key).
+/// Scope of the effect: this process's HTTPS clients only. Programs yoyo
+/// starts (bash tool commands, hooks, MCP stdio servers, `/run`, `/bg`,
+/// `notify_command`) keep the host's own trust, which on such a host is none:
+/// yoyo does not hand its trust anchors to arbitrary programs, and a child
+/// that needs certificates fails with its own error, as it would without
+/// yoyo. (Until Day 294 this step set `SSL_CERT_FILE`, which they inherited.)
 pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     {
@@ -449,44 +402,11 @@ pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
         if decide_ca_source(count, false, false) != CaSource::BuiltIn {
             return Ok(None);
         }
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        let euid = unsafe { libc::geteuid() };
-        let dir = match cache_dir_from(
-            std::env::var_os("XDG_CACHE_HOME"),
-            std::env::var_os("HOME"),
-            std::env::temp_dir(),
-            Some(euid),
-        ) {
-            CacheDir::Home(d) => d,
-            CacheDir::SharedTemp(d) => {
-                if let Err(reason) = ensure_private_dir(&d, euid) {
-                    return Err(no_roots_error(&format!(
-                        "yoyo's built-in roots were not used: HOME is unset, so their cache \
-                         would be {} in the shared temp directory, and it was refused \
-                         because {reason}.",
-                        sanitize_for_display(&d.to_string_lossy()),
-                    )));
-                }
-                d
-            }
-        };
-        let pem = pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS);
-        match write_pem_once(&dir, &builtin_roots_file_name(), &pem) {
-            Ok(path) => {
-                // SAFETY of the call, not `unsafe`: main runs this before the
-                // tokio runtime, so no other thread reads the environment.
-                std::env::set_var(ENV_CERT_FILE, &path);
-                Ok(Some(format!(
-                    "note: no CA certificates found on this system; using yoyo's built-in \
-                     Mozilla roots (set {ENV_CERT_FILE} to use your own)"
-                )))
-            }
-            Err(e) => Err(no_roots_error(&format!(
-                "yoyo's built-in roots could not be written to {} ({}).",
-                sanitize_for_display(&dir.to_string_lossy()),
-                sanitize_for_display(&e.to_string()),
-            ))),
-        }
+        let (note, roots) = take_builtin_roots(&builtin_roots_pem(), |pem| {
+            yoagent::tls::add_root_certificates(pem).map_err(|e| e.to_string())
+        })?;
+        let _ = FALLBACK_ROOTS.set(roots);
+        Ok(Some(note))
     }
     #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
     {
@@ -496,7 +416,6 @@ pub(crate) fn use_builtin_roots_if_needed() -> Result<Option<String>, String> {
 
 /// The exit-1 message when there is no system store and the built-in roots
 /// could not be used; `why` says what went wrong with them.
-#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 fn no_roots_error(why: &str) -> String {
     format!(
         "error: no CA certificates could be loaded, so yoyo cannot open any HTTPS \
@@ -554,14 +473,17 @@ mod tests {
         assert_eq!(body[4].len(), 12);
     }
 
-    /// Positive control in the style of pnpm/pnpm#13593: the PEM we write is
-    /// read back by the verifier's own loader, every root of it.
+    /// Positive control in the style of pnpm/pnpm#13593: the PEM we hand to
+    /// yoagent is read back by the verifier's own loader, every root of it.
+    /// (The file is this test's, only so the loader can read it; yoyo itself
+    /// writes no file since Day 294.)
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     #[test]
     fn builtin_pem_round_trips_through_the_verifiers_loader() {
         let tmp = tempfile::tempdir().unwrap();
-        let pem = pem_bundle(webpki_root_certs::TLS_SERVER_ROOT_CERTS);
-        let path = write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
+        let pem = builtin_roots_pem();
+        let path = tmp.path().join("roots.pem");
+        std::fs::write(&path, &pem).unwrap();
         let loaded = rustls_native_certs::load_certs_from_paths(Some(&path), None).certs;
         let n = loaded.len();
         assert_eq!(n, webpki_root_certs::TLS_SERVER_ROOT_CERTS.len());
@@ -577,151 +499,122 @@ mod tests {
         got.sort_unstable();
         want.sort_unstable();
         assert!(got == want, "a root changed on the way through the PEM");
-        // A second write of the same bytes leaves the file alone.
-        let before = std::fs::metadata(&path).unwrap().modified().unwrap();
-        let again = write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
-        assert_eq!(again, path);
+    }
+
+    /// #1323 (Day 294): the fallback hands the whole built-in PEM to yoagent
+    /// once, keeps a parsed copy of every root for yoyo's own clients, and
+    /// sets no environment variable (the stub stands in for yoagent here; the
+    /// real call runs in a child process below).
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    #[test]
+    fn builtin_fallback_goes_to_yoagent_not_to_ssl_cert_file() {
+        let before = std::env::var_os(ENV_CERT_FILE);
+        let pem = builtin_roots_pem();
+        let mut handed: Vec<Vec<u8>> = Vec::new();
+        let (note, roots) = take_builtin_roots(&pem, |p| {
+            handed.push(p.to_vec());
+            Ok(7)
+        })
+        .expect("the stub accepts");
+        assert_eq!(handed, vec![pem.as_bytes().to_vec()]);
+        assert_eq!(roots.len(), webpki_root_certs::TLS_SERVER_ROOT_CERTS.len());
         assert_eq!(
-            std::fs::metadata(&path).unwrap().modified().unwrap(),
-            before
+            note,
+            "note: no CA certificates found on this system; using yoyo's built-in \
+             Mozilla roots (set SSL_CERT_FILE to use your own)"
         );
-        // A stale file of the same name is replaced.
-        std::fs::write(&path, b"stale").unwrap();
-        write_pem_once(tmp.path(), &builtin_roots_file_name(), &pem).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), pem);
+        assert_eq!(std::env::var_os(ENV_CERT_FILE), before);
     }
 
     #[test]
-    fn cache_dir_prefers_absolute_xdg_then_home_then_temp() {
-        let t = PathBuf::from("/tmp");
-        let s = |v: &str| Some(OsString::from(v));
-        let home = |p: &str| CacheDir::Home(PathBuf::from(p));
-        assert_eq!(
-            cache_dir_from(s("/x/cache"), s("/home/u"), t.clone(), Some(7)),
-            home("/x/cache/yoyo")
+    fn yoagent_refusing_the_roots_is_the_no_roots_error() {
+        let err = take_builtin_roots(
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+            |_| Err("a certificate cannot be used as a root (\u{1b}[31mbad)".to_string()),
+        )
+        .unwrap_err();
+        assert!(
+            err.starts_with(
+                "error: no CA certificates could be loaded, so yoyo cannot open any HTTPS"
+            ),
+            "{err}"
         );
-        assert_eq!(
-            cache_dir_from(s("rel"), s("/home/u"), t.clone(), Some(7)),
-            home("/home/u/.cache/yoyo")
+        assert!(
+            err.contains(
+                "No system CA store was found, and yoyo's built-in roots could not be \
+                 loaded (a certificate cannot be used as a root (\\x1b[31mbad))."
+            ),
+            "{err}"
         );
-        assert_eq!(
-            cache_dir_from(s(""), s("/home/u"), t.clone(), Some(7)),
-            home("/home/u/.cache/yoyo")
-        );
-        // The shared temp fallback is per-user, and marked as shared.
-        assert_eq!(
-            cache_dir_from(None, s(""), t.clone(), Some(1001)),
-            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo-1001"))
-        );
-        assert_eq!(
-            cache_dir_from(None, None, t.clone(), Some(0)),
-            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo-0"))
-        );
-        assert_eq!(
-            cache_dir_from(None, None, t, None),
-            CacheDir::SharedTemp(PathBuf::from("/tmp/yoyo"))
-        );
+        assert!(!err.as_bytes().contains(&0x1b), "{err:?}");
     }
 
+    /// The certificates reach the builder: a garbage root makes the client
+    /// fail to build (rustls parses roots at build time), so `Err` here proves
+    /// [`with_roots`] applied them, and `None` / the real roots build fine.
     #[test]
-    fn private_dir_verdict_every_arm() {
-        // Mine, a real dir, 0700 (with the S_IFDIR bits a real mode carries).
-        assert_eq!(
-            private_dir_verdict(false, true, 1000, 1000, 0o40700),
-            Ok(())
-        );
-        assert_eq!(private_dir_verdict(false, true, 0, 0, 0o700), Ok(()));
-        assert_eq!(
-            private_dir_verdict(true, false, 1000, 1000, 0o120777),
-            Err("it is a symlink".to_string())
-        );
-        // A symlink is refused even when everything else looks right.
-        assert!(private_dir_verdict(true, true, 1000, 1000, 0o700).is_err());
-        assert_eq!(
-            private_dir_verdict(false, false, 1000, 1000, 0o100600),
-            Err("it is not a directory".to_string())
-        );
-        assert_eq!(
-            private_dir_verdict(false, true, 1001, 1000, 0o700),
-            Err("it is owned by uid 1001, not 1000".to_string())
-        );
-        assert_eq!(
-            private_dir_verdict(false, true, 1000, 1000, 0o40755),
-            Err("group or other users have access to it (mode 0755)".to_string())
-        );
-        assert_eq!(
-            private_dir_verdict(false, true, 1000, 1000, 0o41777),
-            Err("group or other users have access to it (mode 1777)".to_string())
-        );
-        // Any one group/other bit is enough: read leaks nothing, but the
-        // rule is "nobody else", and execute alone is still access.
-        for bit in [0o001, 0o002, 0o004, 0o010, 0o020, 0o040] {
-            assert!(
-                private_dir_verdict(false, true, 1000, 1000, 0o700 | bit).is_err(),
-                "{bit:o}"
-            );
+    fn with_roots_applies_the_roots_only_when_given() {
+        let garbage = reqwest::Certificate::from_der(b"not a certificate").unwrap();
+        let build = |roots: Option<&[reqwest::Certificate]>| {
+            with_roots(reqwest::Client::builder(), roots).build()
+        };
+        assert!(build(Some(std::slice::from_ref(&garbage))).is_err());
+        assert!(build(None).is_ok());
+        assert!(build(Some(&[])).is_ok());
+        #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+        {
+            let real =
+                reqwest::Certificate::from_pem_bundle(builtin_roots_pem().as_bytes()).unwrap();
+            assert!(build(Some(&real)).is_ok());
         }
+        // The production seam reads the process-wide copy, which only the
+        // startup step sets (never this test binary), so it changes nothing.
+        assert!(FALLBACK_ROOTS.get().is_none());
+        assert!(add_fallback_roots(reqwest::Client::builder())
+            .build()
+            .is_ok());
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn ensure_private_dir_judges_the_real_filesystem() {
-        use std::os::unix::fs::PermissionsExt;
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        let me = unsafe { libc::geteuid() };
-        let tmp = tempfile::tempdir().unwrap();
-        // Created by us: 0700 (umask can only tighten it), accepted.
-        let fresh = tmp.path().join("yoyo-fresh");
-        assert_eq!(ensure_private_dir(&fresh, me), Ok(()));
-        let mode = std::fs::metadata(&fresh).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700, "{mode:o}");
-        // Pre-existing and 0755: refused.
-        let open = tmp.path().join("yoyo-open");
-        std::fs::create_dir(&open).unwrap();
-        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let err = ensure_private_dir(&open, me).unwrap_err();
-        assert!(err.contains("mode 0755"), "{err}");
-        // Pre-existing, mine, 0700: accepted.
-        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(ensure_private_dir(&open, me), Ok(()));
-        // A symlink to a private dir of mine: refused all the same.
-        let link = tmp.path().join("yoyo-link");
-        std::os::unix::fs::symlink(&fresh, &link).unwrap();
-        assert_eq!(
-            ensure_private_dir(&link, me),
-            Err("it is a symlink".to_string())
-        );
-        // Someone else's (judged as if my uid were another one).
-        let err = ensure_private_dir(&fresh, me.wrapping_add(1)).unwrap_err();
-        assert!(err.contains("owned by uid"), "{err}");
-    }
+    const REAL_YOAGENT_CHILD_ENV: &str = "YOYO_TLS_REAL_YOAGENT_CHILD";
 
-    /// The temp file of the atomic write is created with `create_new`, so a
-    /// symlink planted at its predictable `<name>.tmp.<pid>` is never
-    /// followed: the victim it points at stays as it was.
-    #[cfg(unix)]
+    /// The real `yoagent::tls::add_root_certificates` accepts the built-in PEM
+    /// (no non-CERTIFICATE block, every root usable). Run in a re-exec'd child,
+    /// because the call is process-wide and would change every later client in
+    /// this test binary; the child's environment has no `SSL_CERT_FILE`, and
+    /// it checks the fallback leaves it unset.
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     #[test]
-    fn planted_symlink_at_the_temp_name_is_not_followed() {
-        let tmp = tempfile::tempdir().unwrap();
-        let victim = tmp.path().join("victim");
-        std::fs::write(&victim, b"untouched").unwrap();
-        let name = "roots.pem";
-        let planted = tmp
-            .path()
-            .join(format!("{name}.tmp.{}", std::process::id()));
-        std::os::unix::fs::symlink(&victim, &planted).unwrap();
-        let path = write_pem_once(tmp.path(), name, "PEM").unwrap();
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "PEM");
-        assert!(std::fs::symlink_metadata(&planted).is_err());
-    }
-
-    #[test]
-    fn unwritable_cache_dir_is_an_error_not_a_panic() {
-        let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("not-a-dir");
-        std::fs::write(&file, b"x").unwrap();
-        assert!(write_pem_once(&file.join("yoyo"), "roots.pem", "pem").is_err());
+    fn real_yoagent_accepts_the_builtin_roots() {
+        if std::env::var_os(REAL_YOAGENT_CHILD_ENV).is_some() {
+            let (_, roots) = take_builtin_roots(&builtin_roots_pem(), |p| {
+                yoagent::tls::add_root_certificates(p).map_err(|e| e.to_string())
+            })
+            .expect("yoagent refused the built-in roots");
+            assert!(std::env::var_os(ENV_CERT_FILE).is_none());
+            println!("ROOTS\t{}", roots.len());
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "tls_preflight::tests::real_yoagent_accepts_the_builtin_roots",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(REAL_YOAGENT_CHILD_ENV, "1")
+            .env_remove(ENV_CERT_FILE)
+            .env_remove(ENV_CERT_DIR)
+            .output()
+            .expect("re-run the test binary as the child");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "child failed:\n{stdout}");
+        // libtest prints the row after "test <name> ... " on the same line.
+        let got = stdout
+            .split("ROOTS\t")
+            .nth(1)
+            .and_then(|r| r.split_whitespace().next());
+        let want = webpki_root_certs::TLS_SERVER_ROOT_CERTS.len().to_string();
+        assert_eq!(got, Some(want.as_str()), "{stdout}");
     }
 
     fn fixed(p: PathProblem) -> impl Fn(&Path) -> PathProblem {

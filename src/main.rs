@@ -1394,9 +1394,12 @@ async fn restore_session(agent: &mut Agent, strict: bool) {
     }
 }
 
-/// A plain `main` so the #1323 CA step runs before any thread exists: it may
-/// `set_var("SSL_CERT_FILE")`, which races with `#[tokio::main]`'s workers.
-/// Then the same runtime `#[tokio::main]` built (multi-thread, all drivers).
+/// A plain `main` so the #1323 CA step runs first, before any HTTP client
+/// exists: `yoagent::tls::add_root_certificates` reaches only clients built
+/// after it (an OpenAPI client keeps the one it was built with).
+/// Until Day 294 the step called `set_var("SSL_CERT_FILE")`, which is why it
+/// ran before `#[tokio::main]`'s workers; it no longer touches the
+/// environment. Then the same runtime `#[tokio::main]` built.
 fn main() {
     match tls_preflight::use_builtin_roots_if_needed() {
         Ok(Some(note)) => eprintln!("{note}"),

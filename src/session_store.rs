@@ -297,6 +297,29 @@ mod tests {
         assert!(leftovers.is_empty(), "temp file left behind: {leftovers:?}");
     }
 
+    /// The temp file of the atomic write is created with `create_new`, so a
+    /// symlink planted at its predictable `<name>.tmp.<pid>` is never
+    /// followed: the victim it points at stays as it was. (Moved here from
+    /// `src/tls_preflight.rs` on Day 294, when that module stopped writing a
+    /// file; it always tested this function.)
+    #[cfg(unix)]
+    #[test]
+    fn planted_symlink_at_the_temp_name_is_not_followed() {
+        let dir = tmp();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"untouched").unwrap();
+        let name = "roots.pem";
+        let planted = dir
+            .path()
+            .join(format!("{name}.tmp.{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+        let path = dir.path().join(name);
+        write_atomic(&path, b"PEM").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "PEM");
+        assert!(std::fs::symlink_metadata(&planted).is_err());
+    }
+
     #[test]
     fn write_atomic_failure_removes_temp_and_keeps_target() {
         let dir = tmp();

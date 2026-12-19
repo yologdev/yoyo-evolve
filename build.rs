@@ -146,11 +146,10 @@ fn main() {
                     version = v.strip_suffix('"');
                 }
             }
-            // #1323: webpki-root-certs' version names the cached PEM of its
-            // roots (tls_preflight.rs), so a new root set gets a new file.
+            // (Day 290-293 also emitted WEBPKI_ROOT_CERTS_VERSION to name the
+            // cached PEM of the built-in roots; Day 294 dropped that file.)
             let var = match name {
                 Some("yoagent") => "YOAGENT_VERSION",
-                Some("webpki-root-certs") => "WEBPKI_ROOT_CERTS_VERSION",
                 _ => continue,
             };
             if let Some(v) = version {

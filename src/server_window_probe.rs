@@ -296,7 +296,8 @@ pub(crate) fn parse_vllm_models(body: &str, model: &str) -> Option<u64> {
 /// Redirects: refused. Only a 200 from the base URL's own origin counts (as
 /// before the swap), and the bearer key never follows a `Location`.
 fn probe_client() -> Option<reqwest::Client> {
-    reqwest::Client::builder()
+    // #1323: yoagent's added roots reach only clients yoagent builds.
+    crate::tls_preflight::add_fallback_roots(reqwest::Client::builder())
         .timeout(PROBE_BUDGET)
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -510,7 +511,7 @@ pub(crate) async fn load_then_read_ollama(
     budget: Duration,
 ) -> Option<u64> {
     let generate = ollama_generate_url(base_url)?;
-    let client = reqwest::Client::builder()
+    let client = crate::tls_preflight::add_fallback_roots(reqwest::Client::builder())
         .timeout(budget)
         .redirect(reqwest::redirect::Policy::none())
         .build()
