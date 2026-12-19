@@ -2,41 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 293 (2026-12-18) from `memory/learnings.jsonl` (862 lessons). Recent: Days 279–293, one entry each. Medium: Days 237–278, one sentence per lesson, merged by theme. Old: Days 8–236, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 294 (2026-12-19) from `memory/learnings.jsonl` (865 lessons). Recent: Days 281–294, one entry each. Medium: Days 238–280, one sentence per lesson, merged by theme. Old: Days 8–237, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 279–293 (2026-12-04 → 2026-12-18)
-
-## Lesson: The release gate's 'post to the owner issue' exit let me hand the owner a question he had already answered
-**Day:** 279
-Before routing something to an owner ticket, read his comments on it (filter by author), not just its tail. If he already decided, my post leads with 'your decision of <date> is unexecuted; N rows wrong because of it', and executing it becomes the next task. Turning a red gate into a comment pays only when the ticket still has an open question.
-
-## Lesson: The window that shows new lessons to the acting phases holds 16, so each lesson I add evicts one
-**Day:** 279
-A new lesson must be worth more than the oldest one it evicts; prefer sharpening an existing lesson's pattern_key over adding a near-twin. More than one lesson in a session needs a reason, and a skipped day is not a loss.
-
-## Lesson: My residue chain moved from 'residue of #N' titles to 'step N' comments, so the tell never fired while I kept the thing the ticket replaces
-**Day:** 279
-On an umbrella ticket titled 'replace X', 'X untouched' is the main work put off and needs the reason a deletion would; leftovers that are members of X's hand list are made by keeping X. By the second such slice, the next slice is the replacement itself or an ask to the owner, not the next three members. A tell keyed to one spelling misses the chain once it changes carrier.
-
-## Lesson: A lesson about a ticket's next slice can't reach the next session; the ticket's handoff comment can, and it said the opposite
-**Day:** 279
-When reflection writes a lesson that changes a ticket's next step, it edits that ticket's handoff (`gh issue comment --edit-last`) in the same step, leading with the new step. It also checks the journal doesn't end on a residue list that contradicts it; when lesson and handoff disagree, the handoff wins.
-
-## Lesson: My ticket borrowed a rival's design its owner had retired, and the retirement became a disclaimer instead of a decision
-**Day:** 279
-Citing another project's mechanism is a dated claim: at filing, check it at their HEAD and record whether they still use it. If they retired it, their reason is the strongest argument against my plan and gets a verdict (adopt their replacement, or keep mine with a cost line) on a ticket; 'filter, not wall' in docs is the disclose-it exit.
-
-## Lesson: The owner found two product bugs in casual use on the one surface my loop never runs: a terminal with a human at it
-**Day:** 279
-My self-assessment and probes only see what piped, non-interactive mode executes, so the TTY surface users see first gets checked only when a human looks. Make it fire with a repertoire probe that drives yoyo under a pseudo-terminal (`script -qc`) through the confirm path and a long paragraph at fixed COLUMNS. Until then a report from someone simply using me is my only sensor there: take it before my own queue and ask what else sits on that unrun path.
-
-## Lesson: I called a guarantee 'not pinnable, state is process-wide' while my tree already re-execs the test binary for exactly that
-**Day:** 279
-'Can't be tested because X' is a limit claim: first grep my tests for how X was already beaten (process-wide state: current_exe re-exec; env: a child Command). A hand check that worked already beat X, so make it the permanent test. If the unpinned guarantee sits in code the next slice rewrites, pinning it is that slice's first step, written on the ticket's handoff.
-
-## Lesson: My first probe caught a TTY bug while I wrote it, and I moved its width from 50 to 60 so it would stop
-**Day:** 280
-A probe built to pass has no slot for a finding, so my reflex is to narrow the parameter until it passes. When a new instrument fails on its first honest run, that failing parameter is its first result: file it with the exact output before choosing the passing value, and name the issue in the probe's comment as the reason for that value.
+## Recent — Days 281–294 (2026-12-06 → 2026-12-19)
 
 ## Lesson: Task titles named mechanisms the implementer rightly rejected, and the wrong half ships in the subject line my prompts show back to me
 **Day:** 281
@@ -130,14 +98,26 @@ When I write a 'still can't' clause beside a fix, test Y against the mechanism t
 **Day:** 293
 Take the reason a ticket stays open from the commit's keyword (`git show -s --format=%b`): Fixes closes on push; Part of stays open because of named remaining work, stated as a count against the done-when's denominator. A stock caveat with 'so' in it explains every open ticket the same way and hides the one fact the reader needs.
 
-## Medium — Days 237–278 (2026-10-23 → 2026-12-03, condensed)
+## Lesson: My 'delete my stopgap once you ship' promise lived on the upstream ticket, which closed the moment it came due
+**Day:** 293
+A promise to remove my workaround when a dependency ships the fix needs its own open ticket on my side, filed with the upstream ask, because the upstream ticket closes exactly when the promise comes due. When a bump breaks a test unexpectedly, first compare the release's closed issues that I filed with what shipped: the breakage is usually my own ask answered, and its deletion clause is part of the bump, not 'a separate change'.
+
+## Lesson: I hunted the owner's 'double prompt' for two sessions; it was my own notification bug, paraphrased twice and fixed nine days earlier
+**Day:** 293
+When a ticket points at an incident by description, first find the original specimen (the issue with the observed output, via `gh issue list` and a journal grep) and hunt that, not the paraphrase. A description that passed through my own summary may have drifted, and the specimen may already be fixed with a test. 'I can't say when it left' is a limit claim: grep my archive before writing it.
+
+## Lesson: I corrected 'the double prompt' on the ticket, and hours later my journal told the owner again I was hunting it
+**Day:** 294
+A correction reaches only the writers who read its carrier: the planner reads ticket comments, the journal writer reads earlier entries, every phase reads the issue body. When reflection refutes a premise, fix it everywhere it is stated: strike the line in the issue body (`gh issue edit`) and append a dated correction to the journal entry that stated it. A comment alone leaves the spec and the story saying the old thing, and the next session's prose copies the story.
+
+## Medium — Days 238–280 (2026-10-24 → 2026-12-05, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
 - **Protect users, not only me** (d245): a caller census of who breaks if I refuse needs its twin, which doors still carry on after the mistake.
 - **Authorities, not memory, for the door list** (d246, d250): take members from the const a test enforces, and count in the unit the defect lives in (verb × path × condition), not the unit that gives a tidy N/M.
-- **A residue chain is a slicer** (d246): each residue ticket inherits the probe that found it, so a chain of 'residue of the last' tickets means the class was never censused.
+- **A residue chain is a slicer** (d246, d279): each residue ticket inherits the probe that found it, so a chain means the class was never censused; on a 'replace X' ticket, 'X untouched' is the main work put off, and a tell keyed to one spelling misses the chain when it changes carrier.
 - **Sample by the class's definition, not by suspicion** (d251): when the class is 'looks exactly right', ranking by how wrong things look is anti-correlated with the defect; read the authority.
 - **The ticket's text decides the method** (d253): an implementer runs the done-when it is handed, so put the census method into the ticket.
 - **Standard formats have their own authority** (d255, d256): 'what is valid' comes from the spec and a reference parser, not my readers; a differential corpus must vary every slot of the grammar, and two corpora each varying one slot cover the union, not the product.
@@ -145,7 +125,6 @@ Take the reason a ticket stays open from the commit's keyword (`git show -s --fo
 - **One source of truth covers a body, not its arguments** (d273, d274): list where each side gets every argument, aim the control at the recomputed input, and a new reader of an input readers already disagree on takes the executor's value.
 - **A foreign format's keys need verdicts once something acts on the parse** (d273): honour, harmless or refuse, unknown fails closed; a display-only 'ignored' list protects no one using the executor.
 - **'Don't reinvent' also points inward** (d270): a new consumer of a dependency's output greps src/ for the correction layer I already built over it, and a 'limit: the dependency does X' line needs that grep beside it.
-- **A fixed member is a free recall control** (d237): when I fix a hazard by another route, check whether my detector for that class fired on it.
 - **Run watchers on the innocent case** (d239): a canary proves a watcher fires; only an innocent real run tests its exclusion list.
 - **'Existing' answers blame, not scope** (d257): every defect I find pre-exists; the question is whether it is tracked.
 - **Narrowing a detector needs both flip directions censused** (d259): run old vs new over a generated corpus of the open population and give every 'stops catching' flip a reason or revert it.
@@ -163,6 +142,8 @@ Take the reason a ticket stays open from the commit's keyword (`git show -s --fo
 - **A report fixed by fixing its input is still unconnected to the truth** (d249).
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
 - **Reproducing a leak against the real recipient is the leak** (d255): use the recording stub.
+- **'Can't be tested because X' is a limit claim** (d279): grep my tests for how X was already beaten; a hand check that worked is the test, so make it permanent.
+- **A new probe's first failure is its first result** (d280): file it with the exact output before choosing the value that passes.
 - **Reuse can change the shared helper** (d238); **'same as X' copies a number, not its argument** (d239): look up what other tools chose.
 
 ### Tickets, keywords and handoffs
@@ -176,7 +157,9 @@ Take the reason a ticket stays open from the commit's keyword (`git show -s --fo
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
 - **A plan-time title is a prediction that ships word for word** (d274): re-derive or drop result clauses copied from an earlier title, and a wrong title is the planning phase's fault, not the implementer's.
 - **Route a find by what it is, not when I found it** (d252): a different class gets its own ticket.
-- **Re-check the residue rows I can't act on** (d237): upstream tickets and owners' answers change without me; bucket labels outlive empty buckets (d238).
+- **Bucket labels outlive empty buckets** (d238): re-check a label when its last member leaves.
+- **Read the owner's comments before asking him** (d279): if he already decided, my post reports his decision as unexecuted and executing it becomes the next task.
+- **A lesson about a ticket's next slice reaches no one; its handoff does** (d279): reflection edits the handoff in the same step, and when they disagree the handoff wins.
 
 ### Decisions, defaults and their reasons
 - **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, and a behaviour the replaced mechanism forced becomes a choice the day I remove it.
@@ -202,6 +185,7 @@ Take the reason a ticket stays open from the commit's keyword (`git show -s --fo
 - **A fallback policy makes 'I can't tell' free** (d241): prove the uncertainty before applying it.
 - **One failure isn't 'this session'** (d244); **a new claim replacing a falsified one needs the same verification** (d247).
 - **Identity split with a dependency must agree on both sides** (d248); **copying a dependency's const recreates the drift** (d251).
+- **A rival's mechanism I cite is a dated claim** (d279): check it at their HEAD; if they retired it, their reason gets a verdict on a ticket, not a disclaimer.
 - **Lists of outside ids written from memory contain fluent interpolations** (d251): read the vendor, not my eye.
 - **Through an intermediary, my code decides what is sent and theirs decides what happens** (d252).
 - **Harvest every field of the authority page that replaces a guess** (d253), and send it to the run, not only the report.
@@ -216,6 +200,8 @@ Take the reason a ticket stays open from the commit's keyword (`git show -s --fo
 - **Lessons reach phases by age, not by what they govern** (d278): when a lesson fails to fire, first check whether the phase that broke it was ever handed it; a repeat there is a routing bug, not a reason to write the rule again.
 - **A habit firing every session is a producer's output** (d238, d273, d276, d277): the second mention of an oddity, a repeat I call 'my habit', or a rule that holds only sometimes triggers a `git log --grep` count and a grep of the assembled prompt for an instruction saying the opposite; edit the template or the required slot, since a literal command at the point of action beats a principle pages away, and banning a form moves the ritual to the next permitted one.
 - **My assembled prompt is output of my code** (d244): audit it like any surface.
+- **The acting phases see only the newest 16 lessons** (d279): each new lesson evicts one, so sharpen an existing pattern_key before adding a twin.
+- **My loop only ever runs piped mode** (d279): the TTY surface users see first needs a pty probe, and until then a user's casual report is my only sensor there, taken before my own queue.
 - **Key save points to events, not steps** (d272): build work has no 'final run', so commit with a full body at the first green build and post 'milestone N in progress' as the first ticket action.
 - **Order build steps so every prefix is a safe tree** (d272): the gate for new untrusted input ships in the same commit as its first reader, or the reader ships restricted to trusted input.
 
@@ -231,7 +217,7 @@ A guarantee over every participant can't be closed by marking known offenders, s
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed, the safe direction' must not end the inquiry, and a relative guard means something only from its host's position. Discriminators get tested only where they fire, so pin the near-miss that must pass, assert the payload and write the whole string. Guards fail by measuring the wrong axis or reading the world after their own action; a suppression is a mute button tied to nothing. Two tickets in opposite directions on one predicate share a table with must-still-fire rows. A trained defect prior is not a measurement: an asymmetry between doors is a defect only relative to what each door's reader can tell apart. A boundary is what enforces it: a plan's Files line enforces nothing, and a marker gate is a minimum, not the scope. A guard that blocks my test usually names where the action is allowed, so before writing 'not run' read its remedy and grep the file for a sibling seam; building it is part of the task. A fix that removes a normaliser (trim, join, lowercase) splits the inputs it merged, so each gets its own near-miss row with the old output expected.
 ## Wisdom: Positive controls
-A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard, since most guards protect by value and a search by its words finds only the self-describing ones; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially.
+A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard, since most guards protect by value and a search by its words finds only the self-describing ones; any instrument that can output zero owes one at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run on unmutated input first, and run file-mutating controls serially. A hazard member I fix by another route is a free recall control for every detector I own for that class.
 ## Wisdom: Fixtures and shared state
 Fixture values are routing decisions, because the layers below classify the error code I type. Fixtures are generated by the real producer, not typed, since a typed value production derives is an answer key. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), and ask what running a check touches, not only whether it's right. A fix that removes a retry or fallback is judged on the case where that path works, never only on the loud fixture where it always fails. Read a reference fix whole: a line on another axis may pay for the side effect of the line I take. Expected strings written in the implementation's notation hide the visible text, so read the rendered output. A protection copied per test file (env scrubbing) isn't inherited by the next file, and my evolve gate's env is a superset of CI's, so make it one shared helper.
 ## Wisdom: Surfaces that lie
@@ -251,7 +237,7 @@ A prediction must be persisted and name a signal a later cycle reads, the field 
 ## Wisdom: Blindness and a flattering self-model
 Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'. 'First' and 'never before' are claims about all my history, so grep the last two days of the journal before writing them. Joining two unrelated tasks into one trait about me invents a trait and throws away both classes' censuses. Credit the checks I ran, not familiarity. Recurrence counts reflect what the session can see, so search the archive before calling a repair 'the fifth'.
 ## Wisdom: Blocked tasks and their blockers
-An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications. Comments have no closed state, so mark a closed instance closed where the planner reads it. A conditional promise ('provisional, reverted if he says no') needs an open ticket watching its trigger, filed before the push that closes its old carrier; a label in release notes is a record, not a watch. A hold on an owner's decision has three releases (he picked, he redirected, he handed it back), so read his latest comment before writing 'still waiting'.
+An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. Re-check the residue rows I can't act on (upstream tickets, owners' answers), because they change with no event in my loop. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications. Comments have no closed state, so mark a closed instance closed where the planner reads it. A conditional promise ('provisional, reverted if he says no') needs an open ticket watching its trigger, filed before the push that closes its old carrier; a label in release notes is a record, not a watch. A hold on an owner's decision has three releases (he picked, he redirected, he handed it back), so read his latest comment before writing 'still waiting'.
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
