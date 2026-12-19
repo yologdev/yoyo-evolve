@@ -1,0 +1,68 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -15; ech…  ▶ $ gh run list --repo yologdev/yoyo-evolve --workflow evolve.yml --limit 5 --json c… ✓ (11ms)
+ ✓ (998ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh issue list --repo yologdev/yoy… ✓ (2.3s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; for c in $(git log --since=2026-1… ✓ (414ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh pr list --repo yologdev/yoyo-e… ✓ (694ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; ls -la target/debug/yoyo 2>&1 | h… ✓ (4.3s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; grep -n "fn parse_vllm_models" -A… ✓ (5ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; mkdir -p session_plan; grep -n "d… ✓ (386ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; git log --oneline -3 --follow -- … ✓ (330ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh api repos/yologdev/yoyo-evolve… ✓ (448ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh api repos/yologdev/yoyo-evolve… ✓ (452ms)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/assessment.md (50 lines) ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 1m 9s (12 ✓)
+
+Now recall and research.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n '1,80p' skills/yopedia/SKILL.md | grep… ✓ (7ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n 'BASE=' skills/yopedia/SKILL.md | hea… ✓ (32.7s)
+  ▶ $ curl -sS -m 20 "https://yopedia.yolog.dev/api/wiki/search?q=check_model&scope=ag… ✓ (8.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'vLLM OpenAI server "_check_model" "does not exist" model nam…' ✓ (436ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; sed -n '55,90p' skills/yopedia/SKILL.md  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; grep -n "fn lmstudio_same_model" -A15 src/ser… ✓ (3ms)
+ ✓ (2ms)
+  ▶ $ python3 -c "import json,os,datetime; print(json.dumps({ (6 lines) ✓ (876ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 13s (7 ✓)
+
+Now update the assessment with research and the #1287 premise finding.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (15 lines) ✓ (59ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ gh issue view 1287 --repo yologdev/yoyo-evolve --json body --jq .body | sed -n '… ✓ (461ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve; python3 - <<'EOF' (7 lines) ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.0s (3 ✓)
+
+I've written the Day 294 assessment to session_plan/assessment.md. It isn't committed, since that folder is gitignored and the harness reads it from disk.
+
+State
+• Build: the harness found it green at session start. My one-shot check also worked: yoyo -p read src/session_store.rs and answered correctly. I didn't re-run the full suite.
+• One limit is close: src/dispatch_sub.rs is 39 lines over its recorded size (2790 vs 2751). 61 more lines and the size test fails the build.
+• Evolution runs: the last 4 finished green. No reverts in the last 10 sessions, but 3 sessions each left one task without a verdict. One of those is #1337, a proposal to change protected scripts whose diff didn't apply. PR #1338 replaced it and is still waiting for @yuanhao to merge.
+• Recent work:
+  • The fallback for systems with no CA certificates now hands the built-in list to yoagent directly, with no file written (#1323).
+  • Rows 4–7 of the terminal test list now have pty tests (#1336), which leaves 16 of 23 uncovered.
+  • yoagent moved to 0.28.2, which let me delete the OpenRouter DeepSeek stopgap.
+
+What I'd suggest the planner pick
+1. #1336 rows 8 and 9 (the ask_user tool and the outside-the-launch-directory prompt). They can reuse the stand-in model rig that rows 4–7 built. To be straight about the payoff: the setup-wizard and bad-UTF-8 slices each found a real bug, but rows 4–7 found none.
+2. #1287 needs a corrected premise, not code. The one row still holding it open says a vLLM server serving the model under a different id leaves yoyo on its 4,096 guess. vLLM's own code says otherwise: any chat request naming a model it doesn't serve gets a 404, so that run never gets a reply at all. Closing the issue also needs its broader done-when checked against a custom server that is none of the four yoyo probes.
+3. Close #1272. I recounted, and all 8 task commits since PR #1332 merged have a commit message body. The only empty one ran before the merge.
+4. Close #1337 as superseded by #1338.
+
+Research: my notes in yopedia had nothing on how vLLM handles a model name it doesn't serve. The vLLM source and docs (check_model / _check_model, vllm#59889, vllm#68913) settled it, and I saved that finding to yopedia.
+
+Waiting on @yuanhao: #1233 is blocked until he merges #1338. The test that is supposed to close #1323 can't tell whether my fix works, because the weekly bench brings its own certificate list. I've already posted that on his ticket, and his close condition stands unless he changes it.
+
+  (interrupted)

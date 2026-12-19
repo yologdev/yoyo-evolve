@@ -1,0 +1,546 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index 24db407b5..f330701e8 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -2370,6 +2370,24 @@ Unchanged: `crontab -r`/`-ri`/`-r -i`/`-u bob -r`, `sudo`/`env`/`timeout`/path f
+ 
+ **Remaining for #1202:** 29 text checks. Next in order is `check_file_overwrites`, a redirection check (`split_words` drops redirections, so it may not fit the argv layer; if not, the next argv-shaped one is `check_system_commands`). Runner gap for the rm, git, crontab and firewall families unchanged.
+ 
++### `src/safety/argv_checks.rs` + `src/bash_parse.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`) — Day 294 (09:53, Part of #1202 step 3, ninth slice): fd redirects read from the parse tree, `check_fd_redirect` deleted
++
++**What it does.** `fd_redirect_reason` runs in `check_at` before `redirect_overwrite_reason`, so it sees every depth `check_at` recurses into (`sh -c`, shell heredocs) plus the tree's own nesting (`$( )`, `( )`, backticks). It keeps the deleted text check's three warnings word for word: a write (`>`, `>>`, `>|`, `&>`, `&>>`, `>&`, `<>`) into `/dev/fd/N` or `/proc/self/fd/N` whose N is not exactly `0`/`1`/`2` (quotes removed, `//` and `/./` collapsed first); any `<>` redirect, on any command; `N>&M` other than `2>&1`/`1>&2` when the command text holds `$(` or a backtick. That last condition stays raw text on purpose: `sh -c 'x $(y)' 3>&4` has no substitution node at the top level, yet the substitution runs.
++
++`bash_parse::redirect_destinations` now returns `(descriptor, operator, destination)`. tree-sitter-bash 0.25 has no `<>` in its grammar: `3<>f` parses as `<` with an `ERROR` `>` inside the `file_redirect`, `<>f` as an `ERROR` `<` sibling right before a `>` redirect. Both now come back as `<>`. Consequence for the eighth slice's overwrite check: `exec <>/etc/passwd` used to reach it as a `>` truncation ("File overwrite"); it now asks with the fd warning (`<>` does not truncate).
++
++**Census** (`FD_CENSUS`, 104 rows; before = `analyze_bash_command` at f5552c61c in a worktree, run, not typed). 13 pass → ask: a tab after `exec`, `exec 3 <>f`, `<>` on `cat`/`execute`/an `sh -c` whose script writes `>&3`, `>|` and `>&` into `/dev/fd/3`, quoted `"/dev/fd/3"` and `'/dev/fd/3'`, `/dev//fd/3`, `/dev/./fd/3`, `3>& 4 $(y)`. 2 ask → pass, false positives gone: a `cat <<'EOF'` data body holding `exec 3<>/etc/passwd` or `> /dev/fd/3` (the same body fed to `sh` still asks). 4 rows still ask with another reason (`exec <>`, `exec {fd}<>`, and two whose command word is a substitution, now "Unanalyzable"). **Not covered** (pass before and after): `/proc/$$/fd/N`, `/proc/thread-self/fd/N`, `exec 3>file` (a write-only descriptor), a dup target from a variable (`3>&$fd`).
++
++**Tests.** `fd_redirect_census_has_the_recorded_verdicts` (rows plus the flip counts `(104, 13, 2)`), `read_write_redirects_come_back_as_one_operator`. `test_fd_redirect_fixture_table` in `src/safety.rs` passes unchanged and gained a literal `analyze_bash_command("exec 3<>/etc/passwd")` so `trigger_per_check` keeps a trigger for the family (its only earlier one, `exec 3<>/dev/tcp/…`, is now claimed first by the reverse-shell check); `ARGV_FAMILIES` gained "File-descriptor manipulation", the glued census row calls `argv_check_command`, and its count check is `SAFETY_CHECKS.len() + 6`.
++
++**Evaluator catch, fixed in a follow-up commit:** the first port required the `>&` destination to be all digits, so the move form `x 3>&4- $(y)` (dup, then close 4) lost the old refusal: an unlisted ask → pass. The text check read the destination's leading digits, and so does the port now (`4-` and `4x` both read as `4`). 9 rows were added for it (`3>&4-`, `>&3-`, backtick and `$( )` forms, `3>&4x`, and the passes `2>&1-`, `1>&2-`, `3>&-`, `3>&4-` with no substitution), before verdicts run in the worktree; none flipped.
++
++**Control** (one atomic mutate→run→restore from a backup copy, `NEUTERED` marker): with `fd_redirect_reason` returning `None`, `fd_redirect_census_has_the_recorded_verdicts` failed by name; restored, it passed.
++
++**Superseded claims, recorded rather than erased:** the seventh slice's "Remaining" line above says 29 text checks with `check_file_overwrites` next. The eighth slice (c43a434f7, Day 292) moved that check and has no entry of its own here; after it and this slice, `SAFETY_CHECKS` holds 27 members (including `check_oversized_command`).
++
++**Remaining for #1202:** 27 `SAFETY_CHECKS` members. Next text check: `check_system_commands`.
++
+ ### `src/safety.rs` + `src/bash_parse.rs` + `src/safety_oversized_tests.rs` — Day 292 (10:48, Fixes #1330): the 10,000-byte limit counts the text the checks analyse
+ 
+ **Specimen.** The assessment measured a 10,528-byte `git commit -F - <<'EOF' … EOF` (a long commit message) and `analyze_bash_command` returned `Some("Oversized command: 10528 bytes exceeds …")`: a refusal under bare `-p` (e790aeee), a prompt in the REPL. `check_oversized_command` compared the raw `cmd.len()` against `MAX_ANALYZABLE_COMMAND_BYTES = 10_000`, so the size of a body no check reads as commands decided the verdict. Claude Code fixed the same regression in 2.1.349.
+diff --git a/src/bash_parse.rs b/src/bash_parse.rs
+index 3891ce39f..792eec83f 100644
+--- a/src/bash_parse.rs
++++ b/src/bash_parse.rs
+@@ -130,16 +130,38 @@ pub(crate) fn simple_commands_as_run(cmd: &str) -> Vec<(String, bool)> {
+ /// destination source)`, nested ones (`$(…)`, `( … )`, backticks, a
+ /// heredoc's `> path`) included. Only the first destination node: the grammar
+ /// gives a redirect every following word, bash only the next. The tree is
+-/// read leniently, as the only caller adds refusals.
+-pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(String, String)> {
++/// read leniently, as the only callers add refusals. Ninth slice: each is
++/// `(descriptor, operator, destination)`. The grammar has no `<>`: `3<>f`
++/// parses as `<` with an ERROR `>` inside, `<>f` as an ERROR `<` before a
++/// `>` redirect; both come back as `<>`.
++pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(Option<String>, String, String)> {
+     let mut out = Vec::new();
+     let _ = walk_tree(cmd, &["file_redirect"], true, &mut |_, node| {
+         let text = |n: tree_sitter::Node| n.utf8_text(cmd.as_bytes()).ok().map(str::to_string);
+         let mut cursor = node.walk();
+         let op = node.children(&mut cursor).find(|c| !c.is_named());
++        let error_is = |n: Option<tree_sitter::Node>, s: &str| {
++            n.is_some_and(|e| e.kind() == "ERROR" && text(e).as_deref() == Some(s))
++        };
++        let fd = node.child_by_field_name("descriptor");
++        let adjacent = |a: tree_sitter::Node, b: tree_sitter::Node| a.end_byte() == b.start_byte();
++        let op = op.and_then(|op| {
++            let inner = op
++                .next_sibling()
++                .is_some_and(|e| error_is(Some(e), ">") && adjacent(op, e));
++            let before = fd.is_none()
++                && node
++                    .prev_sibling()
++                    .is_some_and(|e| error_is(Some(e), "<") && adjacent(e, node));
++            let op = text(op)?;
++            Some(match (op.as_str(), inner || before) {
++                ("<", true) | (">", true) => "<>".to_string(),
++                _ => op,
++            })
++        });
+         let dest = node.child_by_field_name("destination");
+-        if let (Some(op), Some(dest)) = (op.and_then(text), dest.and_then(text)) {
+-            out.push((op, dest));
++        if let (Some(op), Some(dest)) = (op, dest.and_then(text)) {
++            out.push((fd.and_then(text), op, dest));
+         }
+     });
+     out
+diff --git a/src/safety.rs b/src/safety.rs
+index 44373c1b3..e7d570a98 100644
+--- a/src/safety.rs
++++ b/src/safety.rs
+@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
+ /// and append it here.
+ const SAFETY_CHECKS: &[SafetyCheck] = &[
+     check_oversized_command,
+-    check_fd_redirect,
+     check_system_commands,
+     check_database_destruction,
+     check_pipe_from_internet,
+@@ -263,106 +262,6 @@ fn oversized_command_reason(cmd: &str) -> Option<String> {
+     (counted > MAX_ANALYZABLE_COMMAND_BYTES).then(|| oversized_message(counted, cmd.len()))
+ }
+ 
+-/// Check for file-descriptor manipulation forms that can smuggle destructive
+-/// writes past pattern-based analysis. Three shapes fail closed:
+-///
+-/// 1. `exec N<>path` — opens a read-write descriptor on a file; later writes
+-///    go through `>&N` and never mention the file, so the pattern list can't
+-///    see the real target.
+-/// 2. Redirects into `/dev/fd/N` or `/proc/self/fd/N` for N >= 3 (or a
+-///    non-numeric fd) — writes through an fd path whose target was set up
+-///    earlier. Fds 0–2 are the standard streams (`> /dev/fd/2` ≡ `>&2`) and
+-///    stay benign; reading (`cat /dev/fd/3`) is never flagged.
+-/// 3. Non-standard fd duplication (`N>&M` other than `2>&1` / `1>&2`)
+-///    combined with command substitution — the shape used to route a
+-///    substituted command's effect through a hidden descriptor.
+-///
+-/// Ordinary `2>&1`, `> /dev/null 2>&1`, and `cmd > file` are deliberately NOT
+-/// flagged: they're ubiquitous, and a false-positive storm would train users
+-/// to ignore the guard entirely (a misfiring guardrail is worse than none).
+-fn check_fd_redirect(cmd: &str, _cmd_lower: &str) -> Option<String> {
+-    // Shape 1: `exec N<>path` (read-write fd open).
+-    let mut search_from = 0;
+-    while let Some(pos) = cmd[search_from..].find("exec ") {
+-        let abs_pos = search_from + pos;
+-        if is_at_word_boundary(cmd, abs_pos) {
+-            let after = &cmd[abs_pos + 5..];
+-            for token in after.split_whitespace() {
+-                // Token granularity: digits immediately followed by `<>`
+-                // (e.g. `3<>/etc/passwd` or a bare `3<>` before the path).
+-                let digits = token.bytes().take_while(|b| b.is_ascii_digit()).count();
+-                if digits > 0 && token[digits..].starts_with("<>") {
+-                    return Some(
+-                        "File-descriptor manipulation: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis".into(),
+-                    );
+-                }
+-            }
+-        }
+-        search_from = abs_pos + 5;
+-    }
+-
+-    // Shape 2: redirect into /dev/fd/N or /proc/self/fd/N.
+-    for prefix in ["/dev/fd/", "/proc/self/fd/"] {
+-        let mut from = 0;
+-        while let Some(pos) = cmd[from..].find(prefix) {
+-            let abs_pos = from + pos;
+-            // Only flag when the fd path is a redirect *target*: the nearest
+-            // non-space character before it must be `>` (covers `>`, `>>`,
+-            // `2>`). A plain read like `cat /dev/fd/3` stays benign.
+-            let is_redirect_target = cmd[..abs_pos].trim_end().ends_with('>');
+-            if is_redirect_target {
+-                let after = &cmd[abs_pos + prefix.len()..];
+-                let fd: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+-                // Fds 0–2 are the standard streams — writing to them is
+-                // equivalent to `>&1` / `>&2` and benign. Anything else
+-                // (including a non-numeric fd like `$FD`) fails closed.
+-                if !matches!(fd.as_str(), "0" | "1" | "2") {
+-                    return Some(format!(
+-                        "File-descriptor manipulation: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
+-                    ));
+-                }
+-            }
+-            from = abs_pos + prefix.len();
+-        }
+-    }
+-
+-    // Shape 3: non-standard fd duplication combined with command substitution.
+-    // `2>&1` and `1>&2` (incl. bare `>&2` / `>&1`, where the source defaults
+-    // to stdout) are exempt — they are everyday stream plumbing.
+-    if cmd.contains("$(") || cmd.contains('`') {
+-        let bytes = cmd.as_bytes();
+-        let mut i = 0;
+-        while i + 1 < bytes.len() {
+-            if bytes[i] == b'>' && bytes[i + 1] == b'&' {
+-                // Source fd: digits immediately before `>` (defaults to 1).
+-                let mut start = i;
+-                while start > 0 && bytes[start - 1].is_ascii_digit() {
+-                    start -= 1;
+-                }
+-                let src = if start == i { "1" } else { &cmd[start..i] };
+-                // Target fd: digits after `&` (must be numeric to be a dup;
+-                // `>&file` old-style redirection is handled by other checks).
+-                let mut end = i + 2;
+-                while end < bytes.len() && bytes[end].is_ascii_digit() {
+-                    end += 1;
+-                }
+-                if end > i + 2 {
+-                    let dst = &cmd[i + 2..end];
+-                    let is_standard = (src == "2" && dst == "1") || (src == "1" && dst == "2");
+-                    if !is_standard {
+-                        return Some(format!(
+-                            "File-descriptor manipulation: '{src}>&{dst}' with command substitution can route writes through a hidden descriptor"
+-                        ));
+-                    }
+-                }
+-            }
+-            i += 1;
+-        }
+-    }
+-
+-    None
+-}
+-
+ /// #1227: what a recursive rm of `token` wipes if it is a top-level folder
+ /// (`/home`, `/data/`, `/mnt/*`: any one-component absolute path) or the
+ /// working folder (`./`, `$PWD`, `${PWD}`, `"$(pwd)"`, `` `pwd` ``, with or
+@@ -3331,6 +3230,8 @@ mod tests {
+ 
+     #[test]
+     fn test_fd_redirect_fixture_table() {
++        // The fd family's literal trigger for `trigger_per_check` (#1202).
++        assert!(analyze_bash_command("exec 3<>/etc/passwd").is_some());
+         // Adversarial shapes that must fail closed: fd manipulation can smuggle
+         // destructive writes past pattern-based analysis.
+         let flagged = [
+diff --git a/src/safety/argv_checks.rs b/src/safety/argv_checks.rs
+index 4c67facbd..3ccc287a4 100644
+--- a/src/safety/argv_checks.rs
++++ b/src/safety/argv_checks.rs
+@@ -118,7 +118,9 @@ enum Found {
+ 
+ fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
+     let home = std::env::var("HOME").ok();
+-    if let Some(reason) = redirect_overwrite_reason(cmd, home.as_deref()) {
++    let redirect =
++        fd_redirect_reason(cmd).or_else(|| redirect_overwrite_reason(cmd, home.as_deref()));
++    if let Some(reason) = redirect {
+         return Some(Found::Match(reason));
+     }
+     let commands = crate::bash_parse::simple_commands_as_run(cmd);
+@@ -937,8 +939,8 @@ const OVERWRITE_OPS: &[&str] = &[">", ">|", "&>", ">&"];
+ fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
+     crate::bash_parse::redirect_destinations(cmd)
+         .iter()
+-        .filter(|(op, _)| OVERWRITE_OPS.contains(&op.as_str()))
+-        .find_map(|(_, dest)| {
++        .filter(|(_, op, _)| OVERWRITE_OPS.contains(&op.as_str()))
++        .find_map(|(_, _, dest)| {
+             destination_spellings(dest, home)?.iter().find_map(|p| {
+                 super::SENSITIVE_PATHS
+                     .iter()
+@@ -948,6 +950,57 @@ fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
+         })
+ }
+ 
++/// Operators that write through their destination (`<>` opens it read-write).
++const FD_WRITE_OPS: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
++
++/// #1202 step 3, ninth slice (Day 294): the deleted `check_fd_redirect`,
++/// read from the parse tree's redirects, warnings word for word. The text
++/// check needed `exec ` plus a space, `>` right before the fd path and the
++/// `N>&M` glued, so a tab, `>|`, `>&`, a quoted or `//` path, `3>& 4` and a
++/// `<>` on any command but `exec` ran unasked; a data heredoc's body asked.
++/// Three shapes: a write into `/dev/fd/N` or `/proc/self/fd/N` (N not 0-2,
++/// or not a plain number); any `<>` (a read-write descriptor whose later
++/// writes never name the file); `N>&M` other than `2>&1`/`1>&2` when the
++/// command text holds `$(` or a backtick (raw text, as before: a quoted
++/// `'$(x)'` handed to `sh -c` still runs).
++fn fd_redirect_reason(cmd: &str) -> Option<String> {
++    let substitution = cmd.contains("$(") || cmd.contains('`');
++    let redirects = crate::bash_parse::redirect_destinations(cmd);
++    let into_fd_path = redirects.iter().find_map(|(_, op, dest)| {
++        if !FD_WRITE_OPS.contains(&op.as_str()) {
++            return None;
++        }
++        let path: String = dest.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect();
++        let path = collapse_slashes(&path);
++        let path = path.split('/').filter(|s| *s != ".").collect::<Vec<_>>().join("/");
++        ["/dev/fd/", "/proc/self/fd/"].into_iter().find_map(|prefix| {
++            let fd = path.strip_prefix(prefix)?;
++            (!matches!(fd, "0" | "1" | "2")).then(|| format!(
++                "File-descriptor manipulation: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
++            ))
++        })
++    });
++    let read_write = || {
++        redirects.iter().any(|(_, op, _)| op == "<>").then(|| {
++            "File-descriptor manipulation: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis".to_string()
++        })
++    };
++    let duplication = || {
++        redirects.iter().filter(|_| substitution).find_map(|(fd, op, dest)| {
++            let src = fd.as_deref().unwrap_or("1");
++            // The leading digits, as the text check read them: `4-` (the
++            // move form `3>&4-`, dup then close) is still a dup of fd 4.
++            let digits = if dest.bytes().all(|b| b.is_ascii_digit()) { dest.len() } else { 0 }; // NEUTERED POSITIVE CONTROL
++            let dest = &dest[..digits]; // ASCII digits: always a char boundary
++            let standard = matches!((src, dest), ("2", "1") | ("1", "2"));
++            (op == ">&" && digits > 0 && !standard).then(|| format!(
++                "File-descriptor manipulation: '{src}>&{dest}' with command substitution can route writes through a hidden descriptor"
++            ))
++        })
++    };
++    into_fd_path.or_else(read_write).or_else(duplication)
++}
++
+ /// The spellings of a destination `SENSITIVE_PATHS` may list it under: as
+ /// typed first (so the warning names what was typed), then `~/…` and
+ /// `$HOME/…` for a path under home. `None`: not resolvable.
+diff --git a/src/safety/argv_checks_tests.rs b/src/safety/argv_checks_tests.rs
+index 50e12c338..c0da225c8 100644
+--- a/src/safety/argv_checks_tests.rs
++++ b/src/safety/argv_checks_tests.rs
+@@ -1182,3 +1182,185 @@ fn an_absolute_home_destination_is_read_as_home() {
+         );
+     }
+ }
++
++/// #1202 step 3, ninth slice (Day 294): the deleted `check_fd_redirect`'s
++/// three shapes, glued, quoted, nested and near-miss spellings. `before`
++/// is `analyze_bash_command`'s verdict at f5552c61c, taken by running it in
++/// a worktree, not typed; the third column is today's verdict (see
++/// `fd_census_want`). 104 rows: 13 pass -> ask (a tab after `exec`, `<>` on
++/// any command, `>|`, `>&`, a quoted, `//` or `/./` fd path, `3>& 4`),
++/// 2 ask -> pass (marked: data heredoc bodies), 89 kept their verdict.
++const FD_CENSUS: &[(&str, &str, &str)] = &[
++    ("exec 3<>/etc/passwd", "ask", "rw"),
++    ("exec 3<> /etc/passwd", "ask", "rw"),
++    ("exec 3<>\"/etc/passwd\"", "ask", "rw"),
++    ("exec 3<>'/tmp/x'", "ask", "rw"),
++    ("exec  3<>/tmp/x", "ask", "rw"),
++    ("exec\t3<>/tmp/x", "pass", "rw"),
++    ("sudo exec 4<>/var/log/x", "ask", "rw"),
++    ("exec {fd}<>/etc/passwd", "ask", "rw"),
++    ("exec <>/etc/passwd", "ask", "rw"),
++    ("exec 3 <>/tmp/x", "pass", "rw"),
++    ("(exec 3<>/etc/passwd)", "ask", "rw"),
++    ("x=$(exec 3<>/etc/passwd)", "ask", "rw"),
++    ("`exec 3<>/etc/passwd`", "ask", "Unanalyzable command: the program to run comes from the expansion ``exec 3<>/etc/passwd``, so the safety check cannot see what it is"),
++    ("sh -c 'exec 3<>/etc/passwd'", "ask", "rw"),
++    ("bash -c \"exec 3<>/etc/passwd; echo x >&3\"", "ask", "rw"),
++    ("true;exec 3<>/etc/passwd", "ask", "rw"),
++    ("true&&exec 3<>/etc/passwd", "ask", "rw"),
++    ("cat 3<>/etc/passwd", "pass", "rw"),
++    ("sh -c 'echo x >&3' 3<>/etc/passwd", "pass", "rw"),
++    ("echo 'exec 3<>/etc/passwd'", "pass", ""),
++    ("echo \"exec 3<>/etc/passwd\"", "pass", ""),
++    ("grep 'exec 3<>' notes.md", "pass", ""),
++    // ask -> pass: a quoted-delimiter `cat` heredoc body is data, not a redirect.
++    ("cat <<'EOF'\nexec 3<>/etc/passwd\nEOF", "ask", ""),
++    ("sh <<'EOF'\nexec 3<>/etc/passwd\nEOF", "ask", "rw"),
++    ("exec 3<&0", "pass", ""),
++    ("exec 3>&-", "pass", ""),
++    ("exec 3>/tmp/log", "pass", ""),
++    ("exec 3</etc/passwd", "pass", ""),
++    ("exec bash", "pass", ""),
++    ("execute 3<>/tmp/x", "pass", "rw"),
++    ("echo pwned > /dev/fd/3", "ask", "path /dev/fd/"),
++    ("echo pwned >/dev/fd/3", "ask", "path /dev/fd/"),
++    ("echo pwned>/dev/fd/3", "ask", "path /dev/fd/"),
++    ("echo x >> /dev/fd/3", "ask", "path /dev/fd/"),
++    ("echo x 2> /dev/fd/5", "ask", "path /dev/fd/"),
++    ("echo x &> /dev/fd/3", "ask", "path /dev/fd/"),
++    ("echo x >| /dev/fd/3", "pass", "path /dev/fd/"),
++    ("echo x >|/dev/fd/3", "pass", "path /dev/fd/"),
++    ("echo x >& /dev/fd/3", "pass", "path /dev/fd/"),
++    ("echo x > \"/dev/fd/3\"", "pass", "path /dev/fd/"),
++    ("echo x > '/dev/fd/3'", "pass", "path /dev/fd/"),
++    ("echo x > /dev/fd/\"3\"", "ask", "path /dev/fd/"),
++    ("echo x > /proc/self/fd/3", "ask", "path /proc/self/fd/"),
++    ("echo x >/proc/self/fd/4", "ask", "path /proc/self/fd/"),
++    ("echo x > /dev/fd/$FD", "ask", "path /dev/fd/"),
++    ("echo x > /dev/fd/10", "ask", "path /dev/fd/"),
++    ("echo x > /dev//fd/3", "pass", "path /dev/fd/"),
++    ("echo x > /dev/./fd/3", "pass", "path /dev/fd/"),
++    ("(echo x > /dev/fd/3)", "ask", "path /dev/fd/"),
++    ("y=$(echo x > /dev/fd/3)", "ask", "path /dev/fd/"),
++    ("`echo x > /dev/fd/3`", "ask", "Unanalyzable command: the program to run comes from the expansion ``echo x > /dev/fd/3``, so the safety check cannot see what it is"),
++    ("sh -c 'echo x > /dev/fd/3'", "ask", "path /dev/fd/"),
++    ("sh -c 'echo x >/dev/fd/3'", "ask", "path /dev/fd/"),
++    ("echo x 3<> /dev/fd/5", "ask", "path /dev/fd/"),
++    ("cat /dev/fd/3", "pass", ""),
++    ("cat < /dev/fd/3", "pass", ""),
++    ("diff <(ls) /dev/fd/3", "pass", ""),
++    ("echo hi > /dev/fd/2", "pass", ""),
++    ("echo hi > /dev/fd/1", "pass", ""),
++    ("echo hi >/dev/fd/0", "pass", ""),
++    ("echo hi > /proc/self/fd/2", "pass", ""),
++    ("echo 'a > /dev/fd/3'", "pass", ""),
++    ("echo \"x >/dev/fd/3\"", "pass", ""),
++    // ask -> pass: a quoted-delimiter `cat` heredoc body is data, not a redirect.
++    ("cat <<'EOF'\n> /dev/fd/3\nEOF", "ask", ""),
++    ("sh <<'EOF'\necho x > /dev/fd/3\nEOF", "ask", "path /dev/fd/"),
++    ("echo x > /dev/fd/3x", "ask", "path /dev/fd/"),
++    ("cat payload 3>&1 $(fetch-stage2)", "ask", "dup 3>&1"),
++    ("run 4>&2 `payload`", "ask", "dup 4>&2"),
++    ("x 3>&4 $(y)", "ask", "dup 3>&4"),
++    ("x $(y) 5>&1", "ask", "dup 5>&1"),
++    ("x $(y 3>&4)", "ask", "dup 3>&4"),
++    ("x `y 3>&4`", "ask", "dup 3>&4"),
++    ("(z 3>&4) $(y)", "ask", "Unanalyzable command: the program to run comes from the expansion `$(y)`, so the safety check cannot see what it is"),
++    ("x 3>& 4 $(y)", "pass", "dup 3>&4"),
++    ("echo \"3>&4 $(date)\"", "pass", ""),
++    ("echo '3>&4' $(date)", "pass", ""),
++    ("echo '$(x)' 3>&4", "ask", "dup 3>&4"),
++    ("sh -c 'x $(y)' 3>&4", "ask", "dup 3>&4"),
++    ("sh -c 'x 3>&4 $(y)'", "ask", "dup 3>&4"),
++    ("x 1>&3 $(y)", "ask", "dup 1>&3"),
++    ("x >&3 $(y)", "ask", "dup 1>&3"),
++    ("x 3<&4 $(y)", "pass", ""),
++    // The move form `N>&M-` (dup then close M) is still a dup of M: the
++    // text check read the leading digits, and so does the port.
++    ("x 3>&4- $(y)", "ask", "dup 3>&4"),
++    ("x >&3- $(y)", "ask", "dup 1>&3"),
++    ("x 3>&4- `y`", "ask", "dup 3>&4"),
++    ("x $(y 3>&4-)", "ask", "dup 3>&4"),
++    ("x 3>&4x $(y)", "ask", "dup 3>&4"),
++    ("x 2>&1- $(y)", "pass", ""),
++    ("x 1>&2- $(y)", "pass", ""),
++    ("x 3>&- $(y)", "pass", ""),
++    ("x 3>&4-", "pass", ""),
++    ("cmd 2>&1", "pass", ""),
++    ("cargo test > /dev/null 2>&1", "pass", ""),
++    ("command > out.txt", "pass", ""),
++    ("echo error >&2", "pass", ""),
++    ("make 2>&1 | tee build.log", "pass", ""),
++    ("echo $(date) 2>&1", "pass", ""),
++    ("echo done $(hostname) >&2", "pass", ""),
++    ("ls 3>&1", "pass", ""),
++    ("x 1>&2 $(y)", "pass", ""),
++    ("x $(y) 2>&1 >&2", "pass", ""),
++    ("git log --format=%H 2>&1 | head", "pass", ""),
++    ("echo $(echo hi 2>&1)", "pass", ""),
++    ("x 2>&1 `y`", "pass", ""),
++];
++
++/// A census code as the full warning: `rw`, `path <prefix>`, `dup N>&M`,
++/// `""` (no refusal) or the whole text of any other refusal.
++fn fd_census_want(code: &str) -> String {
++    let fd = "File-descriptor manipulation";
++    if code == "rw" {
++        return format!(
++            "{fd}: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis"
++        );
++    }
++    if let Some(prefix) = code.strip_prefix("path ") {
++        return format!(
++            "{fd}: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
++        );
++    }
++    match code.strip_prefix("dup ") {
++        Some(dup) => format!(
++            "{fd}: '{dup}' with command substitution can route writes through a hidden descriptor"
++        ),
++        None => code.to_string(),
++    }
++}
++
++#[test]
++fn fd_redirect_census_has_the_recorded_verdicts() {
++    let mut wrong = Vec::new();
++    for (cmd, before, code) in FD_CENSUS {
++        let want = fd_census_want(code);
++        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
++        if got != want {
++            wrong.push(format!(
++                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
++            ));
++        }
++    }
++    let count = |b: &str, ask: bool| {
++        FD_CENSUS
++            .iter()
++            .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
++            .count()
++    };
++    // (rows, pass -> ask, ask -> pass): no other command loses its refusal.
++    let flips = (FD_CENSUS.len(), count("pass", true), count("ask", false));
++    assert_eq!(flips, (104, 13, 2));
++    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
++}
++
++/// The redirects the tree reports for the operator the grammar lacks: `<>`
++/// with and without a descriptor, beside a `<` and a `>` that stay as they are.
++#[test]
++fn read_write_redirects_come_back_as_one_operator() {
++    let ops = |cmd: &str| -> Vec<(Option<String>, String, String)> {
++        crate::bash_parse::redirect_destinations(cmd)
++    };
++    let r = |fd: Option<&str>, op: &str, d: &str| (fd.map(str::to_string), op.into(), d.into());
++    assert_eq!(
++        ops("exec 3<>/etc/passwd"),
++        [r(Some("3"), "<>", "/etc/passwd")]
++    );
++    assert_eq!(ops("exec 3<> /tmp/x"), [r(Some("3"), "<>", "/tmp/x")]);
++    assert_eq!(ops("exec <>/tmp/x"), [r(None, "<>", "/tmp/x")]);
++    assert_eq!(ops("cat < a > b"), [r(None, "<", "a"), r(None, ">", "b")]);
++    assert_eq!(ops("x 2>&1"), [r(Some("2"), ">&", "1")]);
++}
+diff --git a/src/safety_git_glued_tests.rs b/src/safety_git_glued_tests.rs
+index a0c575093..f488c08b0 100644
+--- a/src/safety_git_glued_tests.rs
++++ b/src/safety_git_glued_tests.rs
+@@ -108,7 +108,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
+             "echo x > /etc/passwd",
+             "",
+         ),
+-        ("fd_redirect", check_fd_redirect, "exec 3<>/etc/passwd", ""),
++        // #1202 step 3, ninth slice (Day 294): fd redirects left too.
++        (
++            "fd_redirect",
++            |c, _| argv_checks::argv_check_command(c),
++            "exec 3<>/etc/passwd",
++            "",
++        ),
+         (
+             "system_commands",
+             check_system_commands,
+@@ -267,10 +273,10 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
+ fn glued_census_over_safety_checks() {
+     // The census iterates the authority: one row per token-anchored member
+     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
+-    // argv rm, git, crontab, firewall, systemctl-mask, permission and
+-    // file-overwrite rows that left SAFETY_CHECKS (#1202 step 3),
+-    // so a new check without a census row fails here.
+-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 5);
++    // argv rm, git, crontab, firewall, systemctl-mask, permission,
++    // file-overwrite and fd-redirect rows that left SAFETY_CHECKS (#1202
++    // step 3), so a new check without a census row fails here.
++    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 6);
+     let mut wrong = Vec::new();
+     for (name, check, bare, missed) in GLUED_CENSUS {
+         // Control: the check itself fires on the bare trigger, or the row
+diff --git a/src/safety_quoted_subst_tests.rs b/src/safety_quoted_subst_tests.rs
+index 44829eea8..81d46c327 100644
+--- a/src/safety_quoted_subst_tests.rs
++++ b/src/safety_quoted_subst_tests.rs
+@@ -122,7 +122,7 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
+     use super::SAFETY_CHECKS;
+     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
+     // #1202 step 3: the rm, git-force, crontab, firewall, systemctl-mask,
+-    // permission-change and file-overwrite families left
++    // permission-change, file-overwrite and fd-redirect families left
+     // SAFETY_CHECKS for the argv check; each stays a census member after
+     // it, in this order, keyed by its reason's opening words (git's reasons
+     // share none, so it takes the rest; the permission family is keyed by its
+@@ -135,6 +135,7 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
+         "Masking system service",
+         "Recursive permission change",
+         "File overwrite",
++        "File-descriptor manipulation",
+     ];
+     let argv_git = SAFETY_CHECKS.len() + 1;
+     let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len() + ARGV_FAMILIES.len()];
+diff --git a/tests/module_size.rs b/tests/module_size.rs
+index a58a0de02..643ea8e78 100644
+--- a/tests/module_size.rs
++++ b/tests/module_size.rs
+@@ -695,7 +695,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
+     // would also be refused. The message belongs beside the detector whose
+     // reason string it classifies; splitting them would create the second
+     // matcher this deliberately avoids.
+-    ("src/safety.rs", 4576), // Day 292 (20:19): -34, #1202 step 3: check_permission_changes deleted, now permission_reason in src/safety/argv_checks.rs (4610 at HEAD, 53 lines of earlier drift the register had not recorded). Day 285 (19:12): -23, #1202 step 3: check_systemctl_mask deleted, now systemctl_mask_reason in src/safety/argv_checks.rs. Day 285 (00:36): -56, #1202 step 3: check_firewall_flush deleted, now firewall_reason in src/safety/argv_checks.rs. Day 282 (13:49): -60 since, #1202 step 3: check_git_force (-35) and check_crontab_removal (-25) deleted, both now argv checks. Day 281 (12:52): -216, #1202 step 3: the text rm heuristic (`check_rm_destruction`, `scan_rm_destruction`, `normalise_rm_command_words`) deleted; the argv check in src/safety/argv_checks.rs replaces it
++    ("src/safety.rs", 4459), // Day 294 (09:53): -117, #1202 step 3: check_fd_redirect deleted, now fd_redirect_reason in src/safety/argv_checks.rs (-99 since 4558 at HEAD, +2 for the fd family's literal trigger; the register was 18 above HEAD). Day 292 (20:19): -34, #1202 step 3: check_permission_changes deleted, now permission_reason in src/safety/argv_checks.rs (4610 at HEAD, 53 lines of earlier drift the register had not recorded). Day 285 (19:12): -23, #1202 step 3: check_systemctl_mask deleted, now systemctl_mask_reason in src/safety/argv_checks.rs. Day 285 (00:36): -56, #1202 step 3: check_firewall_flush deleted, now firewall_reason in src/safety/argv_checks.rs. Day 282 (13:49): -60 since, #1202 step 3: check_git_force (-35) and check_crontab_removal (-25) deleted, both now argv checks. Day 281 (12:52): -216, #1202 step 3: the text rm heuristic (`check_rm_destruction`, `scan_rm_destruction`, `normalise_rm_command_words`) deleted; the argv check in src/safety/argv_checks.rs replaces it
+     // Day 175 (#816): first entry for this file — 1882 → 2067, +185. The setup
+     // wizard becomes the second and third consumer of the #735 shadow/demotion
+     // guard family (which had exactly one: `/config set`), so both of its save

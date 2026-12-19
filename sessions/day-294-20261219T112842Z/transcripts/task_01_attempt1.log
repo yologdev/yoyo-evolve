@@ -1,0 +1,263 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short && grep -n "c… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,60p src/safety.rs && s…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn \|redirect_overwrite… ✓ (6ms)
+ ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 90,160p src/safety/argv_c… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 930,960p src/safety/argv_… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 128,146p src/bash_parse.r… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 9.3s (6 ✓)
+
+The read tool truncates; let me see the full text with cat.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=128 && NR<=145' src/bas… ✓ (11ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ read src/safety.rs:264..364  ▶ read src/bash_parse.rs:126..146 ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "redirect_destinations\… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3320,3420p src/safety.rs;… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "OVERWRITE_CENSUS" -B5 -… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^serde_json\|^tree-sitt… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git worktree… (35 lines) ✓ (127ms)
+  ▶ $ cat > /tmp/dump_mod.rs <<'EOF' (21 lines) ✓ (37.2s)
+  ▶ $ python3 - <<'EOF' (6 lines) ✓ (19ms)
+  ▶ $ python3 - <<'EOF' > /tmp/fd_before.txt (12 lines)  ▶ read /tmp/fd_before.txt ✗ (0ms)
+    │ Cannot access /tmp/fd_before.txt: No such file or directory (os error 2)
+ ✓ (34ms)
+  ▶ $ ls -la /tmp/fd_before.txt; cp /tmp/fd_before.txt /home/runner/work/yoyo-evolve/y…  ▶ read target/fd_before.txt ✗ (0ms)
+    │ Cannot access target/fd_before.txt: No such file or directory (os error 2)
+ ✓ (6ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/target/fd_before.txt ✓ (0ms)
+  ▶ $ python3 - <<'EOF' > /home/runner/work/yoyo-evolve/yoyo-evolv… (6 lines)  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/target/sx.txt ✗ (0ms)
+    │ Cannot access /home/runner/work/yoyo-evolve/yoyo-evolve/target/sx.txt: No such file or directory (os error 2)
+ ✓ (19ms)
+  ▶ $ cat /home/runner/work/yoyo-evolve/yoyo-evolve/target/sx.txt | tr '\n' '~' ✓ (5ms)
+  ▶ edit src/bash_parse.rs (14 → 31 lines)
+  - /// read leniently, as the only caller adds refusals.
+  - pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(String, String)> {
+  + /// read leniently, as the only callers add refusals. Ninth slice: each is
+  + /// `(descriptor, operator, destination)`. The grammar has no `<>`: `3<>f`
+  + /// parses as `<` with an ERROR `>` inside, `<>f` as an ERROR `<` before a
+  + /// `>` redirect; both come back as `<>`.
+  + pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(Option<String>, String, String)> {
+        let mut out = Vec::new();
+        let _ = walk_tree(cmd, &["file_redirect"], true, &mut |_, node| {
+            let text = |n: tree_sitter::Node| n.utf8_text(cmd.as_bytes()).ok().map(str::to_string);
+            let mut cursor = node.walk();
+            let op = node.children(&mut cursor).find(|c| !c.is_named());
+  +         let error_is = |n: Option<tree_sitter::Node>, s: &str| {
+  +             n.is_some_and(|e| e.kind() == "ERROR" && text(e).as_deref() == Some(s))
+  +         };
+  +         let fd = node.child_by_field_name("descriptor");
+  +         let op = op.and_then(text).map(|op| {
+  +             let inner = error_is(node.named_children(&mut node.walk()).nth(1), ">");
+  +             let before = fd.is_none()
+  +                 && error_is(node.prev_sibling(), "<")
+  ... (14 more lines)
+ ✓ (21.9s)
+  - /// read leniently, as the only caller adds refusals.
+  - pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(String, String)> {
+  + /// read leniently, as the only callers add refusals. Ninth slice: each is
+  + /// `(descriptor, operator, destination)`. The grammar has no `<>`: `3<>f`
+  + /// parses as `<` with an ERROR `>` inside, `<>f` as an ERROR `<` before a
+  + /// `>` redirect; both come back as `<>`.
+  + pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(Option<String>, String, String)> {
+        let mut out = Vec::new();
+  ... (13 more lines)
+  ▶ edit src/bash_parse.rs (11 → 16 lines)
+            let fd = node.child_by_field_name("descriptor");
+  -         let op = op.and_then(text).map(|op| {
+  -             let inner = error_is(node.named_children(&mut node.walk()).nth(1), ">");
+  +         let adjacent = |a: tree_sitter::Node, b: tree_sitter::Node| a.end_byte() == b.start_byte();
+  +         let op = op.and_then(|op| {
+  +             let inner = op
+  +                 .next_sibling()
+  +                 .is_some_and(|e| error_is(Some(e), ">") && adjacent(op, e));
+                let before = fd.is_none()
+  -                 && error_is(node.prev_sibling(), "<")
+  -                 && node.prev_sibling().is_some_and(|e| e.end_byte() == node.start_byte());
+  -             match (op.as_str(), inner || before) {
+  +                 && node
+  +                     .prev_sibling()
+  +                     .is_some_and(|e| error_is(Some(e), "<") && adjacent(e, node));
+  +             let op = text(op)?;
+  +             Some(match (op.as_str(), inner || before) {
+                    ("<", true) | (">", true) => "<>".to_string(),
+                    _ => op,
+  -             }
+  ... (2 more lines)
+ ✓ (21.8s)
+            let fd = node.child_by_field_name("descriptor");
+  -         let op = op.and_then(text).map(|op| {
+  -             let inner = error_is(node.named_children(&mut node.walk()).nth(1), ">");
+  +         let adjacent = |a: tree_sitter::Node, b: tree_sitter::Node| a.end_byte() == b.start_byte();
+  +         let op = op.and_then(|op| {
+  +             let inner = op
+  +                 .next_sibling()
+  +                 .is_some_and(|e| error_is(Some(e), ">") && adjacent(op, e));
+  ... (13 more lines)
+
+────────────────────────────────────────────────────────────────────────────────
+  20 tools completed in 4m 8s (17 ✓, 3 ✗)
+
+Now the argv_checks side: update the overwrite caller and add `fd_redirect_reason`.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (65 lines) ✓ (12.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Builds. Now delete the old check and reroute the glued row.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (24 lines) ✓ (12.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed 's/check… (10 lines) ✓ (36.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 0s (2 ✓)
+
+Only two ask→pass flips, both cat <<'EOF' data-heredoc bodies (false positives gone); 16 pass→ask. Now check size caps before writing the census into the tests file.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "argv_checks\|bash_parse… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "const .*: usize\|CAP\b"… ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (19 lines) ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (81 lines) ✓ (38.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 9s (4 ✓)
+
+I miscounted — the flip listing has 13 pass→ask rows, not 16 (the other rows only changed reason). Fix the count and doc.
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/assert_eq!(flips, (95,… ✓ (36.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 255,285p src/safety_git_g… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 270,280p src/safety_git_g… ✓ (8ms)
+  ▶ read src/safety_git_glued_tests.rs:272..280 ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (37.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 33s (5 ✓)
+
+Now write the commit message early, then the full suite.
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (47 lines) ✓ (2m 16s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "FAILE… ✓ (2m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo a_literal_… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for t in a_literal_dash_c_body_g… ✓ (376ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "only {} triggers\|only … ✓ (182ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 470,500p src/bash_parse_t… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show c43a434f7 -- src/bash_p… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (36.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'analyze_bash_command(\s… ✓ (7ms)
+  ▶ edit src/safety.rs (1 → 3 lines)
+        fn test_fd_redirect_fixture_table() {
+  +         // The fd family's literal trigger for `trigger_per_check` (#1202).
+  +         assert!(analyze_bash_command("exec 3<>/etc/passwd").is_some());
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "FAILE… ✓ (3m 57s)
+        fn test_fd_redirect_fixture_table() {
+  +         // The fd family's literal trigger for `trigger_per_check` (#1202).
+  +         assert!(analyze_bash_command("exec 3<>/etc/passwd").is_some());
+ ✓ (5m 59s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test lock_recovery_… ✓ (12.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 11m 39s (12 ✓)
+
+Failure is from the untracked src/tool_start_drawn.rs that was in the tree before I started (not mine). Confirm by moving it aside temporarily:
+  ╭─ Turn 45 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "tool_start_drawn" src/… ✓ (11.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Unrelated, unwired leftover; I'll leave it untracked and stage explicit paths. Now the positive control, atomic:
+  ╭─ Turn 46 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/safet… (3 lines) ✓ (1m 13s)
+
+Control fails by name and passes after restore. Now lint/fmt, sizes, docs.
+  ╭─ Turn 47 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (34.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test module_size 2>… ✓ (130ms)
+  2 tools completed in 39.9s (2 ✓)
+
+The gate asks for the register update:
+  ╭─ Turn 49 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (365ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now ARCHITECTURE.md — find the eighth slice's entry to add the ninth beside it.
+  ╭─ Turn 50 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "eighth slice\|redirect_… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2355,2375p ARCHITECTURE.m… ✓ (5ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk '/^const SAFETY_CHECKS/,/^\]… ✓ (20ms)
+  ▶ edit ARCHITECTURE.md (1 → 17 lines)
+    **Remaining for #1202:** 29 text checks. Next in order is `check_file_overwrites`, a redirection check (`split_words` drops redirections, so it may not fit the argv layer; if not, the next argv-shaped one is `check_system_commands`). Runner gap for the rm, git, crontab and firewall families unchanged.
+  + 
+  + ### `src/safety/argv_checks.rs` + `src/bash_parse.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`) — Day 294 (09:53, Part of #1202 step 3, ninth slice): fd redirects read from the parse tree, `check_fd_redirect` deleted
+  + 
+  + **What it does.** `fd_redirect_reason` runs in `check_at` before `redirect_overwrite_reason`, so it sees every depth `check_at` recurses into (`sh -c`, shell heredocs) plus the tree's own nesting (`$( )`, `( )`, backticks). It keeps the deleted text check's three warnings word for word: a write (`>`, `>>`, `>|`, `&>`, `&>>`, `>&`, `<>`) into `/dev/fd/N` or `/proc/self/fd/N` whose N is not exactly `0`/`1`/`2` (quotes removed, `//` and `/./` collapsed first); any `<>` redirect, on any command; `N>… [yoyo: 215 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + `bash_parse::redirect_destinations` now returns `(descriptor, operator, destination)`. tree-sitter-bash 0.25 has no `<>` in its grammar: `3<>f` parses as `<` with an `ERROR` `>` inside the `file_redirect`, `<>f` as an `ERROR` `<` sibling right before a `>` redirect. Both now come back as `<>`. Consequence for the eighth slice's overwrite check: `exec <>/etc/passwd` used to reach it as a `>` truncation ("File overwrite"); it now asks with the fd warning (`<>` does not truncate).
+  + 
+  + **Census** (`FD_CENSUS`, 95 rows; before = `analyze_bash_command` at f5552c61c in a worktree, run, not typed). 13 pass → ask: a tab after `exec`, `exec 3 <>f`, `<>` on `cat`/`execute`/an `sh -c` whose script writes `>&3`, `>|` and `>&` into `/dev/fd/3`, quoted `"/dev/fd/3"` and `'/dev/fd/3'`, `/dev//fd/3`, `/dev/./fd/3`, `3>& 4 $(y)`. 2 ask → pass, false positives gone: a `cat <<'EOF'` data body holding `exec 3<>/etc/passwd` or `> /dev/fd/3` (the same body fed to `sh` still asks). 5 rows sti… [yoyo: 193 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Tests.** `fd_redirect_census_has_the_recorded_verdicts` (rows plus the flip counts `(95, 13, 2)`), `read_write_redirects_come_back_as_one_operator`. `test_fd_redirect_fixture_table` in `src/safety.rs` passes unchanged and gained a literal `analyze_bash_command("exec 3<>/etc/passwd")` so `trigger_per_check` keeps a trigger for the family (its only earlier one, `exec 3<>/dev/tcp/…`, is now claimed first by the reverse-shell check); `ARGV_FAMILIES` gained "File-descriptor manipulation", the glu… [yoyo: 91 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Control** (one atomic mutate→run→restore from a backup copy, `NEUTERED` marker): with `fd_redirect_reason` returning `None`, `fd_redirect_census_has_the_recorded_verdicts` failed by name; restored, it passed.
+  + 
+  + **Superseded claims, recorded rather than erased:** the seventh slice's "Remaining" line above says 29 text checks with `check_file_overwrites` next. The eighth slice (c43a434f7, Day 292) moved that check and has no entry of its own here; after it and this slice, `SAFETY_CHECKS` holds 27 members (including `check_oversized_command`).
+  + 
+  + **Remaining for #1202:** 27 `SAFETY_CHECKS` members. Next text check: `check_system_commands`.
+ ✓ (17ms)
+    **Remaining for #1202:** 29 text checks. Next in order is `check_file_overwrites`, a redirection check (`split_words` drops redirections, so it may not fit the argv layer; if not, the next argv-shaped one is `check_system_commands`). Runner gap for the rm, git, crontab and firewall families unchanged.
+  + 
+  + ### `src/safety/argv_checks.rs` + `src/bash_parse.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`) — Day 294 (09:53, Part of #1202 step 3, ninth slice): fd redirects read from the parse tree, `check_fd_redirect` deleted
+  + 
+  + **What it does.** `fd_redirect_reason` runs in `check_at` before `redirect_overwrite_reason`, so it sees every depth `check_at` recurses into (`sh -c`, shell heredocs) plus the tree's own nesting (`$( )`, `( )`, backticks). It keeps the deleted text check's three warnings word for word: a write (`>`, `>>`, `>|`, `&>`, `&>>`, `>&`, `<>`) into `/dev/fd/N` or `/proc/self/fd/N` whose N is not exactly `0`/`1`/`2` (quotes removed, `//` and `/./` collapsed first); any `<>` redirect, on any command; `N>… [yoyo: 215 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + `bash_parse::redirect_destinations` now returns `(descriptor, operator, destination)`. tree-sitter-bash 0.25 has no `<>` in its grammar: `3<>f` parses as `<` with an `ERROR` `>` inside the `file_redirect`, `<>f` as an `ERROR` `<` sibling right before a `>` redirect. Both now come back as `<>`. Consequence for the eighth slice's overwrite check: `exec <>/etc/passwd` used to reach it as a `>` truncation ("File overwrite"); it now asks with the fd warning (`<>` does not truncate).
+  + 
+  ... (9 more lines)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 26.6s (4 ✓)
+
+Let me verify the "Not covered" claims and the "changed reason" count rather than trust them.
+  ╭─ Turn 54 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c "^CH… (4 lines) ✓ (36.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Confirmed; "5 rows" was wrong — it's 4. Fix that in both places.
+  ╭─ Turn 55 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/ 5… (21 lines) ✓ (3m 37s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+cargo test stops at the first failing binary, so run the whole suite with the unrelated untracked file moved aside (restored in the same command):
+  ╭─ Turn 56 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mv src/tool_start_drawn.rs /tmp/…
+  (interrupted)
+
