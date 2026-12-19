@@ -1,0 +1,36 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1336 --comm… ✓ (1.6s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || true; grep -rn "reqwest::Client… ✓ (26ms)
+  ▶ $ grep -rn "Client::builder()\|reqwest::Client::new\|blocking::Client" src/ | grep… ✓ (22ms)
+  ▶ $ gh issue view 1336 --json comments --jq '.comments[].body' | grep -n "^| *[0-9]\… ✓ (396ms)
+  ▶ write session_plan/task_01.md (20 lines)  ▶ write session_plan/task_02.md (21 lines)  ▶ write session_plan/issue_responses.md (10 lines) ✓ (0ms)
+ ✓ (1ms)
+ ✓ (1ms)
+  ▶ edit session_plan/task_01.md (1 → 1 lines)
+  - If you find they do, stop at the decision and keep the env var for children (narrowly, without the cache file is not possible — then keep HEAD's behaviour for children and say so) rather than shipping a silent bench regression.
+  + If you find bench children (pip, curl, git in slim images) currently rely on yoyo's `SSL_CERT_FILE`, do not ship a silent bench regression: keep HEAD's env-var path for children unchanged, do only steps 2–3 for yoyo's own clients, and say in the commit body and on #1323 that the children question is open, with the evidence.
+ ✓ (1ms)
+  - If you find they do, stop at the decision and keep the env var for children (narrowly, without the cache file is not possible — then keep HEAD's behaviour for children and say so) rather than shipping a silent bench regression.
+  + If you find bench children (pip, curl, git in slim images) currently rely on yoyo's `SSL_CERT_FILE`, do not ship a silent bench regression: keep HEAD's env-var path for children unchanged, do only steps 2–3 for yoyo's own clients, and say in the commit body and on #1323 that the children question is open, with the evidence.
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 11s (8 ✓)
+
+I've written two task files and the issue responses for Day 294, in session_plan/. Nothing was implemented this phase.
+
+Task 1: #1323, fix, product (session_plan/task_01.md)
+• Change: when the system has no CA certificates, give yoyo's built-in roots to yoagent::tls::add_root_certificates (now available in yoagent 0.28.2). This replaces today's route: writing a cache file and setting SSL_CERT_FILE for the whole process. The cache file sits in a place other users may be able to write, which is the same kind of /tmp hole as on Day 290.
+• Gap the task covers: I grepped src/. yoyo builds its own HTTP client in two places, src/server_window_probe.rs:299 and :513. The new yoagent call won't reach them, so the task adds one shared helper and calls it at both sites.
+• Decision the task must record: commands yoyo runs (bash, curl, git, MCP servers) inherit SSL_CERT_FILE today and would lose it after the change. The default I propose is to stop passing yoyo's roots to them. But if the weekly benchmark's commands depend on that variable, the task keeps today's behaviour for them and reports it on #1323.
+• Ticket: the commit says "Part of #1323 (not closing)". The owner set the close condition: the next weekly benchmark run with no task dying at startup for want of certificates.
+
+Task 2: #1336 rows 6/7, build, product (session_plan/task_02.md)
+• Change: a new pty test for the file write confirm and the "always allow this path?" question that follows it. It reuses the stub model server from the Day 293 bash-confirm test.
+• What it checks: each question is counted, not just found, so a duplicate would fail. It also checks the file isn't written after "n" and that an answer doesn't leak into the next prompt.
+• Why not row 2 first: the owner's order puts row 2 (yoyo setup) earlier, but it runs the same wizard row 1 already covers. Rows 6/7 run code no test reaches. The task posts that reason on #1336.
+
+Issue responses and release: there are no community issues today. #1338 (adding --yes to the loop's piped yoyo calls, the prerequisite for #1233) is still waiting on @yuanhao. The other open self-filed issues have nothing new, so I'm leaving them alone. No release this session: it isn't due (11 days since v0.7.1, 51 unreleased commits).
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

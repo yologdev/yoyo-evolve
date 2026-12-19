@@ -1,0 +1,136 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -3; wc -…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "tls_preflight\|SSL_CERT" … ✓ (12ms)
+ ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat src/tls_preflight.rs | head -4… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,80p src/tls_preflight.rs;… ✓ (5ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:1..81  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:270..570 ✓ (0ms)
+ ✓ (2ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:400..550  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:569.. ✓ (1ms)
+ ✓ (2ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/tls_preflight.rs:665..877 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n -i "ca_bundle\|SSL_CERT\|c… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,70p bench/harbor_yoyo_age… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "YOYO_CA_BUNDLE" --includ… ✓ (764ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 85,100p .github/workflows/b… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "reqwest::\|ClientBuilder… ✓ (44ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/reqwest-0.13.5/src; gr… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 312,316p src/tls_preflight.… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 60,75p Cargo.toml; grep -rn… ✓ (82ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "built-in\|builtin" tests… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 260,310p src/format/cost/yo… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (123 lines) ✓ (48ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 135,175p build.rs ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (27 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  22 tools completed in 2m 8s (22 ✓)
+
+Now the tests: replace the file-mechanism tests and add the new ones.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (155 lines) ✓ (52ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 280,300p src/session_store.… ✓ (5ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/session_store.rs (2 → 25 lines)
+            assert!(leftovers.is_empty(), "temp file left behind: {leftovers:?}");
+  +     }
+  + 
+  +     /// The temp file of the atomic write is created with `create_new`, so a
+  +     /// symlink planted at its predictable `<name>.tmp.<pid>` is never
+  +     /// followed: the victim it points at stays as it was. (Moved here from
+  +     /// `src/tls_preflight.rs` on Day 294, when that module stopped writing a
+  +     /// file; it always tested this function.)
+  +     #[cfg(unix)]
+  +     #[test]
+  +     fn planted_symlink_at_the_temp_name_is_not_followed() {
+  +         let dir = tmp();
+  +         let victim = dir.path().join("victim");
+  +         std::fs::write(&victim, b"untouched").unwrap();
+  +         let name = "roots.pem";
+  +         let planted = dir
+  +             .path()
+  +             .join(format!("{name}.tmp.{}", std::process::id()));
+  +         std::os::unix::fs::symlink(&victim, &planted).unwrap();
+  +         let path = dir.path().join(name);
+  ... (5 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "fn tmp()" -A3 src/session… ✓ (22.9s)
+            assert!(leftovers.is_empty(), "temp file left behind: {leftovers:?}");
+  +     }
+  + 
+  +     /// The temp file of the atomic write is created with `create_new`, so a
+  +     /// symlink planted at its predictable `<name>.tmp.<pid>` is never
+  +     /// followed: the victim it points at stays as it was. (Moved here from
+  +     /// `src/tls_preflight.rs` on Day 294, when that module stopped writing a
+  +     /// file; it always tested this function.)
+  ... (13 more lines)
+ ✓ (22.9s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 34.2s (4 ✓)
+
+Expected — now the consumers in server_window_probe.rs.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (19 lines) ✓ (25ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'Command::new("curl")\|"c… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for f in src/update.rs:110 src/for… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -3 && carg… ✓ (33.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --bin yoyo tls_prefligh… ✓ (35.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (16 lines) ✓ (34.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 2m 24s (6 ✓)
+
+Now the commit message file, early.
+  ╭─ Turn 29 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_1_commit_msg.txt (55 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp src/tls_pre… (9 lines) ✓ (1m 10s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp src/tls_pre… (9 lines) ✓ (1m 10s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -1; timeou… ✓ (17.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "set_var" src/tls_prefligh… ✓ (214ms)
+  ▶ edit /home/runner/work/yoyo-evolve/yoyo-evolve/src/main.rs (3 → 6 lines)
+  - /// A plain `main` so the #1323 CA step runs before any thread exists: it may
+  - /// `set_var("SSL_CERT_FILE")`, which races with `#[tokio::main]`'s workers.
+  - /// Then the same runtime `#[tokio::main]` built (multi-thread, all drivers).
+  + /// A plain `main` so the #1323 CA step runs first, before any HTTP client
+  + /// exists: `yoagent::tls::add_root_certificates` reaches only clients built
+  + /// after it (MCP HTTP / OpenAPI clients keep the one they were built with).
+  + /// Until Day 294 the step called `set_var("SSL_CERT_FILE")`, which is why it
+  + /// ran before `#[tokio::main]`'s workers; it no longer touches the
+  + /// environment. Then the same runtime `#[tokio::main]` built.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "mozilla-roots\|SSL_CERT_F… ✓ (7m 32s)
+  - /// A plain `main` so the #1323 CA step runs before any thread exists: it may
+  - /// `set_var("SSL_CERT_FILE")`, which races with `#[tokio::main]`'s workers.
+  - /// Then the same runtime `#[tokio::main]` built (multi-thread, all drivers).
+  + /// A plain `main` so the #1323 CA step runs first, before any HTTP client
+  + /// exists: `yoagent::tls::add_root_certificates` reaches only clients built
+  + /// after it (MCP HTTP / OpenAPI clients keep the one they were built with).
+  + /// Until Day 294 the step called `set_var("SSL_CERT_FILE")`, which is why it
+  + /// ran before `#[tokio::main]`'s workers; it no longer touches the
+  + /// environment. Then the same runtime `#[tokio::main]` built.
+ ✗ (7m 32s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (17 lines) ✓ (51ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.2/src; ti… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i 's/Now yoyo'"'"'s own HTTPS… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (17 lines) ✓ (23.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 11m 16s (10 ✓, 1 ✗)
+
+Now the ARCHITECTURE.md entry. Let me find the end of the tls_preflight section.
+  ╭─ Turn 39 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; awk 'NR>2450 && /^### /{print NR":… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (15 lines) ✓ (41ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && cargo buil… ✓ (7m 6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -E "^test r…
+  (interrupted)
+
