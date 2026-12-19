@@ -130,16 +130,38 @@ pub(crate) fn simple_commands_as_run(cmd: &str) -> Vec<(String, bool)> {
 /// destination source)`, nested ones (`$(…)`, `( … )`, backticks, a
 /// heredoc's `> path`) included. Only the first destination node: the grammar
 /// gives a redirect every following word, bash only the next. The tree is
-/// read leniently, as the only caller adds refusals.
-pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(String, String)> {
+/// read leniently, as the only callers add refusals. Ninth slice: each is
+/// `(descriptor, operator, destination)`. The grammar has no `<>`: `3<>f`
+/// parses as `<` with an ERROR `>` inside, `<>f` as an ERROR `<` before a
+/// `>` redirect; both come back as `<>`.
+pub(crate) fn redirect_destinations(cmd: &str) -> Vec<(Option<String>, String, String)> {
     let mut out = Vec::new();
     let _ = walk_tree(cmd, &["file_redirect"], true, &mut |_, node| {
         let text = |n: tree_sitter::Node| n.utf8_text(cmd.as_bytes()).ok().map(str::to_string);
         let mut cursor = node.walk();
         let op = node.children(&mut cursor).find(|c| !c.is_named());
+        let error_is = |n: Option<tree_sitter::Node>, s: &str| {
+            n.is_some_and(|e| e.kind() == "ERROR" && text(e).as_deref() == Some(s))
+        };
+        let fd = node.child_by_field_name("descriptor");
+        let adjacent = |a: tree_sitter::Node, b: tree_sitter::Node| a.end_byte() == b.start_byte();
+        let op = op.and_then(|op| {
+            let inner = op
+                .next_sibling()
+                .is_some_and(|e| error_is(Some(e), ">") && adjacent(op, e));
+            let before = fd.is_none()
+                && node
+                    .prev_sibling()
+                    .is_some_and(|e| error_is(Some(e), "<") && adjacent(e, node));
+            let op = text(op)?;
+            Some(match (op.as_str(), inner || before) {
+                ("<", true) | (">", true) => "<>".to_string(),
+                _ => op,
+            })
+        });
         let dest = node.child_by_field_name("destination");
-        if let (Some(op), Some(dest)) = (op.and_then(text), dest.and_then(text)) {
-            out.push((op, dest));
+        if let (Some(op), Some(dest)) = (op, dest.and_then(text)) {
+            out.push((fd.and_then(text), op, dest));
         }
     });
     out

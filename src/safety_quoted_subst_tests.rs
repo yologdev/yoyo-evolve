@@ -122,7 +122,7 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     use super::SAFETY_CHECKS;
     let re = regex::Regex::new(r#"analyze_bash_command\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#).unwrap();
     // #1202 step 3: the rm, git-force, crontab, firewall, systemctl-mask,
-    // permission-change and file-overwrite families left
+    // permission-change, file-overwrite and fd-redirect families left
     // SAFETY_CHECKS for the argv check; each stays a census member after
     // it, in this order, keyed by its reason's opening words (git's reasons
     // share none, so it takes the rest; the permission family is keyed by its
@@ -135,6 +135,7 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
         "Masking system service",
         "Recursive permission change",
         "File overwrite",
+        "File-descriptor manipulation",
     ];
     let argv_git = SAFETY_CHECKS.len() + 1;
     let mut trig: Vec<Option<String>> = vec![None; SAFETY_CHECKS.len() + ARGV_FAMILIES.len()];

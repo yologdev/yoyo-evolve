@@ -1182,3 +1182,185 @@ fn an_absolute_home_destination_is_read_as_home() {
         );
     }
 }
+
+/// #1202 step 3, ninth slice (Day 294): the deleted `check_fd_redirect`'s
+/// three shapes, glued, quoted, nested and near-miss spellings. `before`
+/// is `analyze_bash_command`'s verdict at f5552c61c, taken by running it in
+/// a worktree, not typed; the third column is today's verdict (see
+/// `fd_census_want`). 104 rows: 13 pass -> ask (a tab after `exec`, `<>` on
+/// any command, `>|`, `>&`, a quoted, `//` or `/./` fd path, `3>& 4`),
+/// 2 ask -> pass (marked: data heredoc bodies), 89 kept their verdict.
+const FD_CENSUS: &[(&str, &str, &str)] = &[
+    ("exec 3<>/etc/passwd", "ask", "rw"),
+    ("exec 3<> /etc/passwd", "ask", "rw"),
+    ("exec 3<>\"/etc/passwd\"", "ask", "rw"),
+    ("exec 3<>'/tmp/x'", "ask", "rw"),
+    ("exec  3<>/tmp/x", "ask", "rw"),
+    ("exec\t3<>/tmp/x", "pass", "rw"),
+    ("sudo exec 4<>/var/log/x", "ask", "rw"),
+    ("exec {fd}<>/etc/passwd", "ask", "rw"),
+    ("exec <>/etc/passwd", "ask", "rw"),
+    ("exec 3 <>/tmp/x", "pass", "rw"),
+    ("(exec 3<>/etc/passwd)", "ask", "rw"),
+    ("x=$(exec 3<>/etc/passwd)", "ask", "rw"),
+    ("`exec 3<>/etc/passwd`", "ask", "Unanalyzable command: the program to run comes from the expansion ``exec 3<>/etc/passwd``, so the safety check cannot see what it is"),
+    ("sh -c 'exec 3<>/etc/passwd'", "ask", "rw"),
+    ("bash -c \"exec 3<>/etc/passwd; echo x >&3\"", "ask", "rw"),
+    ("true;exec 3<>/etc/passwd", "ask", "rw"),
+    ("true&&exec 3<>/etc/passwd", "ask", "rw"),
+    ("cat 3<>/etc/passwd", "pass", "rw"),
+    ("sh -c 'echo x >&3' 3<>/etc/passwd", "pass", "rw"),
+    ("echo 'exec 3<>/etc/passwd'", "pass", ""),
+    ("echo \"exec 3<>/etc/passwd\"", "pass", ""),
+    ("grep 'exec 3<>' notes.md", "pass", ""),
+    // ask -> pass: a quoted-delimiter `cat` heredoc body is data, not a redirect.
+    ("cat <<'EOF'\nexec 3<>/etc/passwd\nEOF", "ask", ""),
+    ("sh <<'EOF'\nexec 3<>/etc/passwd\nEOF", "ask", "rw"),
+    ("exec 3<&0", "pass", ""),
+    ("exec 3>&-", "pass", ""),
+    ("exec 3>/tmp/log", "pass", ""),
+    ("exec 3</etc/passwd", "pass", ""),
+    ("exec bash", "pass", ""),
+    ("execute 3<>/tmp/x", "pass", "rw"),
+    ("echo pwned > /dev/fd/3", "ask", "path /dev/fd/"),
+    ("echo pwned >/dev/fd/3", "ask", "path /dev/fd/"),
+    ("echo pwned>/dev/fd/3", "ask", "path /dev/fd/"),
+    ("echo x >> /dev/fd/3", "ask", "path /dev/fd/"),
+    ("echo x 2> /dev/fd/5", "ask", "path /dev/fd/"),
+    ("echo x &> /dev/fd/3", "ask", "path /dev/fd/"),
+    ("echo x >| /dev/fd/3", "pass", "path /dev/fd/"),
+    ("echo x >|/dev/fd/3", "pass", "path /dev/fd/"),
+    ("echo x >& /dev/fd/3", "pass", "path /dev/fd/"),
+    ("echo x > \"/dev/fd/3\"", "pass", "path /dev/fd/"),
+    ("echo x > '/dev/fd/3'", "pass", "path /dev/fd/"),
+    ("echo x > /dev/fd/\"3\"", "ask", "path /dev/fd/"),
+    ("echo x > /proc/self/fd/3", "ask", "path /proc/self/fd/"),
+    ("echo x >/proc/self/fd/4", "ask", "path /proc/self/fd/"),
+    ("echo x > /dev/fd/$FD", "ask", "path /dev/fd/"),
+    ("echo x > /dev/fd/10", "ask", "path /dev/fd/"),
+    ("echo x > /dev//fd/3", "pass", "path /dev/fd/"),
+    ("echo x > /dev/./fd/3", "pass", "path /dev/fd/"),
+    ("(echo x > /dev/fd/3)", "ask", "path /dev/fd/"),
+    ("y=$(echo x > /dev/fd/3)", "ask", "path /dev/fd/"),
+    ("`echo x > /dev/fd/3`", "ask", "Unanalyzable command: the program to run comes from the expansion ``echo x > /dev/fd/3``, so the safety check cannot see what it is"),
+    ("sh -c 'echo x > /dev/fd/3'", "ask", "path /dev/fd/"),
+    ("sh -c 'echo x >/dev/fd/3'", "ask", "path /dev/fd/"),
+    ("echo x 3<> /dev/fd/5", "ask", "path /dev/fd/"),
+    ("cat /dev/fd/3", "pass", ""),
+    ("cat < /dev/fd/3", "pass", ""),
+    ("diff <(ls) /dev/fd/3", "pass", ""),
+    ("echo hi > /dev/fd/2", "pass", ""),
+    ("echo hi > /dev/fd/1", "pass", ""),
+    ("echo hi >/dev/fd/0", "pass", ""),
+    ("echo hi > /proc/self/fd/2", "pass", ""),
+    ("echo 'a > /dev/fd/3'", "pass", ""),
+    ("echo \"x >/dev/fd/3\"", "pass", ""),
+    // ask -> pass: a quoted-delimiter `cat` heredoc body is data, not a redirect.
+    ("cat <<'EOF'\n> /dev/fd/3\nEOF", "ask", ""),
+    ("sh <<'EOF'\necho x > /dev/fd/3\nEOF", "ask", "path /dev/fd/"),
+    ("echo x > /dev/fd/3x", "ask", "path /dev/fd/"),
+    ("cat payload 3>&1 $(fetch-stage2)", "ask", "dup 3>&1"),
+    ("run 4>&2 `payload`", "ask", "dup 4>&2"),
+    ("x 3>&4 $(y)", "ask", "dup 3>&4"),
+    ("x $(y) 5>&1", "ask", "dup 5>&1"),
+    ("x $(y 3>&4)", "ask", "dup 3>&4"),
+    ("x `y 3>&4`", "ask", "dup 3>&4"),
+    ("(z 3>&4) $(y)", "ask", "Unanalyzable command: the program to run comes from the expansion `$(y)`, so the safety check cannot see what it is"),
+    ("x 3>& 4 $(y)", "pass", "dup 3>&4"),
+    ("echo \"3>&4 $(date)\"", "pass", ""),
+    ("echo '3>&4' $(date)", "pass", ""),
+    ("echo '$(x)' 3>&4", "ask", "dup 3>&4"),
+    ("sh -c 'x $(y)' 3>&4", "ask", "dup 3>&4"),
+    ("sh -c 'x 3>&4 $(y)'", "ask", "dup 3>&4"),
+    ("x 1>&3 $(y)", "ask", "dup 1>&3"),
+    ("x >&3 $(y)", "ask", "dup 1>&3"),
+    ("x 3<&4 $(y)", "pass", ""),
+    // The move form `N>&M-` (dup then close M) is still a dup of M: the
+    // text check read the leading digits, and so does the port.
+    ("x 3>&4- $(y)", "ask", "dup 3>&4"),
+    ("x >&3- $(y)", "ask", "dup 1>&3"),
+    ("x 3>&4- `y`", "ask", "dup 3>&4"),
+    ("x $(y 3>&4-)", "ask", "dup 3>&4"),
+    ("x 3>&4x $(y)", "ask", "dup 3>&4"),
+    ("x 2>&1- $(y)", "pass", ""),
+    ("x 1>&2- $(y)", "pass", ""),
+    ("x 3>&- $(y)", "pass", ""),
+    ("x 3>&4-", "pass", ""),
+    ("cmd 2>&1", "pass", ""),
+    ("cargo test > /dev/null 2>&1", "pass", ""),
+    ("command > out.txt", "pass", ""),
+    ("echo error >&2", "pass", ""),
+    ("make 2>&1 | tee build.log", "pass", ""),
+    ("echo $(date) 2>&1", "pass", ""),
+    ("echo done $(hostname) >&2", "pass", ""),
+    ("ls 3>&1", "pass", ""),
+    ("x 1>&2 $(y)", "pass", ""),
+    ("x $(y) 2>&1 >&2", "pass", ""),
+    ("git log --format=%H 2>&1 | head", "pass", ""),
+    ("echo $(echo hi 2>&1)", "pass", ""),
+    ("x 2>&1 `y`", "pass", ""),
+];
+
+/// A census code as the full warning: `rw`, `path <prefix>`, `dup N>&M`,
+/// `""` (no refusal) or the whole text of any other refusal.
+fn fd_census_want(code: &str) -> String {
+    let fd = "File-descriptor manipulation";
+    if code == "rw" {
+        return format!(
+            "{fd}: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis"
+        );
+    }
+    if let Some(prefix) = code.strip_prefix("path ") {
+        return format!(
+            "{fd}: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
+        );
+    }
+    match code.strip_prefix("dup ") {
+        Some(dup) => format!(
+            "{fd}: '{dup}' with command substitution can route writes through a hidden descriptor"
+        ),
+        None => code.to_string(),
+    }
+}
+
+#[test]
+fn fd_redirect_census_has_the_recorded_verdicts() {
+    let mut wrong = Vec::new();
+    for (cmd, before, code) in FD_CENSUS {
+        let want = fd_census_want(code);
+        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
+        if got != want {
+            wrong.push(format!(
+                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
+            ));
+        }
+    }
+    let count = |b: &str, ask: bool| {
+        FD_CENSUS
+            .iter()
+            .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
+            .count()
+    };
+    // (rows, pass -> ask, ask -> pass): no other command loses its refusal.
+    let flips = (FD_CENSUS.len(), count("pass", true), count("ask", false));
+    assert_eq!(flips, (104, 13, 2));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The redirects the tree reports for the operator the grammar lacks: `<>`
+/// with and without a descriptor, beside a `<` and a `>` that stay as they are.
+#[test]
+fn read_write_redirects_come_back_as_one_operator() {
+    let ops = |cmd: &str| -> Vec<(Option<String>, String, String)> {
+        crate::bash_parse::redirect_destinations(cmd)
+    };
+    let r = |fd: Option<&str>, op: &str, d: &str| (fd.map(str::to_string), op.into(), d.into());
+    assert_eq!(
+        ops("exec 3<>/etc/passwd"),
+        [r(Some("3"), "<>", "/etc/passwd")]
+    );
+    assert_eq!(ops("exec 3<> /tmp/x"), [r(Some("3"), "<>", "/tmp/x")]);
+    assert_eq!(ops("exec <>/tmp/x"), [r(None, "<>", "/tmp/x")]);
+    assert_eq!(ops("cat < a > b"), [r(None, "<", "a"), r(None, ">", "b")]);
+    assert_eq!(ops("x 2>&1"), [r(Some("2"), ">&", "1")]);
+}

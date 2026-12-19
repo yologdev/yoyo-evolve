@@ -50,7 +50,6 @@ type SafetyCheck = fn(&str, &str) -> Option<String>;
 /// and append it here.
 const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_oversized_command,
-    check_fd_redirect,
     check_system_commands,
     check_database_destruction,
     check_pipe_from_internet,
@@ -261,106 +260,6 @@ fn oversized_command_reason(cmd: &str) -> Option<String> {
     }
     let counted = cmd.len() - crate::bash_parse::data_heredoc_body_bytes(cmd);
     (counted > MAX_ANALYZABLE_COMMAND_BYTES).then(|| oversized_message(counted, cmd.len()))
-}
-
-/// Check for file-descriptor manipulation forms that can smuggle destructive
-/// writes past pattern-based analysis. Three shapes fail closed:
-///
-/// 1. `exec N<>path` — opens a read-write descriptor on a file; later writes
-///    go through `>&N` and never mention the file, so the pattern list can't
-///    see the real target.
-/// 2. Redirects into `/dev/fd/N` or `/proc/self/fd/N` for N >= 3 (or a
-///    non-numeric fd) — writes through an fd path whose target was set up
-///    earlier. Fds 0–2 are the standard streams (`> /dev/fd/2` ≡ `>&2`) and
-///    stay benign; reading (`cat /dev/fd/3`) is never flagged.
-/// 3. Non-standard fd duplication (`N>&M` other than `2>&1` / `1>&2`)
-///    combined with command substitution — the shape used to route a
-///    substituted command's effect through a hidden descriptor.
-///
-/// Ordinary `2>&1`, `> /dev/null 2>&1`, and `cmd > file` are deliberately NOT
-/// flagged: they're ubiquitous, and a false-positive storm would train users
-/// to ignore the guard entirely (a misfiring guardrail is worse than none).
-fn check_fd_redirect(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // Shape 1: `exec N<>path` (read-write fd open).
-    let mut search_from = 0;
-    while let Some(pos) = cmd[search_from..].find("exec ") {
-        let abs_pos = search_from + pos;
-        if is_at_word_boundary(cmd, abs_pos) {
-            let after = &cmd[abs_pos + 5..];
-            for token in after.split_whitespace() {
-                // Token granularity: digits immediately followed by `<>`
-                // (e.g. `3<>/etc/passwd` or a bare `3<>` before the path).
-                let digits = token.bytes().take_while(|b| b.is_ascii_digit()).count();
-                if digits > 0 && token[digits..].starts_with("<>") {
-                    return Some(
-                        "File-descriptor manipulation: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis".into(),
-                    );
-                }
-            }
-        }
-        search_from = abs_pos + 5;
-    }
-
-    // Shape 2: redirect into /dev/fd/N or /proc/self/fd/N.
-    for prefix in ["/dev/fd/", "/proc/self/fd/"] {
-        let mut from = 0;
-        while let Some(pos) = cmd[from..].find(prefix) {
-            let abs_pos = from + pos;
-            // Only flag when the fd path is a redirect *target*: the nearest
-            // non-space character before it must be `>` (covers `>`, `>>`,
-            // `2>`). A plain read like `cat /dev/fd/3` stays benign.
-            let is_redirect_target = cmd[..abs_pos].trim_end().ends_with('>');
-            if is_redirect_target {
-                let after = &cmd[abs_pos + prefix.len()..];
-                let fd: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                // Fds 0–2 are the standard streams — writing to them is
-                // equivalent to `>&1` / `>&2` and benign. Anything else
-                // (including a non-numeric fd like `$FD`) fails closed.
-                if !matches!(fd.as_str(), "0" | "1" | "2") {
-                    return Some(format!(
-                        "File-descriptor manipulation: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
-                    ));
-                }
-            }
-            from = abs_pos + prefix.len();
-        }
-    }
-
-    // Shape 3: non-standard fd duplication combined with command substitution.
-    // `2>&1` and `1>&2` (incl. bare `>&2` / `>&1`, where the source defaults
-    // to stdout) are exempt — they are everyday stream plumbing.
-    if cmd.contains("$(") || cmd.contains('`') {
-        let bytes = cmd.as_bytes();
-        let mut i = 0;
-        while i + 1 < bytes.len() {
-            if bytes[i] == b'>' && bytes[i + 1] == b'&' {
-                // Source fd: digits immediately before `>` (defaults to 1).
-                let mut start = i;
-                while start > 0 && bytes[start - 1].is_ascii_digit() {
-                    start -= 1;
-                }
-                let src = if start == i { "1" } else { &cmd[start..i] };
-                // Target fd: digits after `&` (must be numeric to be a dup;
-                // `>&file` old-style redirection is handled by other checks).
-                let mut end = i + 2;
-                while end < bytes.len() && bytes[end].is_ascii_digit() {
-                    end += 1;
-                }
-                if end > i + 2 {
-                    let dst = &cmd[i + 2..end];
-                    let is_standard = (src == "2" && dst == "1") || (src == "1" && dst == "2");
-                    if !is_standard {
-                        return Some(format!(
-                            "File-descriptor manipulation: '{src}>&{dst}' with command substitution can route writes through a hidden descriptor"
-                        ));
-                    }
-                }
-            }
-            i += 1;
-        }
-    }
-
-    None
 }
 
 /// #1227: what a recursive rm of `token` wipes if it is a top-level folder
@@ -3331,6 +3230,8 @@ mod tests {
 
     #[test]
     fn test_fd_redirect_fixture_table() {
+        // The fd family's literal trigger for `trigger_per_check` (#1202).
+        assert!(analyze_bash_command("exec 3<>/etc/passwd").is_some());
         // Adversarial shapes that must fail closed: fd manipulation can smuggle
         // destructive writes past pattern-based analysis.
         let flagged = [
