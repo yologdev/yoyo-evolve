@@ -64,7 +64,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_raw_device_write,
     check_history_destruction,
     check_pkill,
-    check_critical_file_permissions,
     check_bare_truncation,
     check_reverse_shell,
     check_find_destruction,
@@ -844,47 +843,6 @@ fn check_pkill(cmd: &str, _cmd_lower: &str) -> Option<String> {
                     "Broad process kill: 'pkill' without a specific target can kill many processes"
                         .into(),
                 );
-            }
-        }
-    }
-
-    None
-}
-
-/// Check for chmod/chown on critical system files (even without -R).
-///
-/// The `chmod -R 777` / `chown -R` family is `argv_checks::permission_reason`
-/// (it was the text check `check_permission_changes` until Day 292).
-/// This catches targeted permission changes on specific sensitive files.
-fn check_critical_file_permissions(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    let critical_files = [
-        "/etc/passwd",
-        "/etc/shadow",
-        "/etc/sudoers",
-        "/etc/ssh/",
-        "/etc/ssl/",
-    ];
-
-    // chmod 000 /etc/passwd, chmod 777 /etc/shadow, etc.
-    if cmd.contains("chmod") {
-        for cf in &critical_files {
-            if cmd.contains(cf) {
-                return Some(format!(
-                    "Permission change on critical file: 'chmod' targeting '{cf}' \
-                     can break system authentication or security"
-                ));
-            }
-        }
-    }
-
-    // chown on critical files (without -R, which is already caught)
-    if cmd.contains("chown") && !cmd.contains("-R") {
-        for cf in &critical_files {
-            if cmd.contains(cf) {
-                return Some(format!(
-                    "Ownership change on critical file: 'chown' targeting '{cf}' \
-                     can break system authentication or security"
-                ));
             }
         }
     }

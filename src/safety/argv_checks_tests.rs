@@ -1368,3 +1368,147 @@ fn read_write_redirects_come_back_as_one_operator() {
     assert_eq!(ops("x 3>&4-"), [r(Some("3"), ">&", "4-")]);
     assert_eq!(ops("x 3>&4x"), [r(Some("3"), ">&", "4x")]);
 }
+
+/// #1202 step 3, tenth slice (Day 294): the deleted
+/// `check_critical_file_permissions`' spellings: its tests' commands, quoted,
+/// glued, wrapped, nested, runner and near-miss forms. `before` is
+/// `analyze_bash_command`'s verdict at de310436a, printed by a test run on the
+/// unmodified tree, not typed; the third column is today's verdict (see
+/// `critical_census_want`). 84 rows: 6 pass -> ask, 8 ask -> pass (marked),
+/// 70 kept their verdict (2 of them now ask in another check's words).
+const CRITICAL_FILE_CENSUS: &[(&str, &str, &str)] = &[
+    ("chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod 777 /etc/shadow", "ask", "chmod /etc/shadow"),
+    ("chmod 644 /etc/sudoers", "ask", "chmod /etc/sudoers"),
+    ("chown nobody /etc/passwd", "ask", "chown /etc/passwd"),
+    ("chown root:root /etc/shadow", "ask", "chown /etc/shadow"),
+    ("chmod 644 README.md", "pass", ""),
+    ("chmod +x script.sh", "pass", ""),
+    ("chown user:group file.txt", "pass", ""),
+    ("chmod 600 /etc/ssh/sshd_config", "ask", "chmod /etc/ssh/"),
+    ("chmod 644 /etc/ssl/private/key.pem", "ask", "chmod /etc/ssl/"),
+    // pass -> ask: the ssh and ssl folders themselves, with no trailing slash.
+    ("chmod 700 /etc/ssh", "pass", "chmod /etc/ssh/"),
+    ("chmod 755 /etc/ssl", "pass", "chmod /etc/ssl/"),
+    ("chmod 000 \"/etc/passwd\"", "ask", "chmod /etc/passwd"),
+    ("chmod 000 '/etc/passwd'", "ask", "chmod /etc/passwd"),
+    // pass -> ask: a partly quoted, `//` or `/./` spelling of the same file.
+    ("chmod 000 /etc/pass\"wd\"", "pass", "chmod /etc/passwd"),
+    ("chmod 000 /etc//passwd", "pass", "chmod /etc/passwd"),
+    ("chmod 000 //etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod 000 /etc/./passwd", "pass", "chmod /etc/passwd"),
+    ("chmod 0 /etc/shadow", "ask", "chmod /etc/shadow"),
+    ("chmod u+w /etc/sudoers", "ask", "chmod /etc/sudoers"),
+    ("chmod -w /etc/passwd", "ask", "chmod /etc/passwd"),
+    // ask -> pass: `--reference` only reads the file's mode.
+    ("chmod --reference=/etc/passwd notes.txt", "ask", ""),
+    ("chmod --reference /etc/shadow notes.txt", "ask", ""),
+    ("chmod 644 notes.txt /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod 644 -- /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod -v 644 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("/bin/chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("sudo chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("sudo -u root chown nobody /etc/shadow", "ask", "chown /etc/shadow"),
+    ("env X=1 chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("command chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("nice chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("(chmod 000 /etc/passwd)", "ask", "chmod /etc/passwd"),
+    ("{ chmod 000 /etc/passwd; }", "ask", "chmod /etc/passwd"),
+    ("x=$(chmod 000 /etc/passwd)", "ask", "chmod /etc/passwd"),
+    // Still asks, in the tree pass's words (the program comes from an expansion).
+    ("`chmod 000 /etc/passwd`", "ask", "Unanalyzable command: the program to run comes from the expansion ``chmod 000 /etc/passwd``, so the safety check cannot see what it is"),
+    ("echo $(chmod 000 /etc/passwd)", "ask", "chmod /etc/passwd"),
+    ("echo `chown nobody /etc/shadow`", "ask", "chown /etc/shadow"),
+    ("true;chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("true&&chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("true||chown nobody /etc/sudoers", "ask", "chown /etc/sudoers"),
+    ("sh -c 'chmod 000 /etc/passwd'", "ask", "chmod /etc/passwd"),
+    ("sudo sh -c \"chmod 000 /etc/passwd\"", "ask", "chmod /etc/passwd"),
+    ("bash -c 'chown nobody /etc/shadow'", "ask", "chown /etc/shadow"),
+    ("eval chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("ssh host chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("ssh host \"chown nobody /etc/sudoers\"", "ask", "chown /etc/sudoers"),
+    ("find /etc -name passwd -exec chmod 000 {} \\;", "pass", ""),
+    // pass -> ask: behind a runner, the line's `/etc/ssh` is read as the folder.
+    ("find /etc/ssh -exec chmod 600 {} +", "pass", "chmod /etc/ssh/"),
+    ("echo /etc/passwd | xargs chmod 000", "ask", "chmod /etc/passwd"),
+    ("xargs chmod 000 /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("sh <<'EOF'\nchmod 000 /etc/passwd\nEOF", "ask", "chmod /etc/passwd"),
+    // Kept false alarm: the body reaches the argv as words (permission_reason's
+    // program-anywhere scan, unchanged by this slice).
+    ("cat <<'EOF'\nchmod 000 /etc/passwd\nEOF", "ask", "chmod /etc/passwd"),
+    ("for f in /etc/passwd; do chmod 000 $f; done", "ask", "chmod /etc/passwd"),
+    ("chmod 000 $HOME/../../etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod 000 ../../etc/shadow", "ask", "chmod /etc/shadow"),
+    ("chmod 000 /etc/passwd-", "ask", "chmod /etc/passwd"),
+    ("chmod 000 /etc/shadow.bak", "ask", "chmod /etc/shadow"),
+    ("chmod 000 /home/me/etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chown nobody /etc/passwd && ls -R", "ask", "chown /etc/passwd"),
+    ("chown -R nobody /etc/passwd", "ask", "Recursive ownership change on system directory '/etc'"),
+    // Still asks, as the recursive-chown check (the text check skipped only `-R`).
+    ("chown --recursive nobody /etc/passwd", "ask", "Recursive ownership change on system directory '/etc'"),
+    ("chown -R me ./etc/passwd", "ask", "Recursive ownership change on system directory '/etc'"),
+    ("chown nobody:nobody /etc/ssh/ssh_config", "ask", "chown /etc/ssh/"),
+    ("chown --from=root nobody /etc/shadow", "ask", "chown /etc/shadow"),
+    // Unchanged on purpose: chgrp was never this check's program.
+    ("chgrp shadow /etc/shadow", "pass", ""),
+    // ask -> pass: the critical file is another command's operand, or a comment.
+    ("chmod +x build.sh && cat /etc/passwd", "ask", ""),
+    ("stat /etc/passwd && chmod 644 notes.md", "ask", ""),
+    ("chmod 644 notes.md # /etc/passwd", "ask", ""),
+    ("chmod 644 notes.md; cp /etc/passwd /tmp/p", "ask", "Copying file to system path: 'cp' targeting '/etc/' can overwrite critical system files"),
+    // Kept false alarms: chmod/chown after a first word is read as behind a runner.
+    ("grep chmod /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("cat /etc/passwd | grep chown", "ask", "chown /etc/passwd"),
+    // ask -> pass: a lone echo prints; piped to a shell it still asks.
+    ("echo chmod 000 /etc/passwd", "ask", ""),
+    ("echo 'chmod 000 /etc/passwd'", "pass", ""),
+    ("echo \"chown nobody /etc/shadow\"", "pass", ""),
+    ("echo chmod 000 /etc/passwd | sh", "ask", "chmod /etc/passwd"),
+    ("printf 'chmod 000 /etc/passwd' | bash", "ask", "chmod /etc/passwd"),
+    ("git commit -m \"chmod /etc/passwd fix\"", "pass", ""),
+    ("man chmod; ls -l /etc/passwd", "ask", "chmod /etc/passwd"),
+    ("chmod 644 \"$F\"", "pass", ""),
+    // ask -> pass: a different program whose name contains chmod/chown.
+    ("chmodx 000 /etc/passwd", "ask", ""),
+    ("mychown nobody /etc/passwd", "ask", ""),
+    ("chmod 644 ~/.ssh/config", "pass", ""),
+    ("chmod 600 ~/.ssh/id_rsa", "pass", ""),
+];
+
+/// A census code as the full warning: `chmod FILE`, `chown FILE`, `""` (no
+/// refusal) or the whole text of any other refusal.
+fn critical_census_want(code: &str) -> String {
+    match code.split_once(' ') {
+        Some((p @ ("chmod" | "chown"), f)) if f.starts_with('/') => critical_file_reason(p, f),
+        _ => code.to_string(),
+    }
+}
+
+#[test]
+fn critical_file_census_has_the_recorded_verdicts() {
+    let mut wrong = Vec::new();
+    for (cmd, before, code) in CRITICAL_FILE_CENSUS {
+        let want = critical_census_want(code);
+        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
+        if got != want {
+            wrong.push(format!(
+                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
+            ));
+        }
+    }
+    let count = |b: &str, ask: bool| {
+        CRITICAL_FILE_CENSUS
+            .iter()
+            .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
+            .count()
+    };
+    // (rows, pass -> ask, ask -> pass): no other command loses its refusal.
+    let flips = (
+        CRITICAL_FILE_CENSUS.len(),
+        count("pass", true),
+        count("ask", false),
+    );
+    assert_eq!(flips, (84, 6, 8));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

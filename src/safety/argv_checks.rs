@@ -506,20 +506,82 @@ fn permission_reason(argv: &[String], cmd: &str) -> Option<String> {
         // No operand, or `{}`: xargs or find supplies the files (the runner
         // may already be stepped over, as `xargs` is), so read the line too.
         let from_line = k > 0 || args.files.is_empty() || args.files.contains(&"{}");
+        let line = || -> Vec<&str> {
+            cmd.split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
+                .filter(|w| !w.is_empty())
+                .collect()
+        };
+        // Tenth slice: an operand expanded at run time (`for f in /etc/passwd;
+        // do chmod 000 $f`) may be a critical file named elsewhere on the line.
+        let critical = match from_line || args.files.iter().any(|f| f.contains('$')) {
+            true => critical_file_among(&line()),
+            false => critical_file_among(&args.files),
+        };
         let paths: Vec<&str> = match from_line {
             false => args.files,
-            true => cmd
-                .split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
-                .filter(|w| !w.is_empty())
-                .collect(),
+            true => line(),
         };
         match chmod {
+            true if critical.is_some() => critical.map(|f| critical_file_reason("chmod", f)),
+            false if !args.recursive && critical.is_some() => {
+                critical.map(|f| critical_file_reason("chown", f))
+            }
             true if !args.first.is_some_and(world_writable_mode) => None,
             true if args.recursive => Some(CHMOD_RECURSIVE_777_REASON.to_string()),
             true => system_dir_among(&paths).map(chmod_777_system_reason),
-            false if args.recursive => system_dir_among(&paths).map(chown_recursive_system_reason),
+            false if args.recursive => system_dir_among(&paths)
+                .map(chown_recursive_system_reason)
+                .or_else(|| critical.map(|f| critical_file_reason("chown", f))),
             false => None,
         }
+    })
+}
+
+/// The deleted `check_critical_file_permissions`' files, in its order (the
+/// first one named is the one the warning reports).
+const CRITICAL_FILES: &[&str] = &[
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/sudoers",
+    "/etc/ssh/",
+    "/etc/ssl/",
+];
+
+/// The deleted text check's two warnings, word for word.
+fn critical_file_reason(program: &str, file: &str) -> String {
+    let change = match program {
+        "chmod" => "Permission",
+        _ => "Ownership",
+    };
+    format!(
+        "{change} change on critical file: '{program}' targeting '{file}' \
+         can break system authentication or security"
+    )
+}
+
+/// #1202 step 3, tenth slice (Day 294): the deleted
+/// `check_critical_file_permissions`, which asked when the line held both
+/// `chmod`/`chown` and a critical file anywhere. Now a file operand (or, as
+/// for [`permission_reason`]'s runners, a word of the line) must name one:
+/// `//`, `/./` and quotes are read as the kernel and the shell read them,
+/// and `/etc/ssh`, `/etc/ssl` with no trailing slash count as their folder.
+/// Kept from the text check: a name anywhere in the path (`/etc/passwd-`,
+/// `../../etc/shadow`), since a backup or a relative climb is the same file.
+fn critical_file_among(paths: &[&str]) -> Option<&'static str> {
+    let normal: Vec<String> = paths
+        .iter()
+        .map(|p| {
+            let mut t = collapse_slashes(p);
+            while t.contains("/./") {
+                t = t.replace("/./", "/");
+            }
+            t
+        })
+        .collect();
+    CRITICAL_FILES.iter().copied().find(|cf| {
+        normal
+            .iter()
+            .any(|t| t.contains(cf) || (cf.ends_with('/') && t.ends_with(cf.trim_end_matches('/'))))
     })
 }
 
