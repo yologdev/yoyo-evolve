@@ -632,6 +632,20 @@ pub fn confirm_file_operation(
             return false;
         }
     }
+    // #1336: the preview, the question, the answer and the save offer hold
+    // the terminal gate, so no spinner frame or `▶` line lands inside them.
+    crate::format::with_terminal_prompt(|| {
+        ask_file_operation(description, path, always_approved, diff_preview)
+    })
+}
+
+/// The drawing half of [`confirm_file_operation`]; runs inside the gate.
+fn ask_file_operation(
+    description: &str,
+    path: &str,
+    always_approved: &Arc<AtomicBool>,
+    diff_preview: Option<&str>,
+) -> bool {
     use std::io::BufRead;
     // Show the diff preview before the confirmation prompt (if available)
     if let Some(diff) = diff_preview {

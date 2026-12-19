@@ -2,6 +2,7 @@
 
 use super::*;
 use std::io::{self, Write};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use yoagent::types::{Content, ToolResult};
@@ -82,6 +83,93 @@ pub fn spinner_frame(tick: usize) -> char {
     SPINNER_FRAMES[tick % SPINNER_FRAMES.len()]
 }
 
+// --- Terminal gate (#1336) ---
+//
+// The thinking spinner is its own tokio task, the `▶` tool line is printed by
+// the event consumer, and a confirm question is printed by the tool's execute,
+// which yoagent starts on its own schedule. Nothing ordered the three, so in
+// about 1 run in 11 the spinner or the `▶` line was drawn into the middle of
+// `⚠ Allow write: …?`. This gate is the one arbiter: a question holds it from
+// the first byte it draws until the answer is read; spinner frames `try_lock`
+// it and skip; the `▶` block takes it. No Ctrl-C or signal path takes it.
+
+/// Held while a confirm question is on screen (and by each spinner frame and
+/// `▶` block for the instant it draws). See [`with_terminal_prompt`].
+static TERMINAL_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// How many questions are open or waiting for the gate. Lets a spinner stop
+/// that finds the gate held tell "a question owns the screen (it already
+/// erased the frame)" from "a frame is being drawn this instant (wait for it)".
+static QUESTIONS_OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Whether a spinner frame is drawn on the current line. Written only under
+/// [`TERMINAL_GATE`].
+static SPINNER_ON_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn lock_terminal_gate() -> std::sync::MutexGuard<'static, ()> {
+    crate::sync_util::lock_or_recover(&TERMINAL_GATE)
+}
+
+/// Erase a spinner frame if one is on screen. Caller holds the gate.
+fn erase_spinner_frame_locked() {
+    if SPINNER_ON_SCREEN.swap(false, Ordering::SeqCst) {
+        write_teardown_clear();
+    }
+}
+
+/// Erase the spinner's frame, if any, without ever waiting on an open
+/// question: a question erases the frame itself when it takes the gate, and
+/// the spinner re-reads its stop flag under the gate before drawing again.
+fn erase_spinner_frame() {
+    loop {
+        if let Some(_gate) = try_terminal_gate() {
+            return erase_spinner_frame_locked();
+        }
+        if QUESTIONS_OPEN.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        // A spinner frame or a `▶` block holds it for microseconds.
+        std::thread::yield_now();
+    }
+}
+
+/// The gate if it is free (a poisoned gate counts as free), else `None`.
+fn try_terminal_gate() -> Option<std::sync::MutexGuard<'static, ()>> {
+    match TERMINAL_GATE.try_lock() {
+        Ok(gate) => Some(gate),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+/// Draw a terminal question and read its answer with the screen to itself:
+/// no spinner frame and no `▶` tool line can be drawn while `ask` runs. Any
+/// spinner frame on the line is erased first, so the question starts clean.
+/// Never call it from a Ctrl-C or signal path, and never nest it.
+pub fn with_terminal_prompt<T>(ask: impl FnOnce() -> T) -> T {
+    QUESTIONS_OPEN.fetch_add(1, Ordering::SeqCst);
+    let gate = lock_terminal_gate();
+    erase_spinner_frame_locked();
+    let answer = ask();
+    drop(gate);
+    QUESTIONS_OPEN.fetch_sub(1, Ordering::SeqCst);
+    answer
+}
+
+/// Hold the gate while drawing a block of tool chrome (the `▶` line and its
+/// preview), so it lands whole before a question or after the answer. Blocks
+/// while a question is open, so an async caller awaits
+/// [`terminal_question_closed`] first (racing it against Ctrl-C).
+pub fn terminal_chrome_guard() -> std::sync::MutexGuard<'static, ()> {
+    lock_terminal_gate()
+}
+
+/// Resolves once no question holds or waits for the gate. Polls, so it can
+/// sit in a `select!` beside Ctrl-C without tying up a worker thread.
+pub async fn terminal_question_closed() {
+    while QUESTIONS_OPEN.load(Ordering::SeqCst) > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
 /// A handle to a running spinner task. Dropping or calling `stop()` cancels it.
 pub struct Spinner {
     cancel: tokio::sync::watch::Sender<bool>,
@@ -117,22 +205,27 @@ impl Spinner {
         let handle = tokio::spawn(async move {
             let mut tick: usize = 0;
             loop {
-                // Check cancellation before printing
-                if *cancel_rx.borrow() {
-                    // Clear the spinner line
-                    eprint!("\r\x1b[K");
-                    break;
+                // #1336: every frame is drawn under the terminal gate, and the
+                // stop flag is re-read under it, so no frame can land inside an
+                // open question or after `stop()` has returned. A held gate
+                // skips the frame rather than waiting.
+                if let Some(_gate) = try_terminal_gate() {
+                    if *cancel_rx.borrow() {
+                        erase_spinner_frame_locked();
+                        break;
+                    }
+                    let frame = spinner_frame(tick);
+                    eprint!("\r{DIM}  {frame} thinking...{RESET}");
+                    let _ = io::stderr().flush();
+                    SPINNER_ON_SCREEN.store(true, Ordering::SeqCst);
                 }
-                let frame = spinner_frame(tick);
-                eprint!("\r{DIM}  {frame} thinking...{RESET}");
                 tick = tick.wrapping_add(1);
 
                 // Wait 100ms or until cancelled
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {}
                     _ = cancel_rx.changed() => {
-                        // Clear the spinner line
-                        eprint!("\r\x1b[K");
+                        erase_spinner_frame();
                         break;
                     }
                 }
@@ -154,7 +247,7 @@ impl Spinner {
     /// to Drop to minimize latency on the critical path.
     pub fn stop(self) {
         let _ = self.cancel.send(true);
-        write_teardown_clear();
+        erase_spinner_frame();
         // Defer handle.abort() to Drop — it interacts with the tokio runtime
         // and doesn't need to complete before the first text token is printed.
         // The cancel signal already ensures the spinner task won't write again.
@@ -164,7 +257,7 @@ impl Spinner {
 impl Drop for Spinner {
     fn drop(&mut self) {
         let _ = self.cancel.send(true);
-        write_teardown_clear();
+        erase_spinner_frame();
         if let Some(handle) = self.handle.take() {
             handle.abort();
         }
@@ -600,14 +693,41 @@ mod tests {
         // teardown sites route through the single shared writer, so the two
         // cannot answer this question differently again. Needle built at
         // runtime so this assertion cannot match itself.
+        // #1336: the Spinner's stop, drop and task-exit erases now go through
+        // `erase_spinner_frame` (under the terminal gate), whose one locked
+        // body calls the shared writer: 2 timer sites + 1 spinner site.
         let src = include_str!("tools.rs");
         let needle = format!("write_{}_clear();", "teardown");
         assert_eq!(
             src.matches(needle.as_str()).count(),
-            4,
-            "expected Spinner::stop/drop and ToolProgressTimer::stop/drop to \
-             share one teardown writer"
+            3,
+            "expected ToolProgressTimer::stop/drop and erase_spinner_frame_locked \
+             to share one teardown writer"
         );
+        let spinner_needle = format!("erase_spinner_{}();", "frame");
+        assert_eq!(
+            src.matches(spinner_needle.as_str()).count(),
+            3,
+            "expected Spinner::stop, Spinner::drop and the spinner task's cancel \
+             arm to erase through the gate"
+        );
+    }
+
+    #[test]
+    fn terminal_prompt_holds_the_gate_and_the_chrome_waits() {
+        // #1336: while a question is open, a spinner frame cannot take the
+        // gate and a stop does not wait for it; after the answer it is free.
+        let held = with_terminal_prompt(|| {
+            let frame_could_draw = try_terminal_gate().is_some();
+            // Must return, not wait for the answer (called through a pointer
+            // so the twins test above counts only the production call sites).
+            let erase: fn() = erase_spinner_frame;
+            erase();
+            (frame_could_draw, QUESTIONS_OPEN.load(Ordering::SeqCst) > 0)
+        });
+        assert_eq!(held, (false, true));
+        let after = try_terminal_gate().is_some();
+        assert!(after, "the gate must be free once the answer is read");
     }
 
     #[test]
