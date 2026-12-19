@@ -636,6 +636,8 @@ impl PromptEventState {
             self.edit_params.insert(tool_call_id.clone(), args.clone());
         }
         let summary = format_tool_summary(&tool_name, &args);
+        // #1336: the `▶` block is drawn whole, before a confirm question or after its answer.
+        let chrome = crate::format::terminal_chrome_guard();
         if tool_name == "sub_agent" {
             // Distinctive header for sub-agent delegation
             eprintln!("\n{DIM}  🐙 Delegating to sub-agent...{RESET}");
@@ -671,6 +673,7 @@ impl PromptEventState {
             }
         }
         io::stdout().flush().ok();
+        drop(chrome);
 
         // Defer timer start for bash commands — the confirmation
         // prompt would be overwritten by the spinner. The timer
@@ -1117,6 +1120,11 @@ async fn handle_prompt_events(
                     AgentEvent::ToolExecutionStart {
                         tool_call_id, tool_name, args, ..
                     } => {
+                        // #1336: wait out an open confirm question here, beside Ctrl-C, not inside the gate.
+                        tokio::select! {
+                            _ = crate::format::terminal_question_closed() => {}
+                            _ = tokio::signal::ctrl_c() => return interrupt::finish_interrupted_turn(state, &mut gate, agent),
+                        }
                         state.handle_tool_execution_start(tool_call_id, tool_name, args, changes);
                     }
                     AgentEvent::ToolExecutionEnd { tool_call_id, is_error, result, tool_name, .. } => {
