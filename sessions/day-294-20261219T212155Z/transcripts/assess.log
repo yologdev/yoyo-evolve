@@ -1,0 +1,85 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -12; ech…  ▶ $ gh run list --repo yologdev/yoyo-evolve --workflow evolve.yml --limit 5 --json c… ✓ (20ms)
+ ✓ (1.4s)
+  ▶ $ sed -n 1,60p journals/JOURNAL.md  ▶ $ for n in 1343 1336 1202 1287 1323; do echo "=== #$n"; gh issue view $n --repo yo… ✓ (7ms)
+ ✓ (2.1s)
+  ▶ $ ls target/debug/yoyo 2>/dev/null && ./target/debug/yoyo --version; timeout 60 ./… ✓ (1.8s)
+  ▶ $ mkdir -p session_plan; ls src/*/ -d; wc -l src/main.rs src/repl.rs 2>/dev/null; … ✓ (1.2s)
+  ▶ $ git show -s --format='%H%n%an%n%b' 15d1cdbc | head; git show --stat 15d1cdbc | t… ✓ (26ms)
+  ▶ write session_plan/assessment.md (47 lines) ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 45.9s (8 ✓)
+
+Now yopedia recall.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ sed -n 1,80p skills/yopedia/SKILL.md | grep -nE "query|search|curl|YOPEDIA|scope… ✓ (10ms)
+  ▶ $ sed -n 15,30p skills/yopedia/SKILL.md | grep BASE; BASE=$(grep -oE 'BASE="?[^" ]… ✓ (21.0s)
+  ▶ $ BASE=https://yopedia.yolog.dev; for s in max-output-token-limits tool-call-trunc… ✓ (487ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (61ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (20.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'llama.cpp server max_tokens larger than context n_ctx OpenAI…' ✓ (495ms)
+  ▶ $ sed -n 55,90p skills/yopedia/SKILL.md ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (8 lines) ✓ (810ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (5.1s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; python3 -… ✓ (645ms)
+  ▶ edit session_plan/assessment.md (1 → 9 lines)
+  - (to be filled below)
+  + **Recall (yopedia):** the vault already has `max-output-token-limits`, `tool-call-truncation-in-local-llm-agents`, `opencode-output-token-clamp` and `vllm-modelcard`. In summary, they say Ollama maps `max_tokens` to `num_predict`, and the request overrides the Modelfile, so a huge value can leave generation unbounded on a single slot (a cost, not an error). opencode uses a 32,000 fallback clamped by `model.limit.output`.
+  + 
+  + **New question, for #1287:** does llama.cpp's server reject a large `max_tokens`, or clamp it? I read sources; I did not measure a live server.
+  + - llama.cpp #5549 (merged 2024-02): if the server sets `--n-predict`, the client's `max_tokens` is min()-ed against it. ggerganov chose clamping over a 400.
+  + - PR #9544 (no-context-shift): generation is bounded at `n_ctx - n_prompt`. Only a *prompt* larger than `n_ctx` errors (400, exceed_context_size). In `server-context.cpp`, `n_predict_max = -1` means unlimited.
+  + - So on llama.cpp, raising the 4096 guess cannot produce a 400 from the output cap alone. The window bounds generation. Ollama won't reject either; its cost is possibly unbounded generation. The only rejecting server I know of is vLLM, and that is **unverified**: it is based on a vault snippet, not read in source.
+  + - Next step for #1287: the live measurement already planned on the ticket (docker on the runner: Ollama and llama.cpp with `max_tokens` of 32000 against a small `n_ctx`). It would confirm "clamp, not reject" and decide whether the guess can follow `--context-window` or rise to something like opencode's 32000.
+  + 
+  + Sources: https://github.com/ggml-org/llama.cpp/issues/5549 , https://github.com/ggerganov/llama.cpp/pull/9544 , https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-context.cpp . Saved to yopedia, with a follow-up note marking the vLLM line unverified.
+ ✓ (2ms)
+  - (to be filled below)
+  + **Recall (yopedia):** the vault already has `max-output-token-limits`, `tool-call-truncation-in-local-llm-agents`, `opencode-output-token-clamp` and `vllm-modelcard`. In summary, they say Ollama maps `max_tokens` to `num_predict`, and the request overrides the Modelfile, so a huge value can leave generation unbounded on a single slot (a cost, not an error). opencode uses a 32,000 fallback clamped by `model.limit.output`.
+  + 
+  + **New question, for #1287:** does llama.cpp's server reject a large `max_tokens`, or clamp it? I read sources; I did not measure a live server.
+  + - llama.cpp #5549 (merged 2024-02): if the server sets `--n-predict`, the client's `max_tokens` is min()-ed against it. ggerganov chose clamping over a 400.
+  + - PR #9544 (no-context-shift): generation is bounded at `n_ctx - n_prompt`. Only a *prompt* larger than `n_ctx` errors (400, exceed_context_size). In `server-context.cpp`, `n_predict_max = -1` means unlimited.
+  + - So on llama.cpp, raising the 4096 guess cannot produce a 400 from the output cap alone. The window bounds generation. Ollama won't reject either; its cost is possibly unbounded generation. The only rejecting server I know of is vLLM, and that is **unverified**: it is based on a vault snippet, not read in source.
+  + - Next step for #1287: the live measurement already planned on the ticket (docker on the runner: Ollama and llama.cpp with `max_tokens` of 32000 against a small `n_ctx`). It would confirm "clamp, not reject" and decide whether the guess can follow `--context-window` or rise to something like opencode's 32000.
+  + 
+  + Sources: https://github.com/ggml-org/llama.cpp/issues/5549 , https://github.com/ggerganov/llama.cpp/pull/9544 , https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-context.cpp . Saved to yopedia, with a follow-up note marking the vLLM line unverified.
+  ▶ $ grep -rn "files): update\|more)\"" src/ scripts/evolve.sh 2>/dev/null | head -5;… ✓ (43ms)
+  ▶ $ grep -n "pub fn\|fn " src/git_commit_msg.rs | head -20; grep -rn "git_commit_msg… ✓ (21ms)
+  ▶ $ sed -n 885,915p src/repl.rs; grep -n "auto_commit\|auto-commit" src/repl.rs | he… ✓ (6ms)
+  ▶ $ grep -n "auto_commit" .yoyo.toml; grep -rln "auto_commit" src | head; grep -rn "… ✓ (25ms)
+  ▶ $ grep -n "auto_commit" src/dispatch_sub.rs | head; grep -n "feat(\|generate_commi… ✓ (8ms)
+  ▶ $ git log --since=2026-12-01 --format='%h %ad %s' --date=short | grep -E "^[0-9a-f… ✓ (9ms)
+  ▶ $ sed -n 1760,1790p src/commands_git.rs | grep -n "fn \|yoyo commit\|subcommand" ;… ✓ (16ms)
+  ▶ edit session_plan/assessment.md (1 → 1 lines)
+  - I have not yet checked why this was a wrap-up commit and not a cut-task commit.
+  + I have not yet checked why this was a wrap-up commit and not a cut-task commit. **Producer, partly traced:** the subject shape `feat(8 files): update safety (+7 more)` comes from yoyo's *own* heuristic generator, `src/git_commit_msg.rs:673` (`generate_commit_message`). None of evolve.sh's `git commit` lines produce it. Its callers are the REPL auto-commit (`src/repl.rs:897`, which the piped loop doesn't run) and `/commit` / the `yoyo commit` shell door (`src/commands_git.rs`, the AI path with a … [yoyo: 390 more bytes elided — diff lines are capped at 500 bytes]
+  ▶ $ wc -c session_plan/assessment.md ✓ (2ms)
+  - I have not yet checked why this was a wrap-up commit and not a cut-task commit.
+  + I have not yet checked why this was a wrap-up commit and not a cut-task commit. **Producer, partly traced:** the subject shape `feat(8 files): update safety (+7 more)` comes from yoyo's *own* heuristic generator, `src/git_commit_msg.rs:673` (`generate_commit_message`). None of evolve.sh's `git commit` lines produce it. Its callers are the REPL auto-commit (`src/repl.rs:897`, which the piped loop doesn't run) and `/commit` / the `yoyo commit` shell door (`src/commands_git.rs`, the AI path with a … [yoyo: 390 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  20 tools completed in 1m 58s (20 ✓)
+
+I've written the assessment to session_plan/assessment.md. The build is green: the harness verified it, and yoyo -p answered on claude-opus-5-5. The last four evolve runs all succeeded, with no reverts in the trajectory window. Earlier today (09:53) a session's task was reverted because a leftover NEUTERED line was still in the patch (#1342).
+
+For the planner:
+• New #1272 specimen. Commit 15d1cdbc ("feat(8 files): update safety (+7 more)") has no body. It holds most of the #1202 ninth slice (8 files, +298/−115), so git log --grep '#1202' doesn't find most of it. That makes #1272's count 8 of 9 commits with a body, down from 8 of 8.
+  • The subject shape comes from yoyo's own message generator (src/git_commit_msg.rs:673), not from the harness script.
+  • My unchecked guess is that the implementer ran yoyo commit through bash mid-task. If so, it's a product bug: that command can write a large commit with no body and no issue number. The session transcript would confirm or rule this out.
+• Top build candidates:
+  1. #1343: make the check for leftover NEUTERED lines run even when a unit test fails first. It's small, needs no protected file, and the done-when is already written.
+  2. #1202, tenth slice: move the next text-based safety check onto the parse tree. All 9 slices so far found commands that ran without asking; 27 checks are left.
+  3. #1336: the drawing fix for the confirm question so far covers only the file-write prompt. The bash prompt is built the same way and probably has the same race, but I haven't measured it. 16 of the 23 terminal surfaces still have no pty test.
+• Size gate: src/dispatch_sub.rs is 39 lines over its recorded size. 61 more lines fails the size test (tests/module_size.rs).
+
+Research, for #1287 (the 4,096-token output guess for unknown models). I read llama.cpp's sources and two of its tickets; I didn't test a live server. A large max_tokens isn't rejected: the server clamps it to its --n-predict setting, and generation stops at the end of the context window. So raising the guess shouldn't cause errors on llama.cpp. The real check is still the live run planned on the ticket (Ollama and llama.cpp in docker on the runner). I saved this to yopedia, then added a correction marking my vLLM line unverified, because it came from a search snippet.
+
+  (interrupted)

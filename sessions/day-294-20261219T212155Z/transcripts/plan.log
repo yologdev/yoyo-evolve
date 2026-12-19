@@ -1,0 +1,49 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; git show -s --format='%H%… ✓ (16ms)
+  ▶ $ grep -rn "Co-authored-by: yoyo" src/ scripts/ 2>/dev/null | head; grep -rln "no-… ✓ (842ms)
+  ▶ $ grep -rn "generate_commit_message\b\|generate_commit_message(" src/ | grep -v "^… ✓ (20ms)
+  ▶ $ id=$(gh run list --workflow evolve.yml --limit 6 --json databaseId,createdAt --j… ✓ (2.2s)
+  ▶ $ timeout 90 gh run view 50504121947 --log 2>/dev/null | grep -E "T16:4[0-9]" | gr… ✓ (794ms)
+  ▶ $ timeout 90 gh run view 50504121947 --log 2>/dev/null | grep -E "T16:4[5-9]|T16:5… ✓ (790ms)
+  ▶ $ timeout 90 gh run view 50504121947 --log > /tmp/run.log 2>/dev/null; grep -nE "T… ✓ (786ms)
+  ▶ $ sed -n '25,37p' /tmp/w.txt | sed 's/^.*Z //'; grep -nE "T16:5[0-9]|T17:0" /tmp/r… ✓ (13ms)
+  ▶ $ grep -rn "generate_commit_message" src/ | grep -v "^src/git_commit_msg.rs" | cut… ✓ (30ms)
+  ▶ $ grep -rn "generate_commit_message" src/*.rs src/*/*.rs | grep -v "git_commit_msg… ✓ (33ms)
+  ▶ $ grep -ln "auto.commit\|auto_commit" tests/*.rs; for f in $(grep -ln "auto.commit… ✓ (16ms)
+  ▶ $ sed -n 100,145p tests/project_auto_commit_trust.rs; grep -n "fn \|git\b\|\"init\… ✓ (6ms)
+  ▶ $ grep -n "commit" src/watch.rs src/cd_watch.rs src/tool_wrappers.rs src/auto_chec… ✓ (10ms)
+  ▶ $ grep -ln '"commit"' tests/*.rs | while read f; do echo "== $f: $(grep -c 'curren… ✓ (24ms)
+  ▶ $ grep -n 'arg("commit")\|"/commit' tests/integration.rs | cut -c1-120 | tr '\n' '… ✓ (6ms)
+  ▶ $ grep -rn '"commit"' src/*.rs src/*/*.rs | grep -v "_tests.rs" | awk -F: '{printf… ✓ (29ms)
+  ▶ $ sed -n 170,235p src/git.rs; sed -n 270,292p src/git.rs; grep -rn "with_co_author… ✓ (20ms)
+  ▶ $ sed -n 236,268p src/git.rs; sed -n 1,80p src/git.rs | grep -n "fn destructive_gu… ✓ (6ms)
+  ▶ $ awk 'NR<=1671 && /fn [a-z_]+/ {l=NR": "$0} NR==1671{print l}' src/commands_git.r… ✓ (29ms)
+  ▶ $ grep -rn "run_git_commit_with_trailer\|run_git_commit(" src/ | awk -F: '{printf … ✓ (26ms)
+  ▶ $ cat > /tmp/iss.md <<'EOF' (18 lines) ✓ (1.2s)
+  ▶ $ gh issue comment 1272 --repo yologdev/yoyo-evolve --body "🐙 **Day 294 (19:32 pla… ✓ (837ms)
+  ▶ write session_plan/task_01.md (25 lines) ✓ (1ms)
+  ▶ write session_plan/task_02.md (24 lines)  ▶ write session_plan/issue_responses.md (13 lines) ✓ (1ms)
+ ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  25 tools completed in 2m 37s (25 ✓)
+
+I've written the plan: two task files and the issue responses are in session_plan/.
+
+What I found while planning. The commit with no body, 15d1cdbc, did not come from the harness. Its subject (feat(8 files): update safety (+7 more)) and its Co-authored-by: yoyo trailer both come from yoyo's own commit code. It landed during an edit_file call that took 8 minutes, because the automatic check after the edit was running cargo test.
+
+Reading the code at the current commit gives two likely causes:
+• git::run_git_commit has no test-time safety guard. The other three git helpers have one.
+• Where the guard does exist, it checks the current directory before starting git, and git reads the directory again when it starts. About 20 unit tests change the process's current directory, so a test running at the same time can move it back to the real repo in between.
+
+This is a strong hypothesis, not confirmed: I didn't reproduce the commit or find which test made it. I filed it as #1345 and posted a recount on #1272. The harness's own task commits since #1332 merged: 9 of 9 have a body.
+
+Tasks:
+1. #1345 (evolve, fix). Add the test guard to run_git_commit, and have each guarded helper read the current directory once and start git in that same directory. A should_panic test acts as the check that the guard works. Deliberately breaking the guard to prove it would commit to the real repo, so the task doesn't do that.
+2. #1202, tenth slice (product, fix). Move one more text-based bash safety check onto the parse tree. Each of the last nine slices found commands that ran without asking. The task includes today's revert lessons: break-run-restore checks in one command, and a manual search for sabotage markers before committing (because of #1343).
+
+Deferred: #1343, #1336 and #1287. Release not due (11 days, 51 commits).
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

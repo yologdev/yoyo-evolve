@@ -1,0 +1,230 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -5 && git stat…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "SAFETY_CHECKS" src/safe… ✓ (9ms)
+ ✓ (978ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,130p src/safety.rs && … ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,200p src/safety/argv_ch… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^fn \|^pub\|^const\|^pu… ✓ (8ms)
+  ▶ read src/safety/argv_checks.rs:465..625  ▶ read src/safety/argv_checks.rs:176..186 ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "Permission change on c… ✓ (26ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2680,2700p src/safety.rs;… ✓ (8ms)
+  ▶ read src/safety/argv_checks_tests.rs:1180..1380 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "argv_check_command" src… ✓ (13ms)
+  ▶ read src/safety/argv_checks.rs:1095.. ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (91 lines) ✓ (309ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  13 tools completed in 1m 39s (13 ✓)
+
+That heredoc collided with an EOF inside my own command list, and the tail of the list ran as real commands. Checking for damage before anything else:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && stat -c '%a %U:%G %n' /etc/passw… ✓ (13ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ write src/safety/tmp_census_probe.rs (94 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p src/safety.rs | gre… ✓ (4m 9s)
+ ✓ (4m 9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '34a #[cfg(test)]\nmod tm… ✓ (97ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo tmp_print_… ✓ (33.9s)
+  ▶ read /tmp/before.txt ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub(crate) struct Word"… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "struct Word" -A 12 src… ✓ (12ms)
+  ▶ read src/safety/read_only_programs.rs:62..76 ✓ (0ms)
+  ▶ edit src/safety/argv_checks.rs (13 → 25 lines)
+            // No operand, or `{}`: xargs or find supplies the files (the runner
+            // may already be stepped over, as `xargs` is), so read the line too.
+            let from_line = k > 0 || args.files.is_empty() || args.files.contains(&"{}");
+  +         let line = || -> Vec<&str> {
+  +             cmd.split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
+  +                 .filter(|w| !w.is_empty())
+  +                 .collect()
+  +         };
+  +         // Tenth slice: an operand expanded at run time (`for f in /etc/passwd;
+  +         // do chmod 000 $f`) may be a critical file named elsewhere on the line.
+  +         let critical = match from_line || args.files.iter().any(|f| f.contains('$')) {
+  +             true => critical_file_among(&line()),
+  +             false => critical_file_among(&args.files),
+  +         };
+            let paths: Vec<&str> = match from_line {
+                false => args.files,
+  -             true => cmd
+  -                 .split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
+  -                 .filter(|w| !w.is_empty())
+  -                 .collect(),
+  ... (8 more lines)
+  ▶ edit src/safety/argv_checks.rs (5 → 55 lines)
+  -             false if args.recursive => system_dir_among(&paths).map(chown_recursive_system_reason),
+  +             false if args.recursive => system_dir_among(&paths)
+  +                 .map(chown_recursive_system_reason)
+  +                 .or_else(|| critical.map(|f| critical_file_reason("chown", f))),
+                false => None,
+            }
+  +     })
+  + }
+  + 
+  + /// The deleted `check_critical_file_permissions`' files, in its order (the
+  + /// first one named is the one the warning reports).
+  + const CRITICAL_FILES: &[&str] = &[
+  +     "/etc/passwd",
+  +     "/etc/shadow",
+  +     "/etc/sudoers",
+  +     "/etc/ssh/",
+  +     "/etc/ssl/",
+  + ];
+  + 
+  + /// The deleted text check's two warnings, word for word.
+  ... (36 more lines)
+ ✓ (19.8s)
+            // No operand, or `{}`: xargs or find supplies the files (the runner
+            // may already be stepped over, as `xargs` is), so read the line too.
+            let from_line = k > 0 || args.files.is_empty() || args.files.contains(&"{}");
+  +         let line = || -> Vec<&str> {
+  +             cmd.split(|c: char| c.is_whitespace() || ";|&()<>'\"`".contains(c))
+  +                 .filter(|w| !w.is_empty())
+  +                 .collect()
+  +         };
+  ... (13 more lines)
+ ✓ (7m 56s)
+  -             false if args.recursive => system_dir_among(&paths).map(chown_recursive_system_reason),
+  +             false if args.recursive => system_dir_among(&paths)
+  +                 .map(chown_recursive_system_reason)
+  +                 .or_else(|| critical.map(|f| critical_file_reason("chown", f))),
+                false => None,
+            }
+  +     })
+  + }
+  ... (13 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/^pub(super) fn critica… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && end=$(grep -n "^/// Check for ba…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "argv_checks" src/safety… ✓ (4ms)
+ ✓ (16ms)
+  ▶ edit src/safety_git_glued_tests.rs (3 → 4 lines)
+  +         // #1202 step 3, tenth slice (Day 294): critical-file chmod/chown left too.
+            (
+                "critical_file_permissions",
+  -             check_critical_file_permissions,
+  +             |c, _| argv_checks::argv_check_command(c),
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo tmp_print_… ✓ (3m 15s)
+  +         // #1202 step 3, tenth slice (Day 294): critical-file chmod/chown left too.
+            (
+                "critical_file_permissions",
+  -             check_critical_file_permissions,
+  +             |c, _| argv_checks::argv_check_command(c),
+ ✓ (3m 15s)
+
+────────────────────────────────────────────────────────────────────────────────
+  16 tools completed in 17m 10s (16 ✓)
+
+Verdict changes: 6 pass→ask, 8 ask→pass, 2 asks whose wording changed. The cat <<'EOF' data heredoc still asks, which I didn't expect, so I'm checking why before writing it into the census:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "heredoc\|lone_print" sr… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/s… (10 lines) ✓ (35.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (68 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 5s (4 ✓)
+
+Now remove the temporary probe and run the census plus the old tests:
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && rm src/safety/tmp_census_probe.r… ✓ (37.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo glued_cens… ✓ (108ms)
+  ▶ read src/safety_git_glued_tests.rs:274..282 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (36.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 33s (4 ✓)
+
+Green on the targeted tests. Writing the commit message now, before the full run:
+  ╭─ Turn 32 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_2_commit_msg.txt (53 lines) ✓ (1ms)
+
+Positive control, as one atomic mutate→test→restore command: make critical_file_among always return None and expect the census and the old unit test to fail.
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && f=src/safety… (6 lines) ✓ (1m 12s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control: both the census and the old unit test fail by name when the matcher is neutered, then pass after the restore, with 0 markers left. Now the size records and docs:
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "argv_checks\|\"src/safe… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|    ("src/safety.rs", … ✓ (12.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.9s (2 ✓)
+
+Size register passes. Now ARCHITECTURE.md's entries for these files:
+  ╭─ Turn 36 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "ninth slice\|check_fd_r… ✓ (7ms)
+  ▶ read ARCHITECTURE.md:2380..2420 ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "critical file\|/etc/sh… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 560,600p docs/src/configu… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^| Permission changes" … ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 9.9s (5 ✓)
+
+The user doc's "Permission changes" row never mentioned the critical-file case, so I'm adding it there:
+  ╭─ Turn 41 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (13ms)
+  ▶ edit ARCHITECTURE.md (1 → 13 lines)
+    **Remaining for #1202:** 27 `SAFETY_CHECKS` members. Next text check: `check_system_commands`.
+  + 
+  + ### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`, `src/safety_git_glued_tests.rs`) — Day 294 (19:32, Part of #1202 step 3, tenth slice): critical-file chmod/chown read from argv, `check_critical_file_permissions` deleted
+  + 
+  + **Why this one, not `check_system_commands`.** The plan above named `check_system_commands`; this slice took `check_critical_file_permissions` instead because `chmod`/`chown` are default-path commands for every user, and slice 7's `permission_reason` already parses their argv (`OwnerArgs`), so the port needed no new parser.
+  + 
+  + **What it does.** Inside `permission_reason`, `critical_file_among` asks when a file operand names `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`, `/etc/ssh/` or `/etc/ssl/` (`CRITICAL_FILES`, the deleted check's list and order), with the deleted check's two warnings word for word (`critical_file_reason`). `//` and `/./` are collapsed, and `/etc/ssh`, `/etc/ssl` with no trailing slash count as the folder. As in the text check, a name anywhere in the path matches (`/etc/passwd-`, `../../etc/shadow`… [yoyo: 535 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Census** (`CRITICAL_FILE_CENSUS`, 84 rows). The before verdicts are `analyze_bash_command` at de310436a, printed by a temporary test on the unmodified tree, and the third column was generated from the post-port run. Neither was typed. **6 pass → ask:** `chmod 700 /etc/ssh`, `chmod 755 /etc/ssl`, `/etc/pass"wd"`, `/etc//passwd`, `/etc/./passwd`, `find /etc/ssh -exec chmod 600 {} +`. **8 ask → pass:** `--reference=/etc/passwd` and `--reference /etc/shadow` (the file is only read); `chmod +x … [yoyo: 850 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Tests.** `critical_file_census_has_the_recorded_verdicts` (rows plus flip counts `(84, 6, 8)`). `test_analyze_critical_file_permissions` in `src/safety.rs` passes unchanged. The glued census row calls `argv_check_command`, and its count check is now `SAFETY_CHECKS.len() + 7`. **Control** (one atomic mutate→run→restore from a backup copy, `NEUTERED` marker): with `critical_file_among` returning `None`, both the census and `test_analyze_critical_file_permissions` failed by name. After the re… [yoyo: 43 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Remaining for #1202:** 26 `SAFETY_CHECKS` members (including `check_oversized_command` and the indirect-command check). 10 of 10 step-3 slices found commands that ran without asking. Next candidates: `check_pkill` (small, argv-shaped), `check_mv_system_paths`/`check_cp_system_paths` (common commands, shared helper), `check_system_commands`.
+ ✓ (16ms)
+    **Remaining for #1202:** 27 `SAFETY_CHECKS` members. Next text check: `check_system_commands`.
+  + 
+  + ### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`, `src/safety_git_glued_tests.rs`) — Day 294 (19:32, Part of #1202 step 3, tenth slice): critical-file chmod/chown read from argv, `check_critical_file_permissions` deleted
+  + 
+  + **Why this one, not `check_system_commands`.** The plan above named `check_system_commands`; this slice took `check_critical_file_permissions` instead because `chmod`/`chown` are default-path commands for every user, and slice 7's `permission_reason` already parses their argv (`OwnerArgs`), so the port needed no new parser.
+  + 
+  + **What it does.** Inside `permission_reason`, `critical_file_among` asks when a file operand names `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`, `/etc/ssh/` or `/etc/ssl/` (`CRITICAL_FILES`, the deleted check's list and order), with the deleted check's two warnings word for word (`critical_file_reason`). `//` and `/./` are collapsed, and `/etc/ssh`, `/etc/ssl` with no trailing slash count as the folder. As in the text check, a name anywhere in the path matches (`/etc/passwd-`, `../../etc/shadow`… [yoyo: 535 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  ... (5 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16.3s (2 ✓)
+
+Now the full gate:
+  ╭─ Turn 43 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo bu… ✓ (2m 33s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo 2>&1 | gre… ✓ (2m 9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn trigger_per_check" -… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 4m 49s (3 ✓)
+
+The trigger census in safety_quoted_subst_tests.rs keys each family that left SAFETY_CHECKS by its reason's opening words. This slice's family needs its own entry, like every earlier slice added:
+  ╭─ Turn 46 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 165,185p src/safety_quote… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (24 lines) ✓ (35.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl…
+  (interrupted)
+
