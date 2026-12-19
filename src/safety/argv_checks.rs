@@ -990,7 +990,9 @@ fn fd_redirect_reason(cmd: &str) -> Option<String> {
             let src = fd.as_deref().unwrap_or("1");
             // The leading digits, as the text check read them: `4-` (the
             // move form `3>&4-`, dup then close) is still a dup of fd 4.
-            let digits = if dest.bytes().all(|b| b.is_ascii_digit()) { dest.len() } else { 0 }; // NEUTERED POSITIVE CONTROL
+            // `4x` too: the text check flagged a digit-prefixed junk target,
+            // and this slice keeps its verdicts (#1342's five recovered rows).
+            let digits = dest.bytes().take_while(u8::is_ascii_digit).count();
             let dest = &dest[..digits]; // ASCII digits: always a char boundary
             let standard = matches!((src, dest), ("2", "1") | ("1", "2"));
             (op == ">&" && digits > 0 && !standard).then(|| format!(

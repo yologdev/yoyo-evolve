@@ -1363,4 +1363,8 @@ fn read_write_redirects_come_back_as_one_operator() {
     assert_eq!(ops("exec <>/tmp/x"), [r(None, "<>", "/tmp/x")]);
     assert_eq!(ops("cat < a > b"), [r(None, "<", "a"), r(None, ">", "b")]);
     assert_eq!(ops("x 2>&1"), [r(Some("2"), ">&", "1")]);
+    // The move form and a junk suffix reach the dup check whole; it reads
+    // their leading digits, as the deleted text check did (#1342).
+    assert_eq!(ops("x 3>&4-"), [r(Some("3"), ">&", "4-")]);
+    assert_eq!(ops("x 3>&4x"), [r(Some("3"), ">&", "4x")]);
 }
