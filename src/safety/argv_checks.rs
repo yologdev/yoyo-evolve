@@ -118,7 +118,9 @@ enum Found {
 
 fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
     let home = std::env::var("HOME").ok();
-    if let Some(reason) = redirect_overwrite_reason(cmd, home.as_deref()) {
+    let redirect =
+        fd_redirect_reason(cmd).or_else(|| redirect_overwrite_reason(cmd, home.as_deref()));
+    if let Some(reason) = redirect {
         return Some(Found::Match(reason));
     }
     let commands = crate::bash_parse::simple_commands_as_run(cmd);
@@ -937,8 +939,8 @@ const OVERWRITE_OPS: &[&str] = &[">", ">|", "&>", ">&"];
 fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
     crate::bash_parse::redirect_destinations(cmd)
         .iter()
-        .filter(|(op, _)| OVERWRITE_OPS.contains(&op.as_str()))
-        .find_map(|(_, dest)| {
+        .filter(|(_, op, _)| OVERWRITE_OPS.contains(&op.as_str()))
+        .find_map(|(_, _, dest)| {
             destination_spellings(dest, home)?.iter().find_map(|p| {
                 super::SENSITIVE_PATHS
                     .iter()
@@ -946,6 +948,57 @@ fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
                     .map(|s| file_overwrite_reason(s))
             })
         })
+}
+
+/// Operators that write through their destination (`<>` opens it read-write).
+const FD_WRITE_OPS: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
+
+/// #1202 step 3, ninth slice (Day 294): the deleted `check_fd_redirect`,
+/// read from the parse tree's redirects, warnings word for word. The text
+/// check needed `exec ` plus a space, `>` right before the fd path and the
+/// `N>&M` glued, so a tab, `>|`, `>&`, a quoted or `//` path, `3>& 4` and a
+/// `<>` on any command but `exec` ran unasked; a data heredoc's body asked.
+/// Three shapes: a write into `/dev/fd/N` or `/proc/self/fd/N` (N not 0-2,
+/// or not a plain number); any `<>` (a read-write descriptor whose later
+/// writes never name the file); `N>&M` other than `2>&1`/`1>&2` when the
+/// command text holds `$(` or a backtick (raw text, as before: a quoted
+/// `'$(x)'` handed to `sh -c` still runs).
+fn fd_redirect_reason(cmd: &str) -> Option<String> {
+    let substitution = cmd.contains("$(") || cmd.contains('`');
+    let redirects = crate::bash_parse::redirect_destinations(cmd);
+    let into_fd_path = redirects.iter().find_map(|(_, op, dest)| {
+        if !FD_WRITE_OPS.contains(&op.as_str()) {
+            return None;
+        }
+        let path: String = dest.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect();
+        let path = collapse_slashes(&path);
+        let path = path.split('/').filter(|s| *s != ".").collect::<Vec<_>>().join("/");
+        ["/dev/fd/", "/proc/self/fd/"].into_iter().find_map(|prefix| {
+            let fd = path.strip_prefix(prefix)?;
+            (!matches!(fd, "0" | "1" | "2")).then(|| format!(
+                "File-descriptor manipulation: redirect into '{prefix}…' writes through a descriptor whose real target is hidden from analysis"
+            ))
+        })
+    });
+    let read_write = || {
+        redirects.iter().any(|(_, op, _)| op == "<>").then(|| {
+            "File-descriptor manipulation: 'exec N<>file' opens a read-write descriptor that hides later writes from analysis".to_string()
+        })
+    };
+    let duplication = || {
+        redirects.iter().filter(|_| substitution).find_map(|(fd, op, dest)| {
+            let src = fd.as_deref().unwrap_or("1");
+            // The leading digits, as the text check read them: `4-` (the
+            // move form `3>&4-`, dup then close) is still a dup of fd 4.
+            let digits = if dest.bytes().all(|b| b.is_ascii_digit()) { dest.len() } else { 0 }; // NEUTERED POSITIVE CONTROL
+            let dest = &dest[..digits]; // ASCII digits: always a char boundary
+            let standard = matches!((src, dest), ("2", "1") | ("1", "2"));
+            (op == ">&" && digits > 0 && !standard).then(|| format!(
+                "File-descriptor manipulation: '{src}>&{dest}' with command substitution can route writes through a hidden descriptor"
+            ))
+        })
+    };
+    into_fd_path.or_else(read_write).or_else(duplication)
 }
 
 /// The spellings of a destination `SENSITIVE_PATHS` may list it under: as

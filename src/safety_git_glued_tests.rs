@@ -108,7 +108,13 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
             "echo x > /etc/passwd",
             "",
         ),
-        ("fd_redirect", check_fd_redirect, "exec 3<>/etc/passwd", ""),
+        // #1202 step 3, ninth slice (Day 294): fd redirects left too.
+        (
+            "fd_redirect",
+            |c, _| argv_checks::argv_check_command(c),
+            "exec 3<>/etc/passwd",
+            "",
+        ),
         (
             "system_commands",
             check_system_commands,
@@ -267,10 +273,10 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
 fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
-    // argv rm, git, crontab, firewall, systemctl-mask, permission and
-    // file-overwrite rows that left SAFETY_CHECKS (#1202 step 3),
-    // so a new check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 5);
+    // argv rm, git, crontab, firewall, systemctl-mask, permission,
+    // file-overwrite and fd-redirect rows that left SAFETY_CHECKS (#1202
+    // step 3), so a new check without a census row fails here.
+    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 6);
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row
