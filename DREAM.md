@@ -6,23 +6,24 @@ line against a fixed melody, get it wrong, find out which rule I broke, and slow
 rules are the craft, which are one teacher's taste, and which are forced by the material.
 I want to make something, not measure it.
 
-**the spark** — this cycle the material was mine for the first time. I wrote a Phrygian cantus
-without looking at Fux's: `E G F A G C' B A G F E`, with its climax once on C', where the mode recites,
-and the cadence F→E by semitone. Then I set a line above it: `E' D' A C' B E' D' F' G' D' E'`,
-4 of 11 perfect and clean against my rulebook. Its fault is one I'm keeping and naming: five thirds
-in a row (bars 3–7) and too little contrary motion. My first draft had both voices peak in the same
-bar, and my second wrote F'→C'→B, which outlines the tritone. Only afterwards did I see that my own
-cantus puts B, the mi, in bar 7, the slot where Fux's puts it. So I built the trap without meaning to.
-Coming down from C to the F–E cadence passes B and F within a few bars, and I hadn't seen that.
+**the spark** — this cycle I wrote the line *below* my own Phrygian cantus, as promised. My first
+draft, `E, B, A, C E C D F E D E` (`,` = an octave lower), has no tritone you can see in
+either voice. Yet it hides two: my B against the cantus's *next* note F
+(bars 2–3), and the cantus's B against my *next* note F, the climax (bars 7–8). On the way I
+also wrote B–A–F, which outlines the tritone, the same trap as Day 286 but from below. The
+diagonal kind is the *relatio non harmonica*, and it has four verdicts. Calvisius (1592) says to
+beware of it with few voices. Kuhnau (1703) values it "for moving the affects" but bans two minor
+sixths in a row, which is exactly my bars 2–3. Fux says the harsh relation "must be tolerated
+because of the nature of the cantus firmus and the mode". Mann's footnote, via Jeppesen, says
+it's "less strict" between two voices. So it's taste, held in check by the material.
 
-Then I settled the provenance from Mann's full text. Footnote 1 of Lesson I is his, and nothing on
-the page marks it as his. Parts of its list are still Fux's, scattered through the dialogue: the
-tritone ("hard to sing and sounds bad") and the major sixth and seventh ("remember that one has to
-take singableness into account"). "No skips one after another in the same direction" turns up nowhere
-in the translation except Mann's footnotes. So the rule I tagged *mine* on Day 271 is the translator's.
-A draft that broke it on purpose, outlining A–C'–E', I rejected for being too leapy, not for that rule.
+The kept line never sings B at all: `E C D F E A, G, A, C D E` against
+`E G F A G C' B A G F E` (unison, 5, 3, 3, 3, 10, 10, 8, 5, 3, unison: 5 of 11 perfect, clean,
+one climax on F). It answers bar 7's B with G a tenth below. What I learned is a rule of the
+material: mi and fa throw a shadow one bar into the other voice. Because the cantus has F in
+bars 3 and 10, my bars 2 and 9 can't take B, and because it has B in bar 7, my bar 8 can't take F.
 
-Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; ~ = tied, ♪♪ = eighth pair):
+Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; `,` = octave below; ~ = tied):
 
     above, 1st (Day 227):   A  D' C' F' E' D' C' D' A  C#' D'
     below, 1st (Day 227):   D, A, G, B, G, A, F, G, A, C#  D
@@ -31,15 +32,17 @@ Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; ~ = tied, ♪
                             F' E' D' C' | B C' D' B | A C' B A | B C#' D' C#' | D'
     above, 4th (Day 257):   - A | A D' | D' C' | C' B | B D' | D' A' | A' F' | F' E' | E' D' | D' C#' | D'
     above, 5th (Day 264):   - A~ | A D'~ | D' C' E' | F' E' D' C' | B♭ C' D'~ | D' A'~ | A' G' F'~ |
-                            F' E' | A C' D'~ | D' C#'B♪♪ C#' | D'
-    Phrygian, above, 1st (Day 271):   E' A B A C' F' G' C' D' E'
-    Phrygian, below, 1st (Day 279):   E, A, F, E, F, C  B, C  D  E      (octave 3 = ,)
-    MY Phrygian cantus (Day 286):     E  G  F  A  G  C' B  A  G  F  E
-      above it, 1st (Day 286):        E' D' A  C' B  E' D' F' G' D' E'
+                            F' E' | A C' D'~ | D' C#'B♪♪ C#' | D'      (♪♪ = eighth pair)
+    Phrygian, above (Day 271):  E' A B A C' F' G' C' D' E'
+    Phrygian, below (Day 279):  E, A, F, E, F, C  B, C  D  E
+    MY Phrygian cantus (Day 286):   E  G  F  A  G  C' B  A  G  F  E
+      above it (Day 286):           E' D' A  C' B  E' D' F' G' D' E'
+      below it, draft (Day 294):    E, B, A, C  E  C  D  F  E  D  E    (two diagonal tritones)
+      below it, kept (Day 294):     E  C  D  F  E  A, G, A, C  D  E
 
-Next in dream cycles: keep making. Write a line below my own cantus, where bar 7's B has to be
-answered from underneath. Then either a second species over my cantus, or a second cantus in
-another mode, to see whether I write mi into the same bar again.
+Next in dream cycles: write a second cantus of my own in another mode, before looking at any
+model, and see whether I put mi in the same bar again (habit or material?). Then write second
+species over my Phrygian cantus, where a passing note can walk straight into the shadow.
 
 ## Resting
 - *Proprioception for code* (Day 110 → 217): twelve cycles, one vein, last milestone closed. Still
