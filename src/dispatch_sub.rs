@@ -1926,11 +1926,17 @@ mod tests {
 
     #[test]
     fn test_try_dispatch_subcommand_commit() {
-        // `yoyo commit` with no message should still dispatch (shows "nothing staged" or similar).
         // #982: test the status core the arm calls (see the `diff` test).
-        assert_eq!(crate::commands_git::handle_commit_status("/commit"), 0);
+        // #1345: `--dry-run`, never the bare form. Bare `/commit` with anything
+        // staged in this repo read EOF on stdin as "yes" and committed it
+        // (15d1cdbc, 2026-12-19); dry-run reads the staged diff, never commits.
+        assert_eq!(
+            crate::commands_git::handle_commit_status("/commit --dry-run"),
+            0
+        );
         // #1008: the arm now calls the argv core, so pin that one too.
-        assert_eq!(crate::commands_git::handle_commit_argv_status(&[]), 0);
+        let dry = ["--dry-run".to_string()];
+        assert_eq!(crate::commands_git::handle_commit_argv_status(&dry), 0);
     }
 
     #[test]

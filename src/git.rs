@@ -166,6 +166,30 @@ fn git_command() -> std::process::Command {
     cmd
 }
 
+/// #1345: every spawn goes through here with the cwd read ONCE by its caller,
+/// so the `#[cfg(test)]` guard and git see one directory. An inherited cwd is
+/// read at spawn time, after a parallel test's `set_current_dir` may have moved
+/// it back to the repo root. `None` (cwd unreadable) spawns as before.
+fn git_command_in(cwd: Option<&std::path::Path>) -> std::process::Command {
+    let mut cmd = git_command();
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd
+}
+
+/// The test-only refusal shared by every spawning helper; `dir` is the
+/// directory the spawn will use (`git_command_in`), never a fresh cwd read.
+#[cfg(test)]
+fn refuse_destructive(caller: &str, args: &[&str], dir: &std::path::Path) {
+    if let Some(cmd) = destructive_guard(args, dir) {
+        panic!(
+            "SAFETY: {caller}() called with destructive command '{cmd}' targeting the project \
+             root during tests. Use a temp directory or mock instead."
+        );
+    }
+}
+
 /// Run a git command with the given args.
 /// Returns `Ok(stdout)` (trailing whitespace only trimmed, #1169), `Err(stderr_trimmed)` on failure.
 /// This is the common path for most git invocations — use raw `Command` only
@@ -176,17 +200,12 @@ fn git_command() -> std::process::Command {
 /// are blocked with a panic when the working directory is the project root.
 /// Tests that need destructive git operations should use a temp directory.
 pub fn run_git(args: &[&str]) -> Result<String, String> {
+    let cwd = std::env::current_dir().ok();
     #[cfg(test)]
-    if let Ok(cwd) = std::env::current_dir() {
-        if let Some(cmd) = destructive_guard(args, &cwd) {
-            panic!(
-                "SAFETY: run_git() called with destructive command '{}' from project root during \
-                 tests. Use a temp directory or mock instead.",
-                cmd
-            );
-        }
+    if let Some(dir) = cwd.as_deref() {
+        refuse_destructive("run_git", args, dir);
     }
-    match git_command().args(args).output() {
+    match git_command_in(cwd.as_deref()).args(args).output() {
         Ok(output) if output.status.success() => Ok(git_stdout(&output.stdout)),
         Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
         Err(e) => Err(format!("git not found: {e}")),
@@ -205,15 +224,21 @@ fn git_stdout(bytes: &[u8]) -> String {
 /// Uses `git -C <dir>` so the process working directory is unchanged.
 /// The test safety guard checks `dir` (not `cwd`) against the project root.
 pub fn run_git_in_dir(dir: &std::path::Path, args: &[&str]) -> Result<String, String> {
+    // A relative `dir` resolves against the cwd git starts in, so pin that and
+    // guard `cwd.join(dir)`: a raw `Path::new(".")` never equalled the root (#1345).
+    let cwd = std::env::current_dir().ok();
     #[cfg(test)]
-    if let Some(cmd) = destructive_guard(args, dir) {
-        panic!(
-            "SAFETY: run_git_in_dir() called with destructive command '{}' targeting project \
-             root during tests. Use a temp directory or mock instead.",
-            cmd
-        );
-    }
-    match git_command().arg("-C").arg(dir).args(args).output() {
+    refuse_destructive(
+        "run_git_in_dir",
+        args,
+        &cwd.as_deref().map_or(dir.to_path_buf(), |c| c.join(dir)),
+    );
+    match git_command_in(cwd.as_deref())
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+    {
         Ok(output) if output.status.success() => Ok(git_stdout(&output.stdout)),
         Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
         Err(e) => Err(format!("git not found: {e}")),
@@ -227,17 +252,12 @@ pub fn run_git_in_dir(dir: &std::path::Path, args: &[&str]) -> Result<String, St
 /// Callers should prefer `run_git()` or `run_git_in_dir()` for the common
 /// case of just needing stdout on success.
 pub fn run_git_output(args: &[&str]) -> Result<std::process::Output, String> {
+    let cwd = std::env::current_dir().ok();
     #[cfg(test)]
-    if let Ok(cwd) = std::env::current_dir() {
-        if let Some(cmd) = destructive_guard(args, &cwd) {
-            panic!(
-                "SAFETY: run_git_output() called with destructive command '{}' from project root \
-                 during tests. Use a temp directory or mock instead.",
-                cmd
-            );
-        }
+    if let Some(dir) = cwd.as_deref() {
+        refuse_destructive("run_git_output", args, dir);
     }
-    git_command()
+    git_command_in(cwd.as_deref())
         .args(args)
         .output()
         .map_err(|e| format!("git not found: {e}"))
@@ -259,8 +279,15 @@ pub fn get_staged_diff() -> Option<String> {
 }
 
 /// Run `git commit -m "<message>"` and return (success, output_text).
+/// #1345: this door had no test guard while its three siblings did.
 pub fn run_git_commit(message: &str) -> (bool, String) {
-    match git_command().args(["commit", "-m", message]).output() {
+    let args = ["commit", "-m", message];
+    let cwd = std::env::current_dir().ok();
+    #[cfg(test)]
+    if let Some(dir) = cwd.as_deref() {
+        refuse_destructive("run_git_commit", &args, dir);
+    }
+    match git_command_in(cwd.as_deref()).args(args).output() {
         Ok(output) => {
             let stdout = String::from_utf8_lossy(&output.stdout).to_string();
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -1815,9 +1842,15 @@ stash@{1}: On feature: def5678 wip stuff";
             1,
             "the flag must be stated exactly once — two copies is how they drift"
         );
+        // #1345: each of the four spawns pins the cwd its guard checked.
         assert!(
-            prod.matches("git_command()").count() >= 4,
-            "all four helpers must build their command through git_command()"
+            prod.matches("git_command_in(cwd.as_deref())").count() >= 4,
+            "all four helpers must spawn through git_command_in(cwd), the cwd their guard read"
+        );
+        assert_eq!(
+            prod.matches("git_command().").count(),
+            0,
+            "a spawn skipped the cwd pin"
         );
     }
 

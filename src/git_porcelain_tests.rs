@@ -121,3 +121,64 @@ fn short_status_and_diff_stat_keep_line_one_aligned() {
         "both --stat rows must keep git's leading space, got:\n{stat}"
     );
 }
+
+// ── #1345: the commit door is guarded, and the spawn uses the checked cwd ──
+// No positive control by removing a guard: its red run would commit this repo.
+// Each `should_panic` below IS the control, run with the guard already in.
+
+#[test]
+#[should_panic(expected = "SAFETY: run_git_commit() called with destructive command 'commit'")]
+fn run_git_commit_panics_from_the_project_root() {
+    // Unit tests start in the package root; no set_current_dir (#780).
+    let _ = super::run_git_commit("must never land (#1345)");
+}
+
+#[test]
+#[should_panic(expected = "SAFETY: run_git_in_dir() called with destructive command 'commit'")]
+fn run_git_in_dir_guards_a_relative_dot_that_resolves_to_the_root() {
+    // Before #1345 the guard compared the raw "." to the root and waved it
+    // through. `--dry-run` keeps a guard failure harmless.
+    let _ = run_git_in_dir(Path::new("."), &["commit", "--dry-run", "-m", "x"]);
+}
+
+#[test]
+fn git_command_in_pins_the_directory_it_was_handed() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let cmd = super::git_command_in(Some(tmp.path()));
+    assert_eq!(cmd.get_current_dir(), Some(tmp.path()));
+    // Near miss: no cwd read means inherit, today's behaviour, not a pin to ".".
+    assert_eq!(super::git_command_in(None).get_current_dir(), None);
+}
+
+#[test]
+fn git_command_in_spawns_in_the_pinned_repo_not_the_inherited_cwd() {
+    // The process cwd is the package root; the pin must win, so the commit
+    // lands in the tempdir repo (and the root's HEAD is untouched).
+    let root_head = run_git_in_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        &["rev-parse", "HEAD"],
+    );
+    let tmp = repo_with_unstaged_edits(&["a.txt"], &["a.txt"]);
+    git(tmp.path(), &["add", "-A"]);
+    let mut cmd = super::git_command_in(Some(tmp.path()));
+    let out = cmd
+        .args(["-c", "user.email=t@example.com", "-c", "user.name=t"])
+        .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "pinned"])
+        .output()
+        .expect("spawn git");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = run_git_in_dir(tmp.path(), &["log", "-1", "--format=%s"]).expect("log");
+    assert_eq!(log, "pinned");
+    let after = run_git_in_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        &["rev-parse", "HEAD"],
+    );
+    assert_eq!(
+        after, root_head,
+        "the pinned spawn must not touch the project repo"
+    );
+}
