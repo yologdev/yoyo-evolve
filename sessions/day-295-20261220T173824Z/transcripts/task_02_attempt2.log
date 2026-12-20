@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (48ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Already committed and the comment was posted. Let me confirm the comment exists and rerun the quick checks.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash -n scripts/skill_evolve.sh … ✓ (24.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash tests/harness_logic.sh 2>&1… ✓ (24.4s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 57.7s (2 ✓)
+
+This was already done before I was interrupted. I only re-checked it: commit e849a0a12 is in place and nothing new was needed.
+
+What changed: --yes is now on the two remaining tool-enabled calls that get their prompt piped in with no -p, each with a one-line comment saying why:
+• the agent call in scripts/skill_evolve.sh
+• the --max-turns 1 call in scripts/daily_diary.sh
+
+Nothing in src/ changed, and today's runs behave the same: on a pipe these calls already auto-approve warned commands.
+
+This is not a pull request, unlike the plan. Neither script is on evolve.sh's protected list, so the harness treats this as an ordinary evolve commit and it reaches main with this session's push. The task allows for that case. The comment on #1233 ([link](https://github.com/yologdev/yoyo-evolve/issues/1233#issuecomment-7890789060)) says so: there is no PR number to give. It offers @yuanhao a PR review if he still wants one, and says the src/ change (piped input without --yes refuses warned commands) waits until this commit is on main.
+
+Test: tests/harness_logic.sh now checks that the yoyo call in social.sh, dream.sh, skill_evolve.sh and daily_diary.sh passes --yes. Before the change it failed on the last two and passed on the first two; now all four pass. It doesn't cover evolve.sh, which has many yoyo calls and some don't need the flag.
+
+Re-run just now:
+• bash -n on both scripts and the heredoc lint: clean.
+• harness_logic.sh: 581 passed, 2 failed. The failures are the "no bot login" projects check and the "evolve.sh runs from a private copy" check. Neither involves these two scripts. The commit message says they failed the same way with the change stashed; I didn't repeat that comparison this time.
+  watch: no files changed this turn — skipping

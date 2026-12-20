@@ -1,0 +1,162 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,130p src/safety.rs; se…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn \|^const\|^static\|^… ✓ (8ms)
+ ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,190p src/safety/argv_ch… ✓ (10ms)
+  ▶ read src/safety/argv_checks.rs:119..189  ▶ read src/safety/argv_checks.rs:995..1130  ▶ read src/safety.rs:1070..1130 ✓ (1ms)
+ ✓ (2ms)
+ ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub(crate) struct Word"… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "struct Word\b\|struct … ✓ (22ms)
+  ▶ read src/safety/read_only_programs.rs:60..200 ✓ (1ms)
+  ▶ read src/safety/read_only_programs.rs:199..279 ✓ (1ms)
+  ▶ read src/safety/argv_checks.rs:800..890 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "CENSUS\|^fn \|#\[test\]… ✓ (9ms)
+  ▶ read src/safety/argv_checks_tests.rs:1520..1770 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "tee " src/ tests/ --in… ✓ (35ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1060,1075p src/safety/arg… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,60p src/safety_git_glue… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  17 tools completed in 1m 26s (17 ✓)
+
+Now I'll write the census rows and record HEAD's verdicts by running them before touching the implementation.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/s… (75 lines) ✓ (125ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --lib tee_probe_print… ✓ (119ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo tee_probe_… ✓ (45.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo tee_probe_… ✓ (173ms)
+  ▶ read /tmp/tee_head.txt ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 17s (5 ✓)
+
+HEAD verdicts recorded. Now the implementation: split the home-spelling half out of destination_spellings so tee operands (already dequoted by split_words) reuse the same matcher.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/safety/argv_checks.rs (3 → 10 lines)
+    fn destination_spellings(dest: &str, home: Option<&str>) -> Option<Vec<String>> {
+        let (typed_home, path) = dequote_destination(dest)?;
+  +     Some(home_spellings(typed_home, path, home))
+  + }
+  + 
+  + /// The spellings of a path already split into its typed home prefix (`~`,
+  + /// `$HOME`, or none) and the rest: shared by the redirect checks (raw
+  + /// source, [`dequote_destination`]) and `tee` (an argv word, [`argv_home_split`]).
+  + fn home_spellings(typed_home: Option<&'static str>, path: String, home: Option<&str>) -> Vec<String> {
+        let tidy = |p: &str| {
+  ▶ read src/safety/argv_checks.rs:1110..1142 ✓ (25.2s)
+    fn destination_spellings(dest: &str, home: Option<&str>) -> Option<Vec<String>> {
+        let (typed_home, path) = dequote_destination(dest)?;
+  +     Some(home_spellings(typed_home, path, home))
+  + }
+  + 
+  + /// The spellings of a path already split into its typed home prefix (`~`,
+  + /// `$HOME`, or none) and the rest: shared by the redirect checks (raw
+  + /// source, [`dequote_destination`]) and `tee` (an argv word, [`argv_home_split`]).
+  + fn home_spellings(typed_home: Option<&'static str>, path: String, home: Option<&str>) -> Vec<String> {
+        let tidy = |p: &str| {
+ ✓ (25.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit src/safety/argv_checks.rs (12 → 78 lines)
+                _ => {
+  -                 return Some(
+  -                     vec![path]
+  -                         .into_iter()
+  -                         .filter(|p| p.starts_with('/'))
+  -                         .collect(),
+  -                 )
+  +                 return vec![path]
+  +                     .into_iter()
+  +                     .filter(|p| p.starts_with('/'))
+  +                     .collect()
+                }
+            },
+        };
+  -     Some(vec![typed, format!("~{rest}"), format!("$HOME{rest}")])
+  +     vec![typed, format!("~{rest}"), format!("$HOME{rest}")]
+  + }
+  + 
+  + /// An argv word (quotes already removed by `split_words`) split like
+  + /// [`dequote_destination`] splits a raw one: a leading `~` or `~/`, or
+  ... (65 more lines)
+ ✓ (27.3s)
+                _ => {
+  -                 return Some(
+  -                     vec![path]
+  -                         .into_iter()
+  -                         .filter(|p| p.starts_with('/'))
+  -                         .collect(),
+  -                 )
+  +                 return vec![path]
+  ... (13 more lines)
+  ▶ edit src/safety/argv_checks.rs (10 → 12 lines)
+    /// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
+  - /// line, read for paths when a runner hands chmod/chown its operands).
+  + /// line, read for paths when a runner hands chmod/chown its operands), then
+  + /// a `tee` into a sensitive or (appending) critical file.
+    fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
+        rm_reason(argv, pwd_trusted)
+            .or_else(|| git_reason(argv))
+  ···
+            .or_else(|| firewall_reason(argv).map(str::to_string))
+            .or_else(|| systemctl_mask_reason(argv).map(str::to_string))
+            .or_else(|| permission_reason(argv, cmd))
+  +         .or_else(|| tee_reason(argv, std::env::var("HOME").ok().as_deref()))
+    }
+ ✓ (9m 0s)
+    /// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
+  - /// line, read for paths when a runner hands chmod/chown its operands).
+  + /// line, read for paths when a runner hands chmod/chown its operands), then
+  + /// a `tee` into a sensitive or (appending) critical file.
+    fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
+        rm_reason(argv, pwd_trusted)
+            .or_else(|| git_reason(argv))
+  ···
+  ... (5 more lines)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 10m 15s (4 ✓)
+
+Now remove the text check from src/safety.rs.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (32ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "check_tee_to_sensitive_… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 76,92p src/safety.rs; sed… ✓ (11ms)
+  ▶ read src/safety.rs:78..100 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (36 lines) ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i '280s/critical-file and a… ✓ (1m 1s)
+  ▶ read /tmp/tee_new.txt ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 30s (7 ✓)
+
+The new reader behaves as intended. I'll turn the probe into the real census, generating the before/want codes from the two recorded runs so none of them are typed by hand.
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (40 lines) ✓ (28ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (83 lines) ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (11 lines) ✓ (50.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo safety_quo… ✓ (204ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 100,270p src/safety_quote… ✓ (5ms)
+  ▶ read src/safety_quoted_subst_tests.rs:118..140 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (47.7s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 2m 24s (7 ✓)
+
+Safety tests green. Writing the commit message now, before the full run.
+  ╭─ Turn 37 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (56 lines) ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy --all-targets -- -D… ✓ (8m 34s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "test …
+  (interrupted)
+
