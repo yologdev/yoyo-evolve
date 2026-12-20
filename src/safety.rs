@@ -68,7 +68,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_reverse_shell,
     check_find_destruction,
     check_standalone_destruction,
-    check_tee_to_sensitive_paths,
     check_download_to_system_path,
     check_pipe_to_interpreter,
     check_symlink_attack,
@@ -78,10 +77,10 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
 
 /// The shell operators that end one command segment and begin the next.
 ///
-/// One statement, three consumers: `check_bare_truncation` (which splits a
-/// command into segments), `check_tee_to_sensitive_paths` and
-/// `check_symlink_attack` (which stop collecting argument tokens at a
-/// separator). Before Day 183 each site spelled the set out for itself and
+/// One statement, now two consumers: `check_bare_truncation` (which splits a
+/// command into segments) and `check_symlink_attack` (which stops collecting
+/// argument tokens at a separator). The third, `check_tee_to_sensitive_paths`,
+/// was deleted on Day 295 (#1202 step 3: `tee_reason` reads the parse tree). Before Day 183 each site spelled the set out for itself and
 /// they disagreed: the two token sites named all four, while
 /// `check_bare_truncation` named only `;` and `&&`, so
 /// `git status || > important.txt` went unflagged while its `&&` twin was
@@ -1049,7 +1048,8 @@ fn check_standalone_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
     None
 }
 
-/// Sensitive paths shared by the redirect-overwrite (`argv_checks`) and tee checks.
+/// Sensitive paths shared by the redirect-overwrite and tee checks (both in
+/// `argv_checks`; tee since #1202's twelfth slice, Day 295).
 const SENSITIVE_PATHS: &[&str] = &[
     "/etc/passwd",
     "/etc/shadow",
@@ -1067,60 +1067,6 @@ const SENSITIVE_PATHS: &[&str] = &[
     "$HOME/.ssh/",
     "$HOME/.ssh/authorized_keys",
 ];
-
-/// Check for `tee` writing to sensitive system paths.
-///
-/// LLMs commonly generate `echo "..." | tee /etc/somefile` or
-/// `echo "..." | sudo tee /etc/somefile` which bypasses the redirect-based
-/// check (`redirect_overwrite_reason` in `src/safety/argv_checks.rs`, which
-/// replaced `check_file_overwrites`, #1202). This catches both `tee` and `tee -a`.
-fn check_tee_to_sensitive_paths(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    // Find all occurrences of "tee " in the command
-    let mut search_from = 0;
-    while let Some(pos) = cmd[search_from..].find("tee ") {
-        let abs_pos = search_from + pos;
-        if is_at_word_boundary(cmd, abs_pos) {
-            // Extract everything after "tee " — skip flags like -a, -i, --append
-            let after = &cmd[abs_pos + 4..];
-            let tokens: Vec<&str> = after.split_whitespace().collect();
-            for token in &tokens {
-                // Skip flags
-                if token.starts_with('-') {
-                    continue;
-                }
-                // Stop at a command separator (tee's output files come before)
-                if COMMAND_SEPARATORS.contains(token) {
-                    break;
-                }
-                // Check against sensitive paths
-                for sensitive in SENSITIVE_PATHS {
-                    if token.starts_with(sensitive) {
-                        return Some(format!(
-                            "File write via tee: writing to sensitive path '{token}'"
-                        ));
-                    }
-                }
-            }
-        }
-        search_from = abs_pos + 4;
-    }
-    // #1202 step 3, eleventh slice (Day 295): the `tee -a` half of the
-    // deleted `check_append_to_critical_files`, moved here verbatim (the
-    // path anywhere in the command, `/etc/group` included) so its verdicts
-    // hold until this check reaches the tree. Its `>>` half is
-    // `redirect_append_reason` in `src/safety/argv_checks.rs`.
-    if cmd.contains("tee -a") || cmd.contains("tee --append") {
-        for path in CRITICAL_APPEND_PATHS {
-            if cmd.contains(path) {
-                return Some(format!(
-                    "Privilege escalation risk: appending via tee to critical file '{path}'"
-                ));
-            }
-        }
-    }
-
-    None
-}
 
 /// Critical auth/config files where appending (`>>`) is a privilege escalation vector.
 /// Unlike generic sensitive paths, appending to these specific files can grant
