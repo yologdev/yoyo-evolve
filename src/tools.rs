@@ -892,13 +892,17 @@ impl AgentTool for AskUserTool {
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidArgs("Missing 'question' parameter".into()))?;
 
-        show_question(question);
-
-        // Read the user's response
-        use std::io::BufRead;
+        // #1336 row 8: the question and its answer hold the terminal gate, as
+        // the file confirm does, so the `▶ ask_user` line (drawn by the event
+        // loop concurrently with this call) lands before the question or after
+        // the answer, never on the answer line.
         let mut response = String::new();
-        let stdin = io::stdin();
-        match stdin.lock().read_line(&mut response) {
+        let read = crate::format::with_terminal_prompt(|| {
+            use std::io::BufRead;
+            show_question(question);
+            io::stdin().lock().read_line(&mut response)
+        });
+        match read {
             Ok(0) | Err(_) => {
                 return Ok(TR {
                     content: vec![Content::Text {
