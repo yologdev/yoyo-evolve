@@ -487,6 +487,7 @@ ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
     --provider "$PROVIDER" \
     --model "$MODEL" \
     --skills ./skills \
+    --yes \
     $fallback_flag \
     < "$PROMPT_FILE" 2>&1 | tee "$LOG_FILE" || exit_code=$?
 yoyo_watch_restore

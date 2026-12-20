@@ -859,6 +859,7 @@ run_agent_with_fallback() {
         ${TIMEOUT_CMD:+$TIMEOUT_CMD "$timeout_val"} "$YOYO_BIN" \
             --model "$MODEL" \
             "${YOYO_SKILL_FLAGS[@]}" \
+            --yes \
             $fallback_flag \
             $extra_flags \
             < "$prompt_file" 2>&1 | tee "$log_file" "$stage_path" || exit_code=$?
@@ -866,6 +867,7 @@ run_agent_with_fallback() {
         ${TIMEOUT_CMD:+$TIMEOUT_CMD "$timeout_val"} "$YOYO_BIN" \
             --model "$MODEL" \
             "${YOYO_SKILL_FLAGS[@]}" \
+            --yes \
             $fallback_flag \
             $extra_flags \
             < "$prompt_file" 2>&1 | tee "$log_file" || exit_code=$?
@@ -4292,6 +4294,7 @@ FIXEOF
         ${TIMEOUT_CMD:+$TIMEOUT_CMD 300} "$YOYO_BIN" \
             --model "$MODEL" \
             "${YOYO_SKILL_FLAGS[@]}" \
+            --yes \
             < "$FIX_PROMPT" || true
         rm -f "$FIX_PROMPT"
     else
@@ -4413,6 +4416,7 @@ JEOF
     ${TIMEOUT_CMD:+$TIMEOUT_CMD 120} "$YOYO_BIN" \
         --model "$MODEL" \
         "${YOYO_SKILL_FLAGS[@]}" \
+        --yes \
         < "$JOURNAL_PROMPT" || true
     rm -f "$JOURNAL_PROMPT"
 
@@ -4490,6 +4494,7 @@ REOF
     ${TIMEOUT_CMD:+$TIMEOUT_CMD 120} "$YOYO_BIN" \
         --model "$MODEL" \
         "${YOYO_SKILL_FLAGS[@]}" \
+        --yes \
         < "$REFLECT_PROMPT" || true
     rm -f "$REFLECT_PROMPT"
 fi
@@ -4614,11 +4619,13 @@ RESPONDEOF
         ${TIMEOUT_CMD:+$TIMEOUT_CMD 180} "$YOYO_BIN" \
             --model "$MODEL" \
             "${YOYO_SKILL_FLAGS[@]}" \
+            --yes \
             < "$RESPOND_PROMPT" 2>&1 | tee "$RESPOND_LOG" "$RESPOND_STAGE_PATH" || RESPOND_EXIT=$?
     else
         ${TIMEOUT_CMD:+$TIMEOUT_CMD 180} "$YOYO_BIN" \
             --model "$MODEL" \
             "${YOYO_SKILL_FLAGS[@]}" \
+            --yes \
             < "$RESPOND_PROMPT" 2>&1 | tee "$RESPOND_LOG" || RESPOND_EXIT=$?
     fi
     rm -f "$RESPOND_PROMPT"
