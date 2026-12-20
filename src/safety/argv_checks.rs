@@ -175,7 +175,8 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool, cmd: &str) -
 /// Every argv family: recursive rm, git's history- and edit-discarding
 /// forms, `crontab -r`, a firewall flush or disable, `systemctl mask`, then
 /// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
-/// line, read for paths when a runner hands chmod/chown its operands).
+/// line, read for paths when a runner hands chmod/chown its operands), then
+/// a `tee` into a sensitive or (appending) critical file.
 fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
     rm_reason(argv, pwd_trusted)
         .or_else(|| git_reason(argv))
@@ -183,6 +184,7 @@ fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> 
         .or_else(|| firewall_reason(argv).map(str::to_string))
         .or_else(|| systemctl_mask_reason(argv).map(str::to_string))
         .or_else(|| permission_reason(argv, cmd))
+        .or_else(|| tee_reason(argv, std::env::var("HOME").ok().as_deref()))
 }
 
 /// The deleted text check's words, kept so the prompt reads the same.
@@ -1025,7 +1027,8 @@ const APPEND_OPS: &[&str] = &[">>", "&>>"];
 /// and a comment asked. Same list (`CRITICAL_APPEND_PATHS`, prefix match:
 /// `/etc/sudoers.d/x` asks), same home handling as the overwrite check, the
 /// old warning word for word. Its `tee -a` half moved into
-/// `check_tee_to_sensitive_paths`, still on text, for the tee slice.
+/// `check_tee_to_sensitive_paths`, still on text, for the tee slice; since
+/// the twelfth slice it is [`tee_reason`] on argv.
 fn redirect_append_reason(cmd: &str, home: Option<&str>) -> Option<String> {
     crate::bash_parse::redirect_destinations(cmd)
         .iter()
@@ -1098,6 +1101,17 @@ fn fd_redirect_reason(cmd: &str) -> Option<String> {
 /// `$HOME/…` for a path under home. `None`: not resolvable.
 fn destination_spellings(dest: &str, home: Option<&str>) -> Option<Vec<String>> {
     let (typed_home, path) = dequote_destination(dest)?;
+    Some(home_spellings(typed_home, path, home))
+}
+
+/// The spellings of a path already split into its typed home prefix (`~`,
+/// `$HOME`, or none) and the rest: shared by the redirect checks (raw
+/// source, [`dequote_destination`]) and `tee` (an argv word, [`argv_home_split`]).
+fn home_spellings(
+    typed_home: Option<&'static str>,
+    path: String,
+    home: Option<&str>,
+) -> Vec<String> {
     let tidy = |p: &str| {
         let p = collapse_slashes(p);
         p.split('/')
@@ -1114,16 +1128,84 @@ fn destination_spellings(dest: &str, home: Option<&str>) -> Option<Vec<String>> 
             Some(rest) if rest.is_empty() || rest.starts_with('/') => (path, rest),
             // A literal `~` or `$` (quoted) names a file in the folder.
             _ => {
-                return Some(
-                    vec![path]
-                        .into_iter()
-                        .filter(|p| p.starts_with('/'))
-                        .collect(),
-                )
+                return vec![path]
+                    .into_iter()
+                    .filter(|p| p.starts_with('/'))
+                    .collect()
             }
         },
     };
-    Some(vec![typed, format!("~{rest}"), format!("$HOME{rest}")])
+    vec![typed, format!("~{rest}"), format!("$HOME{rest}")]
+}
+
+/// An argv word (quotes already removed by `split_words`) split like
+/// [`dequote_destination`] splits a raw one: a leading `~` or `~/`, or
+/// `$HOME`, `${HOME}` or `${HOME:?…}`, is home. Quote removal has already
+/// happened, so a quoted `'~/.bashrc'` reads as home too: it asks where
+/// bash would write a folder named `~`, the safe direction.
+fn argv_home_split(word: &str) -> (Option<&'static str>, String) {
+    if word == "~" || word.starts_with("~/") {
+        return (Some("~"), word[1..].to_string()); // `~` is one byte
+    }
+    let c: Vec<char> = word.chars().collect();
+    match home_var_len(&c) {
+        Some(n) => (Some("$HOME"), c[n..].iter().collect()),
+        None => (None, word.to_string()),
+    }
+}
+
+/// #1202 step 3, twelfth slice (Day 295): the deleted
+/// `check_tee_to_sensitive_paths`, read off the argv. The text check found
+/// `tee ` with one space and split the rest on whitespace, so a tab, a
+/// quoted or `${HOME}` operand, `//` or `/./`, `tee --app` and an option
+/// after the file ran unasked, while `grep tee /etc/hosts`, `tee out < FILE`
+/// and `tee -a log; cat /etc/group` asked. Every non-option operand of a
+/// `tee` (`--` ends options; options may follow files, as GNU permutes) is
+/// a written file. Same lists as before, prefix match as the redirect
+/// checks: any operand under `SENSITIVE_PATHS` asks in any mode (warning
+/// names the operand as typed), and with `-a`/`--append` an operand under
+/// `CRITICAL_APPEND_PATHS` asks (warning names the list member).
+fn tee_reason(argv: &[String], home: Option<&str>) -> Option<String> {
+    if argv.first().map(|p| base(p)) != Some("tee") {
+        return None;
+    }
+    let (mut append, mut files, mut options_end) = (false, Vec::new(), false);
+    for a in &argv[1..] {
+        if options_end || a == "-" || !a.starts_with('-') {
+            files.push(a.as_str());
+        } else if a == "--" {
+            options_end = true;
+        } else if a.starts_with("--") {
+            append |= long_flag(a, "--append");
+        } else {
+            append |= short_cluster_has(a, 'a', &[]);
+        }
+    }
+    let spellings: Vec<Vec<String>> = files
+        .iter()
+        .map(|f| {
+            let (typed_home, path) = argv_home_split(f);
+            home_spellings(typed_home, path, home)
+        })
+        .collect();
+    let under = |list: &'static [&'static str], ps: &[String]| {
+        list.iter()
+            .copied()
+            .find(|s| ps.iter().any(|p| p.starts_with(s)))
+    };
+    let sensitive = spellings.iter().find_map(|ps| {
+        let typed = ps.first()?;
+        under(super::SENSITIVE_PATHS, ps)
+            .map(|_| format!("File write via tee: writing to sensitive path '{typed}'"))
+    });
+    let critical = || {
+        spellings
+            .iter()
+            .filter(|_| append)
+            .find_map(|ps| under(super::CRITICAL_APPEND_PATHS, ps))
+            .map(|s| format!("Privilege escalation risk: appending via tee to critical file '{s}'"))
+    };
+    sensitive.or_else(critical)
 }
 
 /// Quote removal over one redirect destination, with a leading home

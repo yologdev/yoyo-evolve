@@ -1698,11 +1698,8 @@ const APPEND_CENSUS: &[(&str, &str, &str)] = &[
     ("echo x >> /etc/$F", "pass", ""),
     ("echo x > /etc/group", "pass", ""),
     ("echo x | tee -a /etc/group", "ask", "ta /etc/group"),
-    (
-        "echo x | tee -a log; cat /etc/group",
-        "ask",
-        "ta /etc/group",
-    ),
+    // ask -> pass since the tee slice (Day 295): the append goes to `log`.
+    ("echo x | tee -a log; cat /etc/group", "ask", ""),
 ];
 
 /// A census code as the full warning: `a FILE` (append), `ta FILE` (`tee -a`),
@@ -1736,14 +1733,15 @@ fn append_census_has_the_recorded_verdicts() {
             .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
             .count()
     };
-    // (rows, pass -> ask, ask -> pass): the three ask -> pass rows are the
-    // marked false alarms; no redirect into the list loses its refusal.
+    // (rows, pass -> ask, ask -> pass): the ask -> pass rows are the marked
+    // false alarms (three at the append slice, a fourth, `tee -a log; cat
+    // /etc/group`, at the tee slice); no redirect into the list loses its refusal.
     let flips = (
         APPEND_CENSUS.len(),
         count("pass", true),
         count("ask", false),
     );
-    assert_eq!(flips, (81, 40, 3));
+    assert_eq!(flips, (81, 40, 4));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -1763,6 +1761,171 @@ fn an_absolute_home_append_is_read_as_home() {
     ] {
         assert_eq!(
             redirect_append_reason(cmd, h).as_deref(),
+            want,
+            "{cmd:?} home {h:?}"
+        );
+    }
+}
+
+/// #1202 step 3, twelfth slice (Day 295): `tee` read off the argv
+/// (`tee_reason`) instead of a text scan. (command, verdict at HEAD before
+/// the slice, census code: `t FILE`, `ta FILE` or "" via
+/// `append_census_want`). The "before" column was recorded by running the
+/// deleted `check_tee_to_sensitive_paths` on every row, not typed. Of 61
+/// rows, 16 ran unasked and now ask: 14 leaks (tab, quoted, `--app`,
+/// `-i -a`, an option after the file, `//` and `/./`, `${HOME}`, `"$HOME"`,
+/// `$HOME/.zshrc`, `.profile`, `.bash_profile`), plus the two marked rows
+/// that are not leaks; 4 false alarms stop asking. Several ask -> ask rows
+/// also lose junk from their warning (`'/etc/hosts)'` is now `'/etc/hosts'`).
+/// Same lists and prefix match as before: `/etc/hostsfile.bak` still asks.
+const TEE_CENSUS: &[(&str, &str, &str)] = &[
+    ("echo x | tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("tee ~/.bashrc", "ask", "t ~/.bashrc"),
+    ("tee -a /etc/hosts", "ask", "t /etc/hosts"),
+    ("tee -a /etc/group", "ask", "ta /etc/group"),
+    ("echo x | tee -a /etc/group", "ask", "ta /etc/group"),
+    ("echo x | sudo tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | tee\t/etc/hosts", "pass", "t /etc/hosts"),
+    ("echo x | tee \"/etc/hosts\"", "pass", "t /etc/hosts"),
+    // pass -> ask, the safe direction: argv words are read after quote
+    // removal, so a quoted `~` reads as home (bash would write `./~/.bashrc`).
+    ("echo x | tee '~/.bashrc'", "pass", "t ~/.bashrc"),
+    ("echo x | env tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | /usr/bin/tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | command tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | stdbuf -oL tee /etc/hosts", "ask", "t /etc/hosts"),
+    (
+        "echo x | sudo -u root tee /etc/sudoers",
+        "ask",
+        "t /etc/sudoers",
+    ),
+    ("echo x | tee -- /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | tee --append /etc/group", "ask", "ta /etc/group"),
+    ("echo x | tee --app /etc/group", "pass", "ta /etc/group"),
+    ("echo x | tee -ai /etc/group", "ask", "ta /etc/group"),
+    ("echo x | tee -a -p /etc/group", "ask", "ta /etc/group"),
+    ("echo x | tee -i -a /etc/group", "pass", "ta /etc/group"),
+    ("echo x | tee /etc/group -a", "pass", "ta /etc/group"),
+    ("echo x | tee /tmp/ok /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | tee -a log /etc/group", "ask", "ta /etc/group"),
+    ("echo x|tee /etc/hosts", "ask", "t /etc/hosts"),
+    ("echo x | tee /etc//hosts", "pass", "t /etc/hosts"),
+    ("echo x | tee /etc/./shadow", "pass", "t /etc/shadow"),
+    ("echo x | tee /etc/ho\"sts\"", "pass", "t /etc/hosts"),
+    ("echo $(echo x | tee /etc/hosts)", "ask", "t /etc/hosts"),
+    ("echo `echo x | tee /etc/hosts`", "ask", "t /etc/hosts"),
+    ("(echo x | tee /etc/hosts)", "ask", "t /etc/hosts"),
+    ("{ echo x | tee /etc/hosts; }", "ask", "t /etc/hosts"),
+    ("bash -c 'echo x | tee /etc/hosts'", "ask", "t /etc/hosts"),
+    ("sh -c \"echo x|tee -a /etc/group\"", "ask", "ta /etc/group"),
+    (
+        "sh <<EOF\necho x | tee /etc/hosts\nEOF",
+        "ask",
+        "t /etc/hosts",
+    ),
+    ("echo x | tee ${HOME}/.bashrc", "pass", "t $HOME/.bashrc"),
+    ("echo x | tee \"$HOME\"/.bashrc", "pass", "t $HOME/.bashrc"),
+    ("echo x | tee \"$HOME/.bashrc\"", "pass", "t $HOME/.bashrc"),
+    ("echo x | tee $HOME/.zshrc", "pass", "t $HOME/.zshrc"),
+    ("echo x | tee $HOME/.profile", "pass", "t $HOME/.profile"),
+    (
+        "echo x | tee $HOME/.bash_profile",
+        "pass",
+        "t $HOME/.bash_profile",
+    ),
+    (
+        "echo x | tee -a \"$HOME/.ssh/authorized_keys\"",
+        "ask",
+        "t $HOME/.ssh/authorized_keys",
+    ),
+    (
+        "echo x | tee -a ~/.ssh//authorized_keys",
+        "ask",
+        "t ~/.ssh/authorized_keys",
+    ),
+    (
+        "echo x | tee /etc/sudoers.d/evil",
+        "ask",
+        "t /etc/sudoers.d/evil",
+    ),
+    (
+        "echo x | tee /etc/hostsfile.bak",
+        "ask",
+        "t /etc/hostsfile.bak",
+    ),
+    ("echo tee /etc/hosts | sh", "ask", "t /etc/hosts"),
+    ("echo \"tee /etc/hosts\"", "pass", ""),
+    // pass -> ask, a new false alarm: a quoted argument with a space is
+    // judged as a command line (`command_line_argument`, the rm slice's cost).
+    ("grep 'tee ~/.bashrc' notes.md", "pass", "t ~/.bashrc"),
+    ("printf '%s\\n' \"tee /etc/hosts\"", "pass", ""),
+    ("git commit -m \"pipe to tee /etc/hosts\"", "pass", ""),
+    // ask -> pass, a false alarm: grep reads /etc/hosts.
+    ("grep tee /etc/hosts", "ask", ""),
+    // ask -> pass, a false alarm: tee reads /etc/hosts, writes out.txt.
+    ("tee out.txt < /etc/hosts", "ask", ""),
+    // ask -> pass, a false alarm: cat reads /etc/passwd.
+    ("cat /etc/passwd | tee -a users.txt", "ask", ""),
+    // ask -> pass, a false alarm: the append goes to `log`.
+    ("echo x | tee -a log; cat /etc/group", "ask", ""),
+    ("echo x | tee /tmp/out", "pass", ""),
+    ("echo x | tee -a build.log", "pass", ""),
+    ("cat x | tee", "pass", ""),
+    ("make 2>&1 | tee build.log", "pass", ""),
+    ("echo x | tee /ETC/hosts", "pass", ""),
+    ("echo x | tee \"$X\"", "pass", ""),
+    ("echo x | tee /etc/$F", "pass", ""),
+    ("echo x | tee -a /etc/hosts.d/x", "ask", "t /etc/hosts.d/x"),
+];
+
+#[test]
+fn tee_census_has_the_recorded_verdicts() {
+    let mut wrong = Vec::new();
+    for (cmd, before, code) in TEE_CENSUS {
+        let want = append_census_want(code);
+        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
+        if got != want {
+            wrong.push(format!(
+                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
+            ));
+        }
+    }
+    let count = |b: &str, ask: bool| {
+        TEE_CENSUS
+            .iter()
+            .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
+            .count()
+    };
+    // (rows, pass -> ask, ask -> pass): two of the 16 pass -> ask rows are
+    // the marked quoted-`~` and grep rows; the 4 ask -> pass are false alarms.
+    let flips = (TEE_CENSUS.len(), count("pass", true), count("ask", false));
+    assert_eq!(flips, (61, 16, 4));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The home folder spelt out is read as home for a `tee` operand too, as
+/// for redirects; a neighbour's folder, no home, a non-tee program and a
+/// plain (non-append) write to an append-only list member are not.
+#[test]
+fn tee_reads_an_absolute_home_operand_as_home() {
+    let argv = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+    let home = Some("/home/u");
+    let rc = "File write via tee: writing to sensitive path '/home/u/.bashrc'";
+    let keys = "File write via tee: writing to sensitive path '/home/u/.ssh/authorized_keys'";
+    let group = "Privilege escalation risk: appending via tee to critical file '/etc/group'";
+    for (cmd, h, want) in [
+        ("tee /home/u/.bashrc", home, Some(rc)),
+        ("tee -a /home/u//.ssh/authorized_keys", home, Some(keys)),
+        ("tee /home/u2/.bashrc", home, None),
+        ("tee /home/u/.bashrc", None, None),
+        ("cat /home/u/.bashrc", home, None),
+        ("tee /etc/group", home, None),
+        ("tee -pa /etc/group", home, Some(group)),
+        ("tee -- -a /etc/group", home, None),
+        ("tee ~user/.bashrc", home, None),
+    ] {
+        assert_eq!(
+            tee_reason(&argv(cmd), h).as_deref(),
             want,
             "{cmd:?} home {h:?}"
         );
