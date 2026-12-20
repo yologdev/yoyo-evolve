@@ -539,7 +539,7 @@ The `/git` command is a convenience wrapper for common git operations without bu
 ```
 
 The `/commit` command helps you commit staged changes quickly:
-- `/commit` (no arguments): reads your staged diff, generates a conventional commit message (e.g., `feat(main): add changes`), and asks for confirmation — press `y` to accept, `n` to cancel, or `e` to edit
+- `/commit` (no arguments): reads your staged diff, generates a conventional commit message (e.g., `feat(main): add changes`), and asks for confirmation — press `y` (or Enter) to accept, `n` to cancel, or `e` to edit. End of input is not an answer: with closed or empty piped stdin (`yoyo commit < /dev/null`) it prints `no answer (end of input); nothing committed` and commits nothing; the `--amend` keep/edit/cancel prompt does the same
 - `/commit fix: typo in README`: commits directly with your provided message
 - `/commit --amend new message`: amend the last commit with a new message
 - `/commit --amend`: amend with staged changes — shows current message and asks to keep or edit

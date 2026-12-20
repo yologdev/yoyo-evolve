@@ -1762,6 +1762,44 @@ fn print_dry_run_preview(message: Option<&str>) {
     println!("\n  {DIM}(use /commit without --dry-run to actually commit){RESET}\n");
 }
 
+/// The answer to `/commit`'s `(y)es / (n)o / (e)dit` prompt (#1346).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CommitAnswer {
+    Yes,
+    No,
+    Edit,
+    /// End of input or a read error: nobody answered, so nothing is committed.
+    NoInput,
+}
+
+/// Decide the prompt's answer from `read_line`'s result and the text it read. Enter (an empty
+/// *line*, `Ok(n>0)`) stays yes, as before; end of input (`Ok(0)`) and a read error are
+/// `NoInput`, because closed or empty piped stdin used to commit unasked (15d1cdbc).
+pub(crate) fn commit_confirm_answer(read: io::Result<usize>, line: &str) -> CommitAnswer {
+    match read {
+        Ok(0) | Err(_) => CommitAnswer::NoInput,
+        Ok(_) => match line.trim().to_lowercase().as_str() {
+            "y" | "yes" | "" => CommitAnswer::Yes,
+            "e" | "edit" => CommitAnswer::Edit,
+            _ => CommitAnswer::No,
+        },
+    }
+}
+
+/// Printed when the commit prompt reads end of input instead of an answer.
+pub(crate) const COMMIT_NO_INPUT_NOTE: &str = "no answer (end of input); nothing committed";
+
+/// Read the prompt's answer from stdin.
+fn read_commit_answer() -> CommitAnswer {
+    let mut response = String::new();
+    let read = io::stdin().read_line(&mut response);
+    let answer = commit_confirm_answer(read, &response);
+    if answer == CommitAnswer::NoInput {
+        println!("{DIM}  {COMMIT_NO_INPUT_NOTE}{RESET}\n");
+    }
+    answer
+}
+
 pub fn handle_commit(input: &str) {
     let _ = handle_commit_status(input);
 }
@@ -1835,44 +1873,41 @@ fn handle_commit_parsed_status(parsed: CommitArgs, repl: bool) -> i32 {
                     "\n  {DIM}({GREEN}y{RESET}{DIM})es / ({RED}n{RESET}{DIM})o / ({CYAN}e{RESET}{DIM})dit: {RESET}"
                 );
                 io::stderr().flush().ok();
-                let mut response = String::new();
-                if io::stdin().read_line(&mut response).is_ok() {
-                    let response = response.trim().to_lowercase();
-                    match response.as_str() {
-                        "y" | "yes" | "" => {
-                            let (ok, output) = run_git_commit_with_trailer(&suggested);
-                            if ok {
-                                println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
-                                crate::commands_risk::auto_risk_snapshot();
-                            } else {
-                                eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                                return 1;
-                            }
+                match read_commit_answer() {
+                    CommitAnswer::NoInput => {}
+                    CommitAnswer::Yes => {
+                        let (ok, output) = run_git_commit_with_trailer(&suggested);
+                        if ok {
+                            println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
+                            crate::commands_risk::auto_risk_snapshot();
+                        } else {
+                            eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
+                            return 1;
                         }
-                        "e" | "edit" => {
-                            println!("{DIM}  Enter your commit message:{RESET}");
-                            eprint!("  > ");
-                            io::stderr().flush().ok();
-                            let mut custom_msg = String::new();
-                            if io::stdin().read_line(&mut custom_msg).is_ok() {
-                                let custom_msg = custom_msg.trim();
-                                if custom_msg.is_empty() {
-                                    println!("{DIM}  (commit cancelled — empty message){RESET}\n");
+                    }
+                    CommitAnswer::Edit => {
+                        println!("{DIM}  Enter your commit message:{RESET}");
+                        eprint!("  > ");
+                        io::stderr().flush().ok();
+                        let mut custom_msg = String::new();
+                        if io::stdin().read_line(&mut custom_msg).is_ok() {
+                            let custom_msg = custom_msg.trim();
+                            if custom_msg.is_empty() {
+                                println!("{DIM}  (commit cancelled — empty message){RESET}\n");
+                            } else {
+                                let (ok, output) = run_git_commit_with_trailer(custom_msg);
+                                if ok {
+                                    println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
+                                    crate::commands_risk::auto_risk_snapshot();
                                 } else {
-                                    let (ok, output) = run_git_commit_with_trailer(custom_msg);
-                                    if ok {
-                                        println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
-                                        crate::commands_risk::auto_risk_snapshot();
-                                    } else {
-                                        eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                                        return 1;
-                                    }
+                                    eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
+                                    return 1;
                                 }
                             }
                         }
-                        _ => {
-                            println!("{DIM}  (commit cancelled){RESET}\n");
-                        }
+                    }
+                    CommitAnswer::No => {
+                        println!("{DIM}  (commit cancelled){RESET}\n");
                     }
                 }
             }
@@ -1915,43 +1950,47 @@ fn handle_commit_amend(parsed: &CommitArgs) -> i32 {
         );
         io::stderr().flush().ok();
         let mut response = String::new();
-        if io::stdin().read_line(&mut response).is_ok() {
-            let response = response.trim().to_lowercase();
-            match response.as_str() {
-                "k" | "keep" | "" => {
-                    let (ok, output) = run_git_amend_no_edit();
-                    if ok {
-                        println!("{GREEN}  ✓ (amended) {}{RESET}\n", output.trim());
-                        crate::commands_risk::auto_risk_snapshot();
-                    } else {
-                        eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                        return 1;
-                    }
+        let read = io::stdin().read_line(&mut response);
+        // #1346: end of input is not "keep" — it used to amend HEAD unasked.
+        if commit_confirm_answer(read, &response) == CommitAnswer::NoInput {
+            println!("{DIM}  {COMMIT_NO_INPUT_NOTE}{RESET}\n");
+            return 0;
+        }
+        let response = response.trim().to_lowercase();
+        match response.as_str() {
+            "k" | "keep" | "" => {
+                let (ok, output) = run_git_amend_no_edit();
+                if ok {
+                    println!("{GREEN}  ✓ (amended) {}{RESET}\n", output.trim());
+                    crate::commands_risk::auto_risk_snapshot();
+                } else {
+                    eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
+                    return 1;
                 }
-                "e" | "edit" => {
-                    println!("{DIM}  Enter new commit message:{RESET}");
-                    eprint!("  > ");
-                    io::stderr().flush().ok();
-                    let mut custom_msg = String::new();
-                    if io::stdin().read_line(&mut custom_msg).is_ok() {
-                        let custom_msg = custom_msg.trim();
-                        if custom_msg.is_empty() {
-                            println!("{DIM}  (amend cancelled — empty message){RESET}\n");
+            }
+            "e" | "edit" => {
+                println!("{DIM}  Enter new commit message:{RESET}");
+                eprint!("  > ");
+                io::stderr().flush().ok();
+                let mut custom_msg = String::new();
+                if io::stdin().read_line(&mut custom_msg).is_ok() {
+                    let custom_msg = custom_msg.trim();
+                    if custom_msg.is_empty() {
+                        println!("{DIM}  (amend cancelled — empty message){RESET}\n");
+                    } else {
+                        let (ok, output) = run_git_amend_with_message(custom_msg);
+                        if ok {
+                            println!("{GREEN}  ✓ (amended) {}{RESET}\n", output.trim());
+                            crate::commands_risk::auto_risk_snapshot();
                         } else {
-                            let (ok, output) = run_git_amend_with_message(custom_msg);
-                            if ok {
-                                println!("{GREEN}  ✓ (amended) {}{RESET}\n", output.trim());
-                                crate::commands_risk::auto_risk_snapshot();
-                            } else {
-                                eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                                return 1;
-                            }
+                            eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
+                            return 1;
                         }
                     }
                 }
-                _ => {
-                    println!("{DIM}  (amend cancelled){RESET}\n");
-                }
+            }
+            _ => {
+                println!("{DIM}  (amend cancelled){RESET}\n");
             }
         }
     } else {
@@ -2112,42 +2151,39 @@ pub async fn handle_commit_ai(input: &str, agent_config: &AgentConfig) {
     );
     io::stderr().flush().ok();
 
-    let mut response = String::new();
-    if io::stdin().read_line(&mut response).is_ok() {
-        let response = response.trim().to_lowercase();
-        match response.as_str() {
-            "y" | "yes" | "" => {
-                let (ok, output) = run_git_commit_with_trailer(&suggested);
-                if ok {
-                    println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
-                    crate::commands_risk::auto_risk_snapshot();
-                } else {
-                    eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                }
+    match read_commit_answer() {
+        CommitAnswer::NoInput => {}
+        CommitAnswer::Yes => {
+            let (ok, output) = run_git_commit_with_trailer(&suggested);
+            if ok {
+                println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
+                crate::commands_risk::auto_risk_snapshot();
+            } else {
+                eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
             }
-            "e" | "edit" => {
-                println!("{DIM}  Enter your commit message:{RESET}");
-                eprint!("  > ");
-                io::stderr().flush().ok();
-                let mut custom_msg = String::new();
-                if io::stdin().read_line(&mut custom_msg).is_ok() {
-                    let custom_msg = custom_msg.trim();
-                    if custom_msg.is_empty() {
-                        println!("{DIM}  (commit cancelled — empty message){RESET}\n");
+        }
+        CommitAnswer::Edit => {
+            println!("{DIM}  Enter your commit message:{RESET}");
+            eprint!("  > ");
+            io::stderr().flush().ok();
+            let mut custom_msg = String::new();
+            if io::stdin().read_line(&mut custom_msg).is_ok() {
+                let custom_msg = custom_msg.trim();
+                if custom_msg.is_empty() {
+                    println!("{DIM}  (commit cancelled — empty message){RESET}\n");
+                } else {
+                    let (ok, output) = run_git_commit_with_trailer(custom_msg);
+                    if ok {
+                        println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
+                        crate::commands_risk::auto_risk_snapshot();
                     } else {
-                        let (ok, output) = run_git_commit_with_trailer(custom_msg);
-                        if ok {
-                            println!("{GREEN}  ✓ {}{RESET}\n", output.trim());
-                            crate::commands_risk::auto_risk_snapshot();
-                        } else {
-                            eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
-                        }
+                        eprintln!("{RED}  ✗ {}{RESET}\n", output.trim());
                     }
                 }
             }
-            _ => {
-                println!("{DIM}  (commit cancelled){RESET}\n");
-            }
+        }
+        CommitAnswer::No => {
+            println!("{DIM}  (commit cancelled){RESET}\n");
         }
     }
 }
@@ -3921,3 +3957,6 @@ mod tests {
         assert_eq!(before_text, after_text);
     }
 }
+#[cfg(test)]
+#[path = "commands_git_commit_confirm_tests.rs"]
+mod commands_git_commit_confirm_tests;

@@ -285,7 +285,11 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // commands_git_diff_flag_tests.rs.
     // Day 246 (#1111): 3858 -> 3923 (+65): commit refuses an unknown dash-led flag;
     // tests went to the sibling commands_git_commit_args_tests.rs.
-    ("src/commands_git.rs", 3923),
+    // Day 295 (#1346): 3923 -> 3962 (+39) for CommitAnswer, commit_confirm_answer,
+    // COMMIT_NO_INPUT_NOTE and read_commit_answer (end of input is not "yes"), shared by the
+    // two /commit prompts and the --amend prompt; tests went to the sibling
+    // commands_git_commit_confirm_tests.rs and tests/commit_eof.rs.
+    ("src/commands_git.rs", 3962),
     // Day 174: +25 absorbed since Day 166.
     // +103 (Day 179, #832): the `/evolution` cargo shell-out was split into a
     // thin wrapper + injected resolvers so no `#[test]` spawns `cargo`, plus a
