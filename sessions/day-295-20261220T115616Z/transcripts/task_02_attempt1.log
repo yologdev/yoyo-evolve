@@ -1,0 +1,100 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --porcelain | head; w…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1343 --json title,… ✓ (24ms)
+ ✓ (380ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p tests/neutered_gua… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,92p tests/neutered_gua… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "main.rs" tests/module_s… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p tests/module_size.r… ✓ (9ms)
+  ▶ edit src/main.rs (1 → 6 lines)
+    mod nested_yes_confirm_tests;
+  + // The sabotage-marker gate, compiled a second time into the bin's unit tests
+  + // so a failing unit test can't hide it behind cargo's stop-at-first-binary (#1343).
+  + #[cfg(test)]
+  + #[path = "../tests/neutered_guards.rs"]
+  + mod neutered_guards_in_bin;
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo neutered_g… ✓ (8m 8s)
+    mod nested_yes_confirm_tests;
+  + // The sabotage-marker gate, compiled a second time into the bin's unit tests
+  + // so a failing unit test can't hide it behind cargo's stop-at-first-binary (#1343).
+  + #[cfg(test)]
+  + #[path = "../tests/neutered_guards.rs"]
+  + mod neutered_guards_in_bin;
+ ✓ (8m 8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,92p tests/neutered_guar… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,12p tests/neutered_guar… ✓ (5ms)
+  ▶ read tests/neutered_guards.rs (92 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 8m 31s (11 ✓)
+
+Add a section on where it runs, and make the panic message name both homes.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ edit tests/neutered_guards.rs (1 → 11 lines)
+    //! 3681 protected lines of `scripts/evolve.sh` are covered and carry nothing.
+  + //!
+  + //! # Where it runs: two test binaries, one file
+  + //!
+  + //! This file runs as its own integration test **and** is compiled a second time
+  + //! into the `yoyo` bin's unit tests (`#[path]` module `neutered_guards_in_bin`
+  + //! in `src/main.rs`), because plain `cargo test` stops at the first failing test
+  + //! *binary*: a leftover marker that breaks a unit test hid this gate's diagnosis
+  + //! behind `--bin yoyo` (#1342's revert, #1343). libtest runs every test inside a
+  + //! binary, so the bin copy reports beside the failing unit test. One scanner,
+  + //! one marker list; both copies scan from `CARGO_MANIFEST_DIR`.
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "This gate lives in" tes… ✓ (7m 59s)
+    //! 3681 protected lines of `scripts/evolve.sh` are covered and carry nothing.
+  + //!
+  + //! # Where it runs: two test binaries, one file
+  + //!
+  + //! This file runs as its own integration test **and** is compiled a second time
+  + //! into the `yoyo` bin's unit tests (`#[path]` module `neutered_guards_in_bin`
+  + //! in `src/main.rs`), because plain `cargo test` stops at the first failing test
+  + //! *binary*: a leftover marker that breaks a unit test hid this gate's diagnosis
+  ... (3 more lines)
+ ✗ (7m 59s)
+    │ Command timed out after 120s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit tests/neutered_guards.rs (1 → 2 lines)
+  -              This gate lives in tests/neutered_guards.rs.",
+  +              This gate lives in tests/neutered_guards.rs (also compiled into the \
+  +              yoyo bin's unit tests, #1343).",
+ ✓ (7m 57s)
+  -              This gate lives in tests/neutered_guards.rs.",
+  +              This gate lives in tests/neutered_guards.rs (also compiled into the \
+  +              yoyo bin's unit tests, #1343).",
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16m 3s (2 ✓, 1 ✗)
+
+Now write the commit message early.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_2_commit_msg.txt (17 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && tail -5 src/main_tests.rs && gre… ✓ (8ms)
+  ▶ write /tmp/ctl_1343.sh (41 lines) ✓ (1ms)
+  ▶ $ cd /tmp && sed -i 's/`git status --porcelain` after restore:"/`git status --porc… ✓ (17ms)
+  ▶ $ sleep 240; cat /tmp/ctl_run.out ✓ (4m 0s)
+  ▶ $ grep -nE 'Running|error: test failed' /tmp/ctl.log | head; tail -3 /tmp/ctl.log ✓ (7ms)
+  ▶ $ head -12 /tmp/ctl_comment.md; grep -c "" /tmp/ctl_key.txt; head -3 /tmp/ctl_key.… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c "Running" /tmp/ctl.log; … ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && { echo "Addendum to the control … ✓ (880ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 4m 39s (9 ✓)
+
+Control shows both failures. Now ARCHITECTURE.md entry, then the full green checks.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "neutered_guards" ARCHIT… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^\*\*Neutered\|^### .*n… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=123 && NR<=150 {print N… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (64ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo test > /tmp/final_test.lo…
+  (interrupted)
+
