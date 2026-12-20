@@ -150,6 +150,11 @@ mod model_limits_note;
 mod nested_instructions;
 #[cfg(test)]
 mod nested_yes_confirm_tests;
+// The sabotage-marker gate, compiled a second time into the bin's unit tests
+// so a failing unit test can't hide it behind cargo's stop-at-first-binary (#1343).
+#[cfg(test)]
+#[path = "../tests/neutered_guards.rs"]
+mod neutered_guards_in_bin;
 mod non_regular_read;
 #[cfg(test)]
 mod openai_preset_tests;
