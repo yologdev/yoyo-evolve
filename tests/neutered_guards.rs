@@ -89,6 +89,16 @@
 //! tree is clean, and a measured zero is a real result. `scripts/` was included
 //! in that scan (the assessment had checked only `src/` and `tests/`), so the
 //! 3681 protected lines of `scripts/evolve.sh` are covered and carry nothing.
+//!
+//! # Where it runs: two test binaries, one file
+//!
+//! This file runs as its own integration test **and** is compiled a second time
+//! into the `yoyo` bin's unit tests (`#[path]` module `neutered_guards_in_bin`
+//! in `src/main.rs`), because plain `cargo test` stops at the first failing test
+//! *binary*: a leftover marker that breaks a unit test hid this gate's diagnosis
+//! behind `--bin yoyo` (#1342's revert, #1343). libtest runs every test inside a
+//! binary, so the bin copy reports beside the failing unit test. One scanner,
+//! one marker list; both copies scan from `CARGO_MANIFEST_DIR`.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -377,7 +387,8 @@ fn no_deliberate_sabotage_marker_survives_in_the_tree() {
             .join("\n");
         panic!(
             "neutered-guard gate failed ({} violation(s)):\n{report}\n\n\
-             This gate lives in tests/neutered_guards.rs.",
+             This gate lives in tests/neutered_guards.rs (also compiled into the \
+             yoyo bin's unit tests, #1343).",
             violations.len()
         );
     }
