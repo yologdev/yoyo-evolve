@@ -222,7 +222,8 @@ DIARY_MODEL="${MODEL:-$(awk -F'"' '/^\[/{exit} /^model[[:space:]]*=/{print $2; e
 if [ -z "$DIARY_PROVIDER" ] || [ -z "$DIARY_MODEL" ]; then
     echo "WARNING: could not read provider and model from $YOYO_REPO/.yoyo.toml (provider='$DIARY_PROVIDER', model='$DIARY_MODEL'); yoyo will use its defaults for the missing one." >&2
 fi
-"$YOYO_BIN" ${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"} --max-turns 1 < "$PROMPT_FILE"
+# --yes: keep auto-approving warned commands on a pipe once #1233 makes yoyo refuse them without it (#1338 did evolve/social/dream).
+"$YOYO_BIN" ${DIARY_PROVIDER:+--provider "$DIARY_PROVIDER"} ${DIARY_MODEL:+--model "$DIARY_MODEL"} --max-turns 1 --yes < "$PROMPT_FILE"
 DIARY_EXIT=$?
 set -o errexit
 report_diary_spend || true
