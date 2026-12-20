@@ -376,11 +376,13 @@ fallback_flag=""
 [ -n "${FALLBACK_PROVIDER:-}" ] && fallback_flag="--fallback ${FALLBACK_PROVIDER}"
 
 exit_code=0
+# --yes: keep auto-approving warned commands on a pipe once #1233 makes yoyo refuse them without it (#1338 did evolve/social/dream).
 # shellcheck disable=SC2086
 ${TIMEOUT_CMD:+$TIMEOUT_CMD "$TIMEOUT"} "$YOYO_BIN" \
     --provider "$PROVIDER" \
     --model "$MODEL" \
     --skills ./skills \
+    --yes \
     $fallback_flag \
     < "$PROMPT_FILE" 2>&1 | tee "$LOG_FILE" || exit_code=$?
 

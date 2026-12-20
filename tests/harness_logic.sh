@@ -2767,5 +2767,22 @@ print(sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()), (d / "
 PY
 )" "['sol.py', 'sol_test.py'] answer real tests"
 
+# #1233: piped stdin without --yes will refuse warned commands, so every
+# tool-enabled piped yoyo call in the loop scripts must say --yes. #1338 did
+# social/dream (and evolve.sh, whose many calls are not checked here); this
+# pins those two plus skill_evolve.sh and daily_diary.sh. A call is the
+# command starting at the line where "$YOYO_BIN" is followed by a flag or a
+# continuation, through its last backslash-continued line.
+yes_calls() { # $1 = script; prints "<calls> <calls carrying --yes>"
+    awk '/"\$YOYO_BIN" +(\\|--|\$\{)/ { in_call=1; n++; has=0 }
+         in_call { if ($0 ~ /(^|[[:space:]])--yes([[:space:]]|\\|$)/) has=1
+                   if ($0 !~ /\\[[:space:]]*$/) { in_call=0; y+=has } }
+         END { print n+0, y+0 }' "$1"
+}
+for s in social dream skill_evolve daily_diary; do
+    check "#1233: the piped yoyo call in scripts/$s.sh passes --yes" \
+        "$(yes_calls "$ROOT/scripts/$s.sh")" "1 1"
+done
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -2500,6 +2500,12 @@ Tests. `tests/harness_logic.sh` runs the scripts' own lines against fixture file
 
 Measured with the binary built from 5e63a829, in a scratch project whose `.yoyo.toml` names `provider = "deepseek"`, empty HOME, no keys: `yoyo --model deepseek-chat` exits with `No API key found`, naming `ANTHROPIC_API_KEY`; with `--provider deepseek` added, and with the scanner's argv, it names `DEEPSEEK_API_KEY`. Unchanged: the knobs (`max_tokens`, `context_window`, `thinking`) are Harmless and still read from the file, so they need no flag. The untrusted calls have printed yoyo's one-line `ignored auto_watch, model, provider` notice on stderr since #1296 and still do; passing the flags does not silence it, and for `provider` and `model` it no longer describes what the run uses. Not verified: a real run of each workflow.
 
+### `scripts/skill_evolve.sh`, `scripts/daily_diary.sh` — Day 295 (2026-12-20): `--yes` on the piped yoyo call, the loop's last half of #1233 option A
+
+#1233 option A makes piped stdin without `--yes` refuse warned commands, as bare `-p` does since #1231. @yuanhao's order: the loop's calls get `--yes` first, the `src/` refusal ships after. #1338 (merged 2026-12-20) did `evolve.sh`, `social.sh` and `dream.sh`; this change does the other two tool-enabled, piped-stdin, no-`-p` calls: `skill_evolve.sh`'s agent call and `daily_diary.sh`'s `--max-turns 1` call. No behaviour change today: the census on #1233 (2026-12-18T15:09Z) found `--yes` grants a piped loop run nothing it does not already get. Neither file is in `PROTECTED_PATHS`, so this landed as an ordinary evolve commit, not a proposal PR. Nothing in `src/` changed.
+
+Test: `tests/harness_logic.sh` extracts each script's `"$YOYO_BIN"` call (the line where it is followed by a flag, `${` or a continuation, through its last `\` line) and requires exactly one call carrying `--yes` in `social.sh`, `dream.sh`, `skill_evolve.sh` and `daily_diary.sh`. Run before the edit, it failed on the last two (`1 0`) and passed on the first two. `evolve.sh` is not covered by this check: it has many calls, some of them subcommands that need no `--yes`.
+
 ### `bench/`, `scripts/run_bench.py`, `.github/workflows/bench.yml`, `scripts/yoyo_context.sh`, `scripts/evolve.sh` — 2026-12-14: an outside benchmark, weekly, that he reads and does not run
 
 Changed by the creator. Harness only: nothing under `src/` was touched.
