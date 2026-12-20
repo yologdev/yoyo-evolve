@@ -1,0 +1,192 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep …  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1800,1880p src/commands_g… ✓ (5ms)
+ ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1838,1880p src/commands_g… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 3.4s (3 ✓)
+
+The tool output elides lines; let me read with read_file.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ read src/commands_git.rs:1760..1885 ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "commands_git" tests/mod… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 250,300p tests/module_siz… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 990,1060p tests/module_si… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18.0s (4 ✓)
+
+Now add the decision function just above handle_commit.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/commands_git.rs (3 → 41 lines)
+  + /// The answer to `/commit`'s `(y)es / (n)o / (e)dit` prompt (#1346).
+  + #[derive(Debug, PartialEq, Eq)]
+  + pub(crate) enum CommitAnswer {
+  +     Yes,
+  +     No,
+  +     Edit,
+  +     /// End of input or a read error: nobody answered, so nothing is committed.
+  +     NoInput,
+  + }
+  + 
+  + /// Decide the prompt's answer from `read_line`'s result and the text it read. Enter (an empty
+  + /// *line*, `Ok(n>0)`) stays yes, as before; end of input (`Ok(0)`) and a read error are
+  + /// `NoInput`, because closed or empty piped stdin used to commit unasked (15d1cdbc).
+  + pub(crate) fn commit_confirm_answer(read: io::Result<usize>, line: &str) -> CommitAnswer {
+  +     match read {
+  +         Ok(0) | Err(_) => CommitAnswer::NoInput,
+  +         Ok(_) => match line.trim().to_lowercase().as_str() {
+  +             "y" | "yes" | "" => CommitAnswer::Yes,
+  +             "e" | "edit" => CommitAnswer::Edit,
+  +             _ => CommitAnswer::No,
+  ... (21 more lines)
+  ▶ edit src/commands_git.rs (7 → 6 lines)
+                    io::stderr().flush().ok();
+  -                 let mut response = String::new();
+  -                 if io::stdin().read_line(&mut response).is_ok() {
+  -                     let response = response.trim().to_lowercase();
+  -                     match response.as_str() {
+  -                         "y" | "yes" | "" => {
+  +                 {
+  +                     match read_commit_answer() {
+  +                         CommitAnswer::NoInput => {}
+  +                         CommitAnswer::Yes => {
+                                let (ok, output) = run_git_commit_with_trailer(&suggested);
+ ✓ (18.6s)
+  + /// The answer to `/commit`'s `(y)es / (n)o / (e)dit` prompt (#1346).
+  + #[derive(Debug, PartialEq, Eq)]
+  + pub(crate) enum CommitAnswer {
+  +     Yes,
+  +     No,
+  +     Edit,
+  +     /// End of input or a read error: nobody answered, so nothing is committed.
+  +     NoInput,
+  ... (13 more lines)
+ ✓ (36.2s)
+                    io::stderr().flush().ok();
+  -                 let mut response = String::new();
+  -                 if io::stdin().read_line(&mut response).is_ok() {
+  -                     let response = response.trim().to_lowercase();
+  -                     match response.as_str() {
+  -                         "y" | "yes" | "" => {
+  +                 {
+  +                     match read_commit_answer() {
+  ... (3 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (75 lines) ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1955,1975p src/commands_g… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1925,1990p src/commands_g… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (45 lines) ✓ (306ms)
+  ▶ read src/commands_git.rs:2176..2194 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (20 lines) ✓ (12.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff --stat && git diff src/… ✓ (12ms)
+  ▶ read src/commands_git.rs:1950..2005 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (11.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 44s (11 ✓)
+
+Now the unit tests in a sibling file, and check whether yoyo commit runs without a key.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/c… (52 lines) ✓ (17.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (33.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 58.4s (2 ✓)
+
+Now a real check: does yoyo commit run with no provider key? Try it on a temp repo, before and after (old binary via git stash would be costly — I'll test the new binary first).
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && rm -rf ce && mkdir ce && cd ce && export GIT_CONFIG_GLOBAL=/dev/null … ✓ (67ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -ln '"commit"' tests/*.rs |… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"commit"' tests/integra… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,110p tests/git_config_i… ✓ (4ms)
+  ▶ write tests/commit_eof.rs (137 lines) ✓ (6m 44s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n tempfile Cargo.toml; car… ✓ (1.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 7m 16s (6 ✓)
+
+Positive control: make Ok(0) fall through to the old behaviour, run, restore — one atomic command.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/commands_git.rs /tmp/cg.b… ✓ (56.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control fails by name under the mutation and passes restored. Now the size gate and docs.
+  ╭─ Turn 26 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/commands_git.rs src/co… ✓ (129ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn -i "(y)es\|yes / \|/com… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 500,550p docs/src/usage/c… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (18 lines) ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^#.*commands_git" ARCHI… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1378,1390p ARCHITECTURE.m… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (17 lines) ✓ (56ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1233 --json state,… ✓ (893ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 36.8s (8 ✓)
+
+Now write the commit message early, then run the full checks.
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_2_commit_msg.txt (51 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (4ms)
+ ✓ (7m 3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (6m 11s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 13m 17s (3 ✓)
+
+All green: fmt, clippy, 8217 tests across 67 suites. Committing.
+  ╭─ Turn 36 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short && git add -A… ✓ (75ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The plan asked for one sentence on #1346 about scope. Posting it:
+  ╭─ Turn 37 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue comment 1346 --body "Fi… ✓ (908ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Closed or empty stdin no longer commits with /commit. Pressing Enter on a terminal still means yes. The fix is committed as 2199f558f, titled Fixes #1346. Build, cargo test (8217 passed, 0 failed), clippy with -D warnings and fmt --check all pass.
+
+The bug: both (y)es / (n)o / (e)dit prompts counted an empty answer as yes. When input runs out, the read also comes back empty, so yoyo commit < /dev/null committed whatever was staged without asking. That is the same shape that let a test commit to main in 15d1cdbc.
+
+The fix: one pure function, commit_confirm_answer, now decides the answer in src/commands_git.rs, and both prompts use it.
+• End of input or a read error: nothing is committed. It prints a dim line, no answer (end of input); nothing committed, and exits 0, the same as declining.
+• Any line that was actually read: behaves exactly as before. Enter, y, yes in any case and whitespace-only lines mean yes; e or edit edits; anything else cancels.
+
+A third prompt had the same bug: /commit --amend asks keep/edit/cancel and treated an empty answer as "keep". The issue's search pattern didn't match it, so end of input there rewrote the last commit without asking. I found it by reading the handler and it now gets the same treatment.
+
+Tests:
+• Unit tests (src/commands_git_commit_confirm_tests.rs) cover the case that matters most: Enter and end of input both trim to an empty string and differ only in whether a line was read.
+• `tests/commit_eof.rs` runs the built yoyo commit in a temporary repo with one staged file and no API keys (the bare commit path suggests its own message, so no model is involved). With stdin closed, the commit count stays at 1 and the note prints. With stdin "\n", it commits and the count goes to 2.
+• Check that the tests can fail: I temporarily removed the end-of-input case. The closed-stdin test and the unit table both failed by name while the Enter test stayed green. After restoring the code, both pass.
+
+Docs and bookkeeping:
+• docs/src/usage/commands.md now says Enter accepts and end of input commits nothing.
+• ARCHITECTURE.md has a new entry for this change and marks the Day-294 "known limit" (end of input counted as yes) as superseded.
+• tests/module_size.rs raises the recorded size of src/commands_git.rs from 3923 to 3962 lines, with the reason.
+
+I posted the scope note on #1346: this covers only /commit's three prompts, not how every yoyo prompt handles end of input, and #1233 (still open) is the related piped-stdin issue. The comment cites the commit hash, which exists only locally until the harness pushes.
+
+  (interrupted)

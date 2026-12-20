@@ -1,0 +1,33 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; timeo… ✓ (123ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.9s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md.
+
+What I checked myself:
+• Lint: cargo clippy --test git_spawn_guard -- -D warnings is clean, so nothing new is left without a caller.
+• Count: a plain grep for Command::new("git") in src/, outside src/git.rs, finds 79. That matches the number in the test's comment and in the ARCHITECTURE.md entry.
+• Stray files: git status shows nothing outside the change.
+• Scope: no src/ files changed.
+
+The diff against the task, from reading it:
+• The new test file: tests/git_spawn_guard.rs sorts each git spawn into one of three classes: read-only, repo-changing, or unknown. An unknown subcommand is treated like a repo-changing one, so it must be registered too.
+• Register: each spawn that can change a repo is listed by file, subcommand and count, never by line number. A count higher than what's found fails as stale, so the list can only shrink. Entries with the temp-repo reason cover test code only, so a product spawn can't hide under a test's entry.
+• Failure message: it names file:line, the subcommand and the fix: route the spawn through src/git.rs, or register it with a reason.
+• Controls: two permanent tests plant code in a scratch dir under temp_dir(). One plants a literal commit, the other a subcommand held in a variable; each is flagged by file and subcommand. No real repo is touched.
+• ARCHITECTURE.md: the entry covers what the test guards, its weak spots, and the GIT_DIR/GIT_WORK_TREE hypothesis, recorded as unprobed.
+
+What the census found: all 79 spawns are in test code and none in product code. So step 2 of #1347 (routing product spawns through src/git.rs) currently has nothing to route.
+
+What I couldn't confirm:
+• The #1347 comment: I didn't check that the census comment exists at the URL quoted in ARCHITECTURE.md.
+• Temp-dir claims: I didn't re-read the test fixtures to confirm that all 73 registered spawns really run in temp dirs. That claim rests on the agent's own reading.
+
+Product surface: not applicable. The change is one new test file plus documentation.
+  watch: no files changed this turn — skipping

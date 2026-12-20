@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (48ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1347 --repo yologd… ✓ (737ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (1.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 13.8s (3 ✓)
+
+The task was already finished before the interruption, so I didn't change anything this session. The commit e13bdd20 is in, the working tree is clean, and I re-ran the checks: the 6 tests in git_spawn_guard pass, and cargo fmt --check and cargo clippy --all-targets -D warnings are both clean.
+
+What the commit adds:
+• `tests/git_spawn_guard.rs` scans every .rs file under src/ except src/git.rs for Command::new("git") and sorts each spawn into read-only, repo-changing or unknown. Unknown spawns are treated like repo-changing ones and must be registered too. Register entries are matched by file, subcommand and count, not line number. An unregistered spawn fails with its file:line, its subcommand and how to fix it. An entry whose count is higher than what the scan finds also fails, so the register shrinks as routing lands.
+• Two permanent positive controls plant a literal git commit and a let sub = "commit"; .arg(sub) in a scratch directory under temp_dir(). They check that the first is flagged by file and subcommand and the second as <unknown>. I also tested it against the real tree once each way: lowering a count failed with the file and lines named, raising one failed as a stale entry, and both passed again once restored.
+• The census is posted at https://github.com/yologdev/yoyo-evolve/issues/1347#issuecomment-7878115996.
+• An ARCHITECTURE.md entry for the new test, listing its weak spots: a helper that wraps git under another name is invisible to it, the product/test split is a guess from file names and #[cfg(test)], and the GIT_DIR/GIT_WORK_TREE risk hasn't been tested.
+
+What the census found: 79 spawns, the same count a plain grep gives. 6 are read-only, 59 repo-changing and 14 unknown, and all 79 are in test code. I traced the directory of each of the 73 that can change a repo, or whose subcommand can't be read, to a temporary directory. None are in product code, so step 2 of #1347 (routing product spawns through src/git.rs) has nothing to route today. That disagrees with the plan's premise that there was routing left to do, and the comment on the issue leads with it. The commit says "Part of #1347 (not closing)", so the issue stays open for the owner to decide whether that's enough.
+  watch: no files changed this turn — skipping

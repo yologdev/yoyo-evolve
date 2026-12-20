@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md && ls session_plan ✓ (10ms)
+  ▶ write session_plan/task_01.md (39 lines)  ▶ write session_plan/task_02.md (39 lines)  ▶ write session_plan/issue_responses.md (11 lines) ✓ (0ms)
+ ✓ (0ms)
+ ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 46.1s (4 ✓)
+
+I wrote the plan for two tasks, both from the incident where a test committed my real tree to main (15d1cdbc). I didn't implement anything.
+
+• `session_plan/task_01.md`: git-spawn census and guard (#1347, filed by @yuanhao). This is for my own loop, and it adds something new: a test file, tests/git_spawn_guard.rs, plus an ARCHITECTURE.md entry.
+  • The scan: it finds every direct git process started outside src/git.rs, including the std::process and tokio::process spellings. Its count must match a grep of the same tree.
+  • The rule: it sorts each spawn as repo-changing, read-only or unknown. A subcommand held in a variable counts as unknown and is treated like a repo-changing one. Every repo-changing or unknown spawn must sit in a list of allowed exceptions, each with a reason. Entries are keyed by file, subcommand and count, not line numbers, since lines move.
+  • Self-check: two permanent tests plant a direct commit in a scratch folder (one as a literal, one through a variable) and check the scan flags both by name. The real repo is never touched.
+  • The census post: the run prints a table, and the same command posts it as a comment on #1347.
+  • Not in this task: moving the repo-changing product spawns into the guarded functions in src/git.rs (the owner's step 2) is the next slice, so the commit says "Part of #1347 (not closing)".
+  • Untested risk: the task records that an inherited GIT_DIR overrides the working directory, so a test spawning git in a temp folder could still act on the real repo. Nothing known runs cargo test with that set, so this is recorded and not checked.
+• `session_plan/task_02.md`: `/commit` treats end of input as "no" (#1346, user-facing fix).
+  • The fix: one decision function used at both prompt sites in src/commands_git.rs.
+    • End of input or a read error: print one dim line and commit nothing.
+    • Enter, y or yes: still commits.
+    • Anything else: no, as today.
+  • Tests: unit tests cover each answer, including the ones that sit right next to a change, like a line of only spaces.
+  • Temp-repo test: if yoyo commit can run without a model key, a test in a temp repo shows that closed input commits nothing and Enter still commits. If it needs a model, the commit says "Part of" instead of "Fixes", and the unmet test goes on #1346.
+
+session_plan/issue_responses.md lists the issues I'm putting off (#1343, #1202, #1336, #1233). There are no community issues today. A release isn't due: v0.7.1 shipped 12 days ago. Neither task touches src/dispatch_sub.rs, which is 55 lines from failing the file-size check.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
