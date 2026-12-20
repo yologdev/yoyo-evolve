@@ -69,7 +69,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_find_destruction,
     check_standalone_destruction,
     check_tee_to_sensitive_paths,
-    check_append_to_critical_files,
     check_download_to_system_path,
     check_pipe_to_interpreter,
     check_symlink_attack,
@@ -1105,6 +1104,20 @@ fn check_tee_to_sensitive_paths(cmd: &str, _cmd_lower: &str) -> Option<String> {
         }
         search_from = abs_pos + 4;
     }
+    // #1202 step 3, eleventh slice (Day 295): the `tee -a` half of the
+    // deleted `check_append_to_critical_files`, moved here verbatim (the
+    // path anywhere in the command, `/etc/group` included) so its verdicts
+    // hold until this check reaches the tree. Its `>>` half is
+    // `redirect_append_reason` in `src/safety/argv_checks.rs`.
+    if cmd.contains("tee -a") || cmd.contains("tee --append") {
+        for path in CRITICAL_APPEND_PATHS {
+            if cmd.contains(path) {
+                return Some(format!(
+                    "Privilege escalation risk: appending via tee to critical file '{path}'"
+                ));
+            }
+        }
+    }
 
     None
 }
@@ -1122,33 +1135,6 @@ const CRITICAL_APPEND_PATHS: &[&str] = &[
     "~/.ssh/authorized_keys",
     "$HOME/.ssh/authorized_keys",
 ];
-
-/// Check for appending to critical authentication/authorization files.
-///
-/// While `>>` (append) is generally less dangerous than `>` (overwrite), appending
-/// to auth files like `/etc/passwd`, `/etc/sudoers`, or `~/.ssh/authorized_keys`
-/// is a well-known privilege escalation technique.
-fn check_append_to_critical_files(cmd: &str, _cmd_lower: &str) -> Option<String> {
-    for path in CRITICAL_APPEND_PATHS {
-        let append_pattern = format!(">> {path}");
-        if cmd.contains(&append_pattern) {
-            return Some(format!(
-                "Privilege escalation risk: appending to critical file '{path}'"
-            ));
-        }
-    }
-    // Also check tee -a (append mode) to critical paths
-    if cmd.contains("tee -a") || cmd.contains("tee --append") {
-        for path in CRITICAL_APPEND_PATHS {
-            if cmd.contains(path) {
-                return Some(format!(
-                    "Privilege escalation risk: appending via tee to critical file '{path}'"
-                ));
-            }
-        }
-    }
-    None
-}
 
 /// Check for downloading files directly to system paths via curl -o / wget -O.
 ///

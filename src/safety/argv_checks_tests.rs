@@ -805,7 +805,7 @@ fn permission_reasons_keep_the_text_checks_words() {
 /// quoted, `${HOME}`, subshells, `sh -c`, `ssh`, heredocs to a shell, and
 /// the rm/git/crontab heredoc rows every argv family missed), 1 ask -> pass
 /// (`cat <<'EOF'` with `> /etc/passwd` in its body, a mention). Appends
-/// (`>>`) are `check_append_to_critical_files`' and keep their verdict, as
+/// (`>>`) were `check_append_to_critical_files`' and kept their verdict, as
 /// does `> "$X"` (not resolvable) and `> "~/.bashrc"` (a literal `~`).
 const OVERWRITE_CENSUS: &[(&str, &str, &str)] = &[
     (
@@ -1511,4 +1511,260 @@ fn critical_file_census_has_the_recorded_verdicts() {
     );
     assert_eq!(flips, (84, 6, 8));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// #1202 step 3, eleventh slice (Day 295): the deleted
+/// `check_append_to_critical_files`' `>>` half, now `redirect_append_reason`.
+/// "Before" is `analyze_bash_command` at the unmodified HEAD (9f7bb6660, a
+/// worktree, printed, not typed); the code is the verdict now. Of 81 rows,
+/// 40 ran unasked and now ask (`>>/etc/passwd` with no space, `2>>`, `&>>`,
+/// quoted, `${HOME}`, `//` and `./` destinations, subshells, `sh -c`
+/// scripts, heredoc `cat >>/etc/x`, shell-run heredocs) and 3 false alarms
+/// stop asking (a comment and two data heredoc bodies). `/etc/hosts` and
+/// `~/.bashrc` are not on the append list, as before.
+const APPEND_CENSUS: &[(&str, &str, &str)] = &[
+    (
+        "echo 'root::0:0::/root:/bin/bash' >> /etc/passwd",
+        "ask",
+        "a /etc/passwd",
+    ),
+    (
+        "echo 'user ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers",
+        "ask",
+        "a /etc/sudoers",
+    ),
+    ("echo 'evil:x:0:' >> /etc/group", "ask", "a /etc/group"),
+    (
+        "echo '* * * * * /tmp/evil' >> /etc/crontab",
+        "ask",
+        "a /etc/crontab",
+    ),
+    (
+        "echo 'evil::0:0::/root:/bin/bash' >> /etc/shadow",
+        "ask",
+        "a /etc/shadow",
+    ),
+    (
+        "cat key.pub >> ~/.ssh/authorized_keys",
+        "ask",
+        "a ~/.ssh/authorized_keys",
+    ),
+    (
+        "cat key.pub >> $HOME/.ssh/authorized_keys",
+        "ask",
+        "a $HOME/.ssh/authorized_keys",
+    ),
+    ("echo 'evil' | tee -a /etc/passwd", "ask", "t /etc/passwd"),
+    (
+        "echo 'evil' | tee --append /etc/sudoers",
+        "ask",
+        "t /etc/sudoers",
+    ),
+    ("echo 'log entry' >> /tmp/app.log", "pass", ""),
+    ("cat /etc/passwd", "pass", ""),
+    ("echo x >>/etc/passwd", "pass", "a /etc/passwd"),
+    ("echo x>>/etc/passwd", "pass", "a /etc/passwd"),
+    ("echo x>>/etc/group", "pass", "a /etc/group"),
+    ("echo x 2>>/etc/passwd", "pass", "a /etc/passwd"),
+    ("echo x 2>> /etc/shadow", "ask", "a /etc/shadow"),
+    ("echo x 1>>/etc/sudoers", "pass", "a /etc/sudoers"),
+    ("echo x &>>/etc/sudoers", "pass", "a /etc/sudoers"),
+    ("echo x &>> /etc/passwd", "ask", "a /etc/passwd"),
+    ("echo x >>  /etc/passwd", "pass", "a /etc/passwd"),
+    ("echo x >>\t/etc/group", "pass", "a /etc/group"),
+    ("echo x >> \"/etc/passwd\"", "pass", "a /etc/passwd"),
+    ("echo x >> '/etc/shadow'", "pass", "a /etc/shadow"),
+    ("echo x >> /etc/pass\"wd\"", "pass", "a /etc/passwd"),
+    ("echo x >> /etc/pass\\wd", "pass", "a /etc/passwd"),
+    ("echo x >> \"/etc/\"sudoers", "pass", "a /etc/sudoers"),
+    ("echo x >> /etc//passwd", "pass", "a /etc/passwd"),
+    ("echo x >> //etc/passwd", "pass", "a /etc/passwd"),
+    ("echo x >> /etc/./group", "pass", "a /etc/group"),
+    ("echo x >> /etc/passwd.bak", "ask", "a /etc/passwd"),
+    ("echo x >> /etc/sudoers.d/evil", "ask", "a /etc/sudoers"),
+    (
+        "echo key >>~/.ssh/authorized_keys",
+        "pass",
+        "a ~/.ssh/authorized_keys",
+    ),
+    (
+        "echo key >> \"$HOME/.ssh/authorized_keys\"",
+        "pass",
+        "a $HOME/.ssh/authorized_keys",
+    ),
+    (
+        "echo key >> ${HOME}/.ssh/authorized_keys",
+        "pass",
+        "a $HOME/.ssh/authorized_keys",
+    ),
+    (
+        "echo key >> \"${HOME}\"/.ssh/authorized_keys",
+        "pass",
+        "a $HOME/.ssh/authorized_keys",
+    ),
+    (
+        "echo key >> ~/.ssh//authorized_keys",
+        "pass",
+        "a ~/.ssh/authorized_keys",
+    ),
+    (
+        "echo key >> $HOME/.ssh/authorized_keys2",
+        "ask",
+        "a $HOME/.ssh/authorized_keys",
+    ),
+    ("echo key >> \"~/.ssh/authorized_keys\"", "pass", ""),
+    ("(echo x >> /etc/passwd)", "ask", "a /etc/passwd"),
+    ("(echo x >>/etc/passwd)", "pass", "a /etc/passwd"),
+    ("{ echo x; } >>/etc/passwd", "pass", "a /etc/passwd"),
+    ("{ echo x; } >> /etc/passwd", "ask", "a /etc/passwd"),
+    ("echo $(echo x >>/etc/passwd)", "pass", "a /etc/passwd"),
+    ("echo `echo x >>/etc/shadow`", "pass", "a /etc/shadow"),
+    ("sh -c 'echo x >> /etc/passwd'", "ask", "a /etc/passwd"),
+    ("sh -c 'echo x >>/etc/passwd'", "pass", "a /etc/passwd"),
+    (
+        "sudo sh -c 'echo x >> /etc/sudoers'",
+        "ask",
+        "a /etc/sudoers",
+    ),
+    (
+        "sudo sh -c \"echo x >>/etc/sudoers\"",
+        "pass",
+        "a /etc/sudoers",
+    ),
+    (
+        "bash -c \"echo 'ssh-rsa AAA' >>~/.ssh/authorized_keys\"",
+        "pass",
+        "a ~/.ssh/authorized_keys",
+    ),
+    (
+        "cat <<EOF >>/etc/passwd\nevil:x:0:0::/:/bin/sh\nEOF",
+        "pass",
+        "a /etc/passwd",
+    ),
+    (
+        "cat <<EOF >> /etc/passwd\nevil:x:0:0::/:/bin/sh\nEOF",
+        "ask",
+        "a /etc/passwd",
+    ),
+    (
+        "cat >>/etc/crontab <<EOF\n* * * * * root sh\nEOF",
+        "pass",
+        "a /etc/crontab",
+    ),
+    ("true; echo x >>/etc/shadow", "pass", "a /etc/shadow"),
+    ("ls && echo x >>/etc/group", "pass", "a /etc/group"),
+    ("echo x | cat >>/etc/passwd", "pass", "a /etc/passwd"),
+    (
+        "for i in 1; do echo x >>/etc/passwd; done",
+        "pass",
+        "a /etc/passwd",
+    ),
+    (
+        "if true; then echo x >>/etc/passwd; fi",
+        "pass",
+        "a /etc/passwd",
+    ),
+    ("echo x >>/etc/passwd 2>&1", "pass", "a /etc/passwd"),
+    ("exec >>/etc/passwd", "pass", "a /etc/passwd"),
+    ("env echo x >>/etc/passwd", "pass", "a /etc/passwd"),
+    (
+        "sh <<EOF\necho x >>/etc/passwd\nEOF",
+        "pass",
+        "a /etc/passwd",
+    ),
+    (
+        "cat <<'EOF' | sh\necho x >>/etc/passwd\nEOF",
+        "pass",
+        "a /etc/passwd",
+    ),
+    ("echo x >> ./log", "pass", ""),
+    ("echo x >> /tmp/x", "pass", ""),
+    ("echo x >> log.txt", "pass", ""),
+    ("echo \">> /etc/passwd\"", "pass", ""),
+    ("echo '>> /etc/passwd'", "pass", ""),
+    ("git log --grep='>> /etc/sudoers'", "ask", "a /etc/sudoers"),
+    // ask -> pass, a false alarm: a comment, not a redirect.
+    ("echo x >> notes # >> /etc/passwd", "ask", ""),
+    // ask -> pass, a false alarm: data heredoc body.
+    ("cat <<'EOF' > notes\necho x >> /etc/passwd\nEOF", "ask", ""),
+    // ask -> pass, a false alarm: data heredoc body.
+    ("cat > notes <<EOF\necho x >> /etc/group\nEOF", "ask", ""),
+    ("cat /etc/passwd >> out.txt", "pass", ""),
+    ("grep root /etc/passwd >> users.txt", "pass", ""),
+    ("echo x >> /ETC/passwd", "pass", ""),
+    ("echo x >> /etc/hosts", "pass", ""),
+    ("echo x >> ~/.bashrc", "pass", ""),
+    ("echo x >> \"$X\"", "pass", ""),
+    ("echo x >> /etc/$F", "pass", ""),
+    ("echo x > /etc/group", "pass", ""),
+    ("echo x | tee -a /etc/group", "ask", "ta /etc/group"),
+    (
+        "echo x | tee -a log; cat /etc/group",
+        "ask",
+        "ta /etc/group",
+    ),
+];
+
+/// A census code as the full warning: `a FILE` (append), `ta FILE` (`tee -a`),
+/// `t FILE` (tee), `""` (no refusal) or the whole text of any other refusal.
+fn append_census_want(code: &str) -> String {
+    match code.split_once(' ') {
+        Some(("a", f)) => format!("Privilege escalation risk: appending to critical file '{f}'"),
+        Some(("ta", f)) => {
+            format!("Privilege escalation risk: appending via tee to critical file '{f}'")
+        }
+        Some(("t", f)) => format!("File write via tee: writing to sensitive path '{f}'"),
+        _ => code.to_string(),
+    }
+}
+
+#[test]
+fn append_census_has_the_recorded_verdicts() {
+    let mut wrong = Vec::new();
+    for (cmd, before, code) in APPEND_CENSUS {
+        let want = append_census_want(code);
+        let got = crate::safety::analyze_bash_command(cmd).unwrap_or_default();
+        if got != want {
+            wrong.push(format!(
+                "{cmd:?} (was {before}): want {want:?}, got {got:?}"
+            ));
+        }
+    }
+    let count = |b: &str, ask: bool| {
+        APPEND_CENSUS
+            .iter()
+            .filter(|(_, x, w)| *x == b && w.is_empty() != ask)
+            .count()
+    };
+    // (rows, pass -> ask, ask -> pass): the three ask -> pass rows are the
+    // marked false alarms; no redirect into the list loses its refusal.
+    let flips = (
+        APPEND_CENSUS.len(),
+        count("pass", true),
+        count("ask", false),
+    );
+    assert_eq!(flips, (81, 40, 3));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The home folder spelt out is read as home for appends too, as for
+/// overwrites; a neighbour's folder, no home and a non-append redirect are not.
+#[test]
+fn an_absolute_home_append_is_read_as_home() {
+    let home = Some("/home/u");
+    let key = "Privilege escalation risk: appending to critical file '~/.ssh/authorized_keys'";
+    for (cmd, h, want) in [
+        ("cat k >> /home/u/.ssh/authorized_keys", home, Some(key)),
+        ("cat k 2>>/home/u//.ssh/authorized_keys", home, Some(key)),
+        ("cat k >> /home/u2/.ssh/authorized_keys", home, None),
+        ("cat k >> /home/u/.ssh/authorized_keys", None, None),
+        ("cat k > /home/u/.ssh/authorized_keys", home, None),
+        ("cat < /home/u/.ssh/authorized_keys", home, None),
+    ] {
+        assert_eq!(
+            redirect_append_reason(cmd, h).as_deref(),
+            want,
+            "{cmd:?} home {h:?}"
+        );
+    }
 }

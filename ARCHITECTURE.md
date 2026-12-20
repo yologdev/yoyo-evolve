@@ -2425,6 +2425,20 @@ Unchanged: `crontab -r`/`-ri`/`-r -i`/`-u bob -r`, `sudo`/`env`/`timeout`/path f
 
 **Remaining for #1202:** 26 `SAFETY_CHECKS` members (including `check_oversized_command` and the indirect-command check). 10 of 10 step-3 slices found commands that ran without asking. Next candidates: `check_pkill` (small, argv-shaped), `check_mv_system_paths`/`check_cp_system_paths` (common commands, shared helper), `check_system_commands`.
 
+### `src/safety/argv_checks.rs` (+ `argv_checks_tests.rs`, `src/safety.rs`, `src/safety_git_glued_tests.rs`, `src/safety_quoted_subst_tests.rs`) — Day 295 (09:56, Part of #1202 step 3, eleventh slice): `>>` appends read from the parse tree, `check_append_to_critical_files` deleted
+
+**Why this one.** Slice 8's `redirect_overwrite_reason` already read truncating redirects off the tree and its comment left `>>` to the text check on purpose. `bash_parse::redirect_destinations` already returns `>>` and `&>>` (a descriptor such as `2>>` comes back as fd + `>>`), so no new accessor was needed.
+
+**What it does.** `redirect_append_reason` runs in `check_at` right after the overwrite check, so it sees every depth `check_at` recurses into (`sh -c`, shell-run heredocs, quoted command-line arguments). It filters `APPEND_OPS` (`>>`, `&>>`), resolves each destination with the overwrite check's `destination_spellings` (dequoting, `~`/`$HOME`/`${HOME}`/absolute home, `//` and `./` collapsed) and prefix-matches `CRITICAL_APPEND_PATHS`, the deleted check's own list, with its warning word for word. The deleted check's `tee -a` half moved verbatim into `check_tee_to_sensitive_paths` (still text) so no tee verdict moves before the tee slice.
+
+**List decision.** The plan said to use `SENSITIVE_PATHS`. The old append list was kept instead: widening would make `>> ~/.bashrc` and `>> /etc/hosts` ask, which installers do daily, and that is a product decision, not a migration. Both stay `pass` rows in the census.
+
+**Census** (`APPEND_CENSUS`, 81 rows; before = `analyze_bash_command` at 9f7bb6660 printed from a worktree, after = generated from the post-port run). **40 pass → ask:** glued `>>/etc/passwd`, `2>>`/`1>>`/`&>>/x`, two spaces or a tab, quoted and partly quoted destinations, `${HOME}`, `//`, `./`, subshells, `$(…)`, backticks, glued `sh -c` / `sudo sh -c` / `bash -c` scripts, `cat <<EOF >>/etc/passwd`, `cat >>/etc/crontab <<EOF`, lists, pipelines, loops, `exec >>`, `env echo`, and shell-run heredocs. **3 ask → pass**, all false alarms: a comment (`# >> /etc/passwd`) and two data heredoc bodies. `git log --grep='>> /etc/sudoers'` still asks through `command_line_argument` (an earlier slice's design).
+
+**Tests.** `append_census_has_the_recorded_verdicts` (flip counts `(81, 40, 3)`), `an_absolute_home_append_is_read_as_home`. `test_append_to_critical_files` in `src/safety.rs` passes unchanged through the new layer. The glued census row calls `argv_check_command` (count `SAFETY_CHECKS.len() + 8`) and `trigger_per_check`'s `ARGV_FAMILIES` gained the append reason. **Control** (one atomic mutate→run→restore from a backup copy): with `APPEND_OPS` empty, both new tests failed by name; restored, both passed.
+
+**Remaining for #1202:** 25 `SAFETY_CHECKS` members. 11 of 11 step-3 slices found commands that ran without asking. Next: `check_tee_to_sensitive_paths` (same destination family, and now also the holder of the `tee -a` half).
+
 ### `src/safety.rs` + `src/bash_parse.rs` + `src/safety_oversized_tests.rs` — Day 292 (10:48, Fixes #1330): the 10,000-byte limit counts the text the checks analyse
 
 **Specimen.** The assessment measured a 10,528-byte `git commit -F - <<'EOF' … EOF` (a long commit message) and `analyze_bash_command` returned `Some("Oversized command: 10528 bytes exceeds …")`: a refusal under bare `-p` (e790aeee), a prompt in the REPL. `check_oversized_command` compared the raw `cmd.len()` against `MAX_ANALYZABLE_COMMAND_BYTES = 10_000`, so the size of a body no check reads as commands decided the verdict. Claude Code fixed the same regression in 2.1.349.

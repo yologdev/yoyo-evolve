@@ -118,8 +118,9 @@ enum Found {
 
 fn check_at(cmd: &str, depth: usize, pwd_trusted: bool) -> Option<Found> {
     let home = std::env::var("HOME").ok();
-    let redirect =
-        fd_redirect_reason(cmd).or_else(|| redirect_overwrite_reason(cmd, home.as_deref()));
+    let redirect = fd_redirect_reason(cmd)
+        .or_else(|| redirect_overwrite_reason(cmd, home.as_deref()))
+        .or_else(|| redirect_append_reason(cmd, home.as_deref()));
     if let Some(reason) = redirect {
         return Some(Found::Match(reason));
     }
@@ -985,7 +986,7 @@ pub(super) fn file_overwrite_reason(path: &str) -> String {
 }
 
 /// Redirect operators that truncate their destination. `>>` and `&>>`
-/// append (`check_append_to_critical_files`' job, as before); `<`, `<&` and
+/// append (`APPEND_OPS`, read by `redirect_append_reason`); `<`, `<&` and
 /// `<>` do not truncate.
 const OVERWRITE_OPS: &[&str] = &[">", ">|", "&>", ">&"];
 
@@ -1008,6 +1009,33 @@ fn redirect_overwrite_reason(cmd: &str, home: Option<&str>) -> Option<String> {
                     .iter()
                     .find(|s| p.starts_with(**s))
                     .map(|s| file_overwrite_reason(s))
+            })
+        })
+}
+
+/// Redirect operators that append to their destination (`2>>` and `1>>` are
+/// `>>` with a descriptor).
+const APPEND_OPS: &[&str] = &[">>", "&>>"];
+
+/// #1202 step 3, eleventh slice (Day 295): the deleted
+/// `check_append_to_critical_files`' `>>` half, read off the parse tree. The
+/// text check matched the literal `>> <path>` with one space, so `>>/etc/passwd`,
+/// `2>>`, quoted or `${HOME}` destinations and every `sh -c` / subshell form
+/// whose script glued the operator ran unasked, while `echo ">> /etc/passwd"`
+/// and a comment asked. Same list (`CRITICAL_APPEND_PATHS`, prefix match:
+/// `/etc/sudoers.d/x` asks), same home handling as the overwrite check, the
+/// old warning word for word. Its `tee -a` half moved into
+/// `check_tee_to_sensitive_paths`, still on text, for the tee slice.
+fn redirect_append_reason(cmd: &str, home: Option<&str>) -> Option<String> {
+    crate::bash_parse::redirect_destinations(cmd)
+        .iter()
+        .filter(|(_, op, _)| APPEND_OPS.contains(&op.as_str()))
+        .find_map(|(_, _, dest)| {
+            destination_spellings(dest, home)?.iter().find_map(|p| {
+                super::CRITICAL_APPEND_PATHS
+                    .iter()
+                    .find(|s| p.starts_with(**s))
+                    .map(|s| format!("Privilege escalation risk: appending to critical file '{s}'"))
             })
         })
 }
