@@ -232,8 +232,9 @@ const GLUED_CENSUS: &[(&str, super::SafetyCheck, &str, &str)] = {
             "",
         ),
         (
+            // #1202 step 3, eleventh slice (Day 295): `>>` left too.
             "append_to_critical_files",
-            check_append_to_critical_files,
+            |c, _| argv_checks::argv_check_command(c),
             "echo x >> /etc/passwd",
             "",
         ),
@@ -275,9 +276,9 @@ fn glued_census_over_safety_checks() {
     // The census iterates the authority: one row per token-anchored member
     // of SAFETY_CHECKS (all but fork_bomb and oversized_command) plus the
     // argv rm, git, crontab, firewall, systemctl-mask, permission,
-    // file-overwrite, fd-redirect and critical-file rows that left
+    // file-overwrite, fd-redirect, critical-file and append rows that left
     // SAFETY_CHECKS (#1202 step 3), so a new check without a census row fails here.
-    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 7);
+    assert_eq!(GLUED_CENSUS.len(), super::SAFETY_CHECKS.len() + 8);
     let mut wrong = Vec::new();
     for (name, check, bare, missed) in GLUED_CENSUS {
         // Control: the check itself fires on the bare trigger, or the row
