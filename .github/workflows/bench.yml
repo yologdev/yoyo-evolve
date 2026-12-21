@@ -20,6 +20,10 @@ on:
         description: 'Tasks to draw (polyglot: per language); empty = the config; 0 = all'
         required: false
         default: ''
+      record:
+        description: 'Commit the result to bench/results/ (false = a trial: the result is in the run files only)'
+        required: false
+        default: 'true'
 
 concurrency:
   group: bench
@@ -31,7 +35,7 @@ permissions:
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 350
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,6 +62,8 @@ jobs:
           suite="${suite//_/-}"  # one spelling, so the steps below that compare it match either
           [ -f "bench/suites/${suite//-/_}.py" ] || { echo "::error::no suite bench/suites/${suite//-/_}.py"; exit 1; }
           echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          # The suites that run yoyo inside task containers through Harbor.
+          case "$suite" in terminal-bench|frontier-harness) echo "harbor=true" >> "$GITHUB_OUTPUT";; *) echo "harbor=false" >> "$GITHUB_OUTPUT";; esac
           echo "sample=$IN_SAMPLE" >> "$GITHUB_OUTPUT"
           echo "suite: $suite, sample: ${IN_SAMPLE:-from the config}"
 
@@ -70,7 +76,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build yoyo (static Linux, for task containers)
-        if: steps.suite.outputs.suite == 'terminal-bench'
+        if: steps.suite.outputs.harbor == 'true'
         # musl and statically linked, so it runs in any task image whatever its libc.
         run: |
           mkdir -p "$RUNNER_TEMP/target-linux"
@@ -81,13 +87,13 @@ jobs:
           "$RUNNER_TEMP/target-linux/x86_64-unknown-linux-musl/release/yoyo" --version
 
       - name: Build yoyo (for this machine)
-        if: steps.suite.outputs.suite != 'terminal-bench'
+        if: steps.suite.outputs.harbor != 'true'
         run: |
           cargo build --release --locked
           echo "YOYO_HOST_BIN=$PWD/target/release/yoyo" >> "$GITHUB_ENV"
 
       - name: Install Harbor
-        if: steps.suite.outputs.suite == 'terminal-bench'
+        if: steps.suite.outputs.harbor == 'true'
         run: |
           python -m pip install -q 'harbor==0.28.0'
           # yoyo needs a CA store and some task images have none (yoyo's own bug, to be fixed in src/); this
@@ -143,6 +149,9 @@ jobs:
     # alone when it reads as origin/main has it, and a session that never pulled has no bench/ change.
     # A push that races a session's push is retried with a rebase below.
     needs: bench
+    # A trial (record = false) leaves main alone: yoyo's session prompt and the public pages read
+    # bench/results/, and a one-off run of another suite must not replace the weekly one there.
+    if: inputs.record != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:

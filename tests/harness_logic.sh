@@ -2830,6 +2830,66 @@ check "bench adapters: a prune that fails warns once per command and loses no tr
     "$(tb_batches 0 1 ok 1 | cut -d'|' -f1,3,5)" "a:solved,b:solved,c:solved,d:solved,e:solved | 1 1 2 | ::warning::bench: \`docker system prune -af --volumes\` exited 1: daemon says no / ::warning::bench: \`docker builder prune -af\` exited 1: daemon says no "
 check "bench adapters: free space under the floor before a batch is a warning on each batch" \
     "$(tb_batches 3 1 ok 0 0 1000000 | cut -d'|' -f5 | grep -o 'GB free before batch [0-9] of 2' | tr '\n' ';')" "GB free before batch 1 of 2;GB free before batch 2 of 2;"
+tb_attempts() {  # $1 = attempts, $2 = dataset, $3 = harbor mode (ok | short: one attempt of b is never written | extra: one too many of a)
+    ( d=$(mktemp -d); mkdir -p "$d/bin" "$d/tr"
+      cat > "$d/bin/harbor" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, pathlib, sys
+a = sys.argv[1:]
+if a[0] == "download":
+    for t in "ab":
+        (pathlib.Path(a[a.index("-o") + 1]) / "set" / t).mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(a[a.index("-o") + 1]) / "set" / t / "task.toml").write_text("")
+    sys.exit(0)
+job = pathlib.Path(a[a.index("-o") + 1]) / a[a.index("--job-name") + 1]
+k = int(a[a.index("-k") + 1]) if "-k" in a else 1
+pats = [a[i + 1] for i, x in enumerate(a) if x == "-i"]
+open(os.environ["TB_LOG"], "a").write(f"k={k} i={','.join(pats)}\n")
+mode, org = os.environ["TB_MODE"], os.environ["TB_ORG"]
+for p in pats:
+    t = p.split("/")[-1]
+    n = k - 1 if (mode == "short" and t == "b") else k + 1 if (mode == "extra" and t == "a") else k
+    for j in range(n):
+        (job / f"{t}__{j}").mkdir(parents=True)
+        (job / f"{t}__{j}" / "trial.log").write_text("log")
+        (job / f"{t}__{j}" / "result.json").write_text(json.dumps({"task_name": org + t, "verifier_result": {"rewards": {"reward": 1 if j % 2 == 0 else 0}}}))
+FAKE
+      chmod +x "$d/bin/harbor"; unset HARBOR_BIN BENCH_PRUNE_DOCKER
+      case "$2" in */*@*) org="org/";; *) org="";; esac
+      TB_MODE="${3:-ok}" TB_ORG="$org" TB_LOG="$d/log" PATH="$d/bin:$PATH" PYTHONPATH="$ROOT/bench:$ROOT/scripts" python3 - "$d" "$1" "$2" <<'TBPY' 2>&1
+import contextlib, io, sys, pathlib
+from suites import frontier_harness, terminal_bench
+terminal_bench.LOW_DISK_GB = 0
+d = pathlib.Path(sys.argv[1])
+s = {"dataset": sys.argv[3], "batch": 0, "concurrency": 2}
+if int(sys.argv[2]):
+    s["attempts"] = int(sys.argv[2])
+ctx = {"settings": s, "work_dir": str(d / "work"), "transcripts_dir": str(d / "tr"), "seed": 1, "provider": "p", "model": "m", "yoyo_linux_bin": "/nowhere"}
+said = io.StringIO()
+try:
+    with contextlib.redirect_stdout(said):
+        rows = sorted(frontier_harness.run(ctx), key=lambda r: r["task"])
+    out = ",".join(f"{r['task']}:{r['outcome']}" for r in rows)
+except RuntimeError as e:
+    out = "RuntimeError: " + str(e)
+print(out, "|", (d / "log").read_text().strip(), "|", " ".join(sorted(p.parent.name for p in (d / "tr").glob("*/trial.log"))), "|",
+      " / ".join(l[:60] for l in said.getvalue().splitlines() if l.startswith("::warning::")) or "no warning")
+TBPY
+    )
+}
+check "bench adapters: attempts = 2 on a hub dataset asks Harbor for 2 per task by its org/task name, and every attempt is its own row and transcript" \
+    "$(tb_attempts 2 org/set@v1)" "a #1:solved,a #2:failed,b #1:solved,b #2:failed | k=2 i=*/a,*/b | a-1 a-2 b-1 b-2 | no warning"
+check "bench adapters: with no attempts setting a registry dataset runs as before (no -k, bare task names, one row per task)" \
+    "$(tb_attempts 0 set@1)" "a:solved,b:solved | k=1 i=a,b | a b | no warning"
+check "bench adapters: an attempt Harbor never wrote is a machine error for that attempt alone, with a warning" \
+    "$(tb_attempts 2 org/set@v1 short | cut -d'|' -f1,4)" "a #1:solved,a #2:failed,b #1:solved,b #2:env_error | ::warning::bench: batch 1 of 1 wrote 3 of 4 trials (harbor e"
+check "bench adapters: more trials for a task than attempts asked for is an error, not extra rows" \
+    "$(tb_attempts 2 org/set@v1 extra | cut -d'|' -f1 | sed 's/ $//')" "RuntimeError: 3 trials for 'a', where 2 were asked for"
+check "bench config: the frontier-harness suite names the 25-task dataset and 4 attempts, and the weekly suite is unchanged" \
+    "$(python3 -c "import tomllib;c=tomllib.load(open('$ROOT/bench/config.toml','rb'));f=c['suites']['frontier-harness'];print(c['suite'],f['dataset'],f['attempts'],c['suites']['terminal-bench'].get('attempts'))")" \
+    "terminal-bench frontier-harness-eval/frontier-harness-eval-lite@v1.0.0 4 None"
+check "bench workflow: both Harbor suites get the Linux build and Harbor, and a trial (record = false) skips the record job" \
+    "$(grep -c "steps.suite.outputs.harbor == 'true'" "$BW") $(grep -c "terminal-bench|frontier-harness) echo \"harbor=true\"" "$BW") $(grep -c "if: inputs.record != 'false'" "$BW")" "2 1 1"
 # A missing or hung docker is exercised in-process: a missing binary on PATH would let the search fall
 # through to a real Docker.
 check "bench adapters: a missing docker and a hung prune are warnings, not a crash that loses the trials" \
