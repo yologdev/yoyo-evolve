@@ -96,8 +96,8 @@ With `--output-format stream-json`, the same signals end the event stream on yoa
 
 | Code | Meaning |
 |------|---------|
-| 0 | The answer is complete. Also a reply cut off at a `max_tokens` **you** set (`--max-tokens` or `max_tokens` in `.yoyo.toml`): stderr carries `warning: reply stopped at the output limit (max_tokens = N)`, and you asked for that limit. |
-| 1 | No complete answer: the run failed (an API error, a dead turn, a failed `--output` write), **or** the reply was cut off at an output limit you never set (a model preset or the request default; stderr names "the model's default max_tokens", or for a model with no preset the guessed or window-sized number), **or** the model refused the request (stderr says `refused this request`). Whatever text was streamed stays on stdout. |
+| 0 | The answer is complete. Also a reply cut off at a `max_tokens` **you** set (`--max-tokens` or `max_tokens` in `.yoyo.toml`): stderr carries `warning: reply stopped at the output limit (max_tokens = N)`, and you asked for that limit. Likewise a run stopped at a turn limit **you** set (`--max-turns` or `max_turns`): stderr carries `stopped: reached the turn limit (max_turns = N, set by you); the reply is unfinished`. |
+| 1 | No complete answer: the run failed (an API error, a dead turn, a failed `--output` write), **or** the reply was cut off at an output limit you never set (a model preset or the request default; stderr names "the model's default max_tokens", or for a model with no preset the guessed or window-sized number), **or** the model refused the request (stderr says `refused this request`), **or** the run was stopped at the default turn limit of 200 that you never set (stderr says `stopped: reached the turn limit (max_turns = 200, the default)`). Whatever text was streamed stays on stdout. |
 | 2 | A `--context-strategy checkpoint` stop: the run asks to be resumed. A refused slash-command prompt (below) also exits 2. |
 | 130 / 143 | Interrupted by SIGINT / SIGTERM. |
 
@@ -121,10 +121,12 @@ With `--output-format json`, the result object says how the final reply ended in
 | `{"reason": "output_limit", "limit_set_by": "default"}` | Cut at a limit you never set. | `true` | 1 |
 | `{"reason": "output_limit", "limit_set_by": "user"}` | Cut at your own `max_tokens`. | `false` | 0 |
 | `{"reason": "refusal"}` | The model refused. | `true` | 1 |
+| `{"reason": "turn_limit", "limit_set_by": "default", "limit": 200}` | Stopped at the default turn limit; the reply is unfinished. | `true` | 1 |
+| `{"reason": "turn_limit", "limit_set_by": "user", "limit": N}` | Stopped at your own `max_turns`; the reply is unfinished. | `false` | 0 |
 
 `is_error` always agrees with the exit code for these endings. With
 `--output-format stream-json`, the same stderr line the text modes print (the output-limit
-warning, or the refusal notice) is printed to **stderr** when the final reply was cut or
+warning, the turn-limit line, or the refusal notice) is printed to **stderr** when the final reply was cut or
 refused; stdout stays pure JSON lines, and the final `agentEnd` message still carries the
 raw `stopReason`.
 

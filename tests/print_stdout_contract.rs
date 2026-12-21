@@ -2779,3 +2779,119 @@ fn stream_json_prints_the_cut_and_refusal_notes_on_stderr_only() {
         }
     }
 }
+
+/// #1354 cause 3: a `-p` run stopped by the turn limit used to end silently
+/// with exit 0 and `"incomplete": null`, so a script could not tell
+/// "finished" from "stopped" (terminal-bench winning-avg-corewars). The stub
+/// answers EVERY turn with a tool call, so `--max-turns 1` is reached after the
+/// first tool runs. The limit here is user-set, so by the #1026 rule (the exit
+/// code follows who set the limit) the run exits 0 WITH a stderr note, and the
+/// json object names the stop. The default-limit row (exit 1) is a unit test in
+/// `src/prompt/output_limit.rs`: driving 200 stub turns would trip yoagent's
+/// loop detection on the repeated identical call first.
+const TURN_LIMIT_NOTE: &str = "stopped: reached the turn limit (max_turns = 1, set by you)";
+
+fn run_turn_limited(extra: &[&str], stdin: Option<&str>) -> Run {
+    run_yoyo_with(
+        &["--max-turns", "1"],
+        extra,
+        stdin,
+        vec![sse_tool_use_body()],
+    )
+}
+
+#[test]
+fn turn_limit_stop_is_named_on_stderr_and_in_json() {
+    for print in [false, true] {
+        let mut extra = vec!["-p", "read a.txt forever"];
+        if print {
+            extra.push("--print");
+        }
+        let run = run_turn_limited(&extra, None);
+        assert_reached_stub(&run);
+        if print {
+            // anti-vacuous: the tool really ran before the stop
+            assert_tool_progress_on_stderr(&run);
+        }
+        assert_eq!(
+            occurrences(&run.stderr, TURN_LIMIT_NOTE),
+            1,
+            "print={print}: stderr must name the turn-limit stop once; stderr={}",
+            run.stderr
+        );
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            !stdout.contains("turn limit"),
+            "print={print}: the note goes to stderr only; stdout={stdout:?}"
+        );
+        assert_eq!(
+            run.code,
+            Some(0),
+            "print={print}: a user-set turn limit exits 0 (#1026 rule); stderr={}",
+            run.stderr
+        );
+    }
+    let want = serde_json::json!({"reason": "turn_limit", "limit_set_by": "user", "limit": 1});
+    let prompt = run_turn_limited(
+        &["--output-format", "json", "-p", "read a.txt forever"],
+        None,
+    );
+    let piped = run_turn_limited(&["--output-format", "json"], Some("read a.txt forever"));
+    for (door, run) in [("prompt", prompt), ("piped", piped)] {
+        assert_reached_stub(&run);
+        let v: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap_or_else(|e| {
+            panic!(
+                "{door}: json stdout must be one value: {e}; stdout={:?} stderr={}",
+                String::from_utf8_lossy(&run.stdout),
+                run.stderr
+            )
+        });
+        assert_eq!(v["incomplete"], want, "{door}: object={v}");
+        assert_eq!(
+            v["is_error"],
+            serde_json::Value::Bool(false),
+            "{door}: object={v}"
+        );
+        assert_eq!(run.code, Some(0), "{door}: stderr={}", run.stderr);
+        assert_eq!(
+            occurrences(&run.stderr, TURN_LIMIT_NOTE),
+            1,
+            "{door}: stderr={}",
+            run.stderr
+        );
+    }
+    // stream-json: stdout stays JSON lines, the note is on stderr.
+    let sj = run_turn_limited(
+        &["--output-format", "stream-json", "-p", "read a.txt forever"],
+        None,
+    );
+    assert_reached_stub(&sj);
+    assert_eq!(
+        occurrences(&sj.stderr, TURN_LIMIT_NOTE),
+        1,
+        "stream-json: stderr={}",
+        sj.stderr
+    );
+    for line in String::from_utf8_lossy(&sj.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
+        assert!(
+            serde_json::from_str::<serde_json::Value>(line).is_ok(),
+            "stream-json: every stdout line must be JSON; line={line:?}"
+        );
+    }
+    assert_eq!(sj.code, Some(0), "stream-json: stderr={}", sj.stderr);
+}
+
+/// Near-miss: a run that FINISHES inside its turn budget (a tool turn, then the
+/// answer, under `--max-turns 4`) must not claim a stop.
+#[test]
+fn run_finishing_inside_the_turn_limit_claims_no_stop() {
+    let run = run_tool_turn(&["--output-format", "json", "-p", "read a.txt"]);
+    assert_reached_stub(&run);
+    let v: serde_json::Value = serde_json::from_slice(&run.stdout).expect("one json value");
+    assert_eq!(v["incomplete"], serde_json::Value::Null, "object={v}");
+    assert!(!run.stderr.contains("turn limit"), "stderr={}", run.stderr);
+    assert_eq!(run.code, Some(0));
+}

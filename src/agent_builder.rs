@@ -1760,6 +1760,9 @@ impl AgentConfig {
         // #999: the token and wall-clock caps are unbounded on purpose; see
         // `main_agent_execution_limits` for the decision and its reason.
         agent = agent.with_execution_limits(main_agent_execution_limits(self.max_turns));
+        // #1354: the stop note and exit code need WHO set the limit, which the
+        // built limits cannot say (a user's 200 equals the default 200).
+        crate::prompt::note_max_turns_source(self.max_turns.is_some());
 
         if let Some(max) = self.max_tokens {
             // #943: compare the user's configured value against the resolved
