@@ -66,7 +66,6 @@ const SAFETY_CHECKS: &[SafetyCheck] = &[
     check_pkill,
     check_bare_truncation,
     check_reverse_shell,
-    check_find_destruction,
     check_standalone_destruction,
     check_download_to_system_path,
     check_pipe_to_interpreter,
@@ -139,6 +138,11 @@ pub fn analyze_bash_command_in(command: &str, cwd: Option<&std::path::Path>) -> 
         .or_else(|| crate::bash_parse::tree_refusal(cmd, &check))
         // #1202 step 3: the only recursive-rm check (the text one is deleted).
         .or_else(|| argv_checks::argv_check_command(cmd))
+        // #1202 step 3, thirteenth slice: the argv families on each unit re-spelt
+        // as bash runs it (#1205), as the text checks are above, so a brace or
+        // escape spelling (`find . -{delete,print}`, `{rm,-rf,/}`) is read too.
+        // Last, so it only turns a pass into an ask and never rewords a reason.
+        .or_else(|| crate::bash_parse::tree_refusal(cmd, &argv_checks::argv_check_command))
         .or_else(|| safety_rm_parent::rm_targets_cwd_or_ancestor(cmd, cwd?)) // #1229
 }
 
@@ -945,47 +949,6 @@ fn check_reverse_shell(_cmd: &str, cmd_lower: &str) -> Option<String> {
     }
     if cmd_lower.contains("wget") && cmd_lower.contains("--post-file") {
         return Some("Network exfiltration: wget uploading local file to a remote server".into());
-    }
-
-    None
-}
-
-/// Check for destructive `find` operations: -delete, -exec rm, -exec shred.
-fn check_find_destruction(cmd: &str, cmd_lower: &str) -> Option<String> {
-    // Only check commands that contain "find"
-    if !cmd_lower.contains("find") {
-        return None;
-    }
-
-    // Look for "find" at a word boundary
-    let mut search_from = 0;
-    while let Some(pos) = cmd_lower[search_from..].find("find") {
-        let abs_pos = search_from + pos;
-        if is_at_word_boundary(cmd, abs_pos) {
-            let after_find = &cmd_lower[abs_pos..];
-
-            // find ... -delete
-            if after_find.contains("-delete") {
-                return Some(
-                    "Destructive find: 'find -delete' recursively deletes matching files".into(),
-                );
-            }
-
-            // find ... -exec rm / -exec shred / -exec truncate
-            if after_find.contains("-exec") {
-                let destructive_cmds = ["rm", "shred", "truncate", "wipefs"];
-                for dc in &destructive_cmds {
-                    // Match -exec rm, -exec shred, etc.
-                    let pattern = format!("-exec {dc}");
-                    if after_find.contains(&pattern) {
-                        return Some(format!(
-                            "Destructive find: 'find -exec {dc}' can destroy files recursively"
-                        ));
-                    }
-                }
-            }
-        }
-        search_from = abs_pos + 4;
     }
 
     None

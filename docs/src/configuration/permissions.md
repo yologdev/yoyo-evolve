@@ -565,6 +565,7 @@ Beyond pattern matching, yoyo has a built-in safety analyzer that detects catego
 | Category | Examples |
 |---|---|
 | Filesystem destruction | `rm -rf /`, `rm -rf ~` |
+| Destructive `find` | `find . -delete`, and `-exec`/`-execdir`/`-ok`/`-okdir` running `rm`, `shred`, `truncate`, `wipefs`, `rmdir` or `unlink` (also `-exec /bin/rm`, `-exec sudo rm`, `-exec sh -c 'rm …'`); `find -name '*-delete*'` and a later `git push --delete` are not flagged |
 | Force git operations | `git push --force`, `git reset --hard` |
 | Discarding uncommitted edits in bulk | `git checkout -- .`, `git checkout --force main`, `git restore .` (a named file such as `git checkout -- src/a.rs`, and `git restore --staged .`, which only unstages, are not flagged) |
 | Removing every scheduled job | `crontab -r`, `crontab -ir`, `sudo crontab -u bob -r` (`crontab -l`, `crontab -e` and installing a file are not flagged) |

@@ -176,7 +176,8 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool, cmd: &str) -
 /// forms, `crontab -r`, a firewall flush or disable, `systemctl mask`, then
 /// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
 /// line, read for paths when a runner hands chmod/chown its operands), then
-/// a `tee` into a sensitive or (appending) critical file.
+/// a `tee` into a sensitive or (appending) critical file, then a `find`
+/// that deletes (`-delete`) or runs a destroyer on what it finds.
 fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
     rm_reason(argv, pwd_trusted)
         .or_else(|| git_reason(argv))
@@ -185,6 +186,77 @@ fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> 
         .or_else(|| systemctl_mask_reason(argv).map(str::to_string))
         .or_else(|| permission_reason(argv, cmd))
         .or_else(|| tee_reason(argv, std::env::var("HOME").ok().as_deref()))
+        .or_else(|| find_reason(argv))
+}
+
+/// The deleted text check's words for `find -delete`, kept so the prompt reads the same.
+pub(super) const FIND_DELETE_REASON: &str =
+    "Destructive find: 'find -delete' recursively deletes matching files";
+
+/// `find`'s actions that run a command on each match (`-ok`/`-okdir` ask
+/// first, but on a pipe or closed stdin there is nobody to answer).
+const FIND_EXEC_ACTIONS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
+
+/// Programs that destroy the files `find` hands them. `rmdir` and `unlink`
+/// are here because the text check's `-exec rm` prefix caught `rmdir`, and
+/// `unlink` is `rm` for one file.
+const FIND_DESTROYERS: &[&str] = &["rm", "shred", "truncate", "wipefs", "rmdir", "unlink"];
+
+/// #1202 step 3, thirteenth slice (Day 296): why a `find` argv destroys
+/// what it finds — a `-delete` action, or an exec action (`-exec`,
+/// `-execdir`, `-ok`, `-okdir`) whose command runs a destroyer, behind
+/// wrappers (`sudo rm`) or inside a `sh -c` script. Replaces the text check
+/// `check_find_destruction`, which wanted the bytes `-exec rm` and so missed
+/// `-execdir rm`, `-exec /bin/rm`, `-exec sudo rm`; and matched `--delete`
+/// in a later git command. Names are compared lowercased, as that check did.
+fn find_reason(argv: &[String]) -> Option<String> {
+    let (prog, args) = argv.split_first()?;
+    if base(prog).to_lowercase() != "find" {
+        return None;
+    }
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        let arg = arg.to_lowercase();
+        if arg == "-delete" {
+            return Some(FIND_DELETE_REASON.to_string());
+        }
+        i += 1;
+        if FIND_EXEC_ACTIONS.contains(&arg.as_str()) {
+            let end = args[i..]
+                .iter()
+                .position(|a| a == ";" || a == "+")
+                .map_or(args.len(), |n| i + n);
+            let words: Vec<Word> = args[i..end]
+                .iter()
+                .map(|t| Word {
+                    text: t.clone(),
+                    dynamic: false,
+                })
+                .collect();
+            if let Some(destroyer) = runs_destroyer(&words, 0) {
+                return Some(format!(
+                    "Destructive find: 'find {arg} {destroyer}' can destroy files recursively"
+                ));
+            }
+            i = end;
+        }
+    }
+    None
+}
+
+/// The destroyer (`FIND_DESTROYERS`) a command runs, stepping wrappers and
+/// reading a `sh -c` script's simple commands, `depth` levels deep.
+fn runs_destroyer(words: &[Word], depth: usize) -> Option<&'static str> {
+    match unwrap_wrappers(words, depth) {
+        Unwrapped::Argv(argv) => {
+            let name = base(argv.first()?).to_lowercase();
+            FIND_DESTROYERS.iter().copied().find(|d| *d == name)
+        }
+        Unwrapped::Script(script) => crate::bash_parse::simple_commands_as_run(&script)
+            .iter()
+            .find_map(|(src, _)| runs_destroyer(&split_words(src)?, depth + 1)),
+        Unwrapped::Nothing | Unwrapped::TooDeep => None,
+    }
 }
 
 /// The deleted text check's words, kept so the prompt reads the same.
@@ -1281,3 +1353,6 @@ fn collapse_slashes(t: &str) -> String {
 #[cfg(test)]
 #[path = "argv_checks_tests.rs"]
 mod argv_checks_tests;
+#[cfg(test)]
+#[path = "find_census_tests.rs"]
+mod find_census_tests;
