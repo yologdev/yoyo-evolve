@@ -15,6 +15,24 @@ The default system prompt is structured as named, sectioned behavioral defaults:
 - **Bounded verification** — verify enough to be confident, give a verdict, and stop
   re-checking work that's already green.
 
+## Notes appended to every prompt
+
+Whatever prompt is used — the default or your own — yoyo appends two short factual notes at
+the end, for the main agent and every sub-agent:
+
+- **Runtime facts** — the provider and model id serving the session, and that this is the only
+  evidence the model has about which model it is.
+- **Environment** — the working directory (absolute path), whether it is inside a git
+  repository (`.git` directory or file in it or any parent), the platform (`linux x86_64`,
+  `macos aarch64`, …), and today's date in UTC, plus one sentence telling the model that
+  relative paths in tool calls resolve against that directory and that output files go there
+  unless you say otherwise.
+
+These are written once, when the prompt is composed, not on every turn (so the provider's
+prompt cache keeps working). After `/cd` the working directory line can be out of date until
+the agent is rebuilt; the note tells the model to check with `pwd` in that case. Neither note is
+shown by `--print-system-prompt`, which prints the prompt before they are appended.
+
 ## Custom system prompt
 
 **Inline (CLI flag):**

@@ -1258,7 +1258,11 @@ fn model_identity_note(provider: &str, model: &str) -> String {
 /// note. Appended, never substituted, so a user prompt keeps its priority
 /// position at the top.
 pub(crate) fn compose_system_prompt(base: &str, provider: &str, model: &str) -> String {
-    let note = model_identity_note(provider, model);
+    let note = format!(
+        "{}\n\n{}",
+        model_identity_note(provider, model),
+        crate::environment_note::process_environment_note()
+    );
     if base.trim().is_empty() {
         note
     } else {
@@ -2300,10 +2304,25 @@ mod tests {
     }
 
     #[test]
-    fn test_compose_system_prompt_with_empty_base_is_just_the_note() {
+    fn test_compose_system_prompt_with_empty_base_is_just_the_notes() {
         let composed = compose_system_prompt("   ", "ollama", "qwen3:8b");
-        assert_eq!(composed, model_identity_note("ollama", "qwen3:8b"));
+        assert!(
+            composed.starts_with(&model_identity_note("ollama", "qwen3:8b")),
+            "{composed}"
+        );
+        assert!(composed.contains("# Environment"), "{composed}");
         assert!(!composed.starts_with('\n'), "no leading blank lines");
+    }
+
+    #[test]
+    fn test_compose_system_prompt_states_the_process_cwd() {
+        let cwd = std::env::current_dir().unwrap();
+        let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+        let composed = compose_system_prompt("You are Jarvis.", "groq", "llama-4-70b");
+        assert!(
+            composed.contains(&format!("Working directory: {}\n", cwd.display())),
+            "{composed}"
+        );
     }
 
     fn test_agent_config(provider: &str, model: &str) -> AgentConfig {

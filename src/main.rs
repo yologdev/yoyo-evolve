@@ -137,6 +137,7 @@ mod dispatch_sub;
 mod dispatch_sub_project_tests;
 mod docs;
 mod doctor_api;
+mod environment_note;
 mod fence_result_filter;
 mod format;
 #[cfg(feature = "gasp")]
