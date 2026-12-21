@@ -231,7 +231,7 @@ ask on, the answer depends on whether you chose to skip the question:
 | REPL on a terminal, no `--yes` | asks you |
 | `--yes` / `-y`, with or without `-p` | runs without asking |
 | a prompt on the command line (`-p`, `--prompt`, a bare `yoyo "..."`, also with `--print`) and no `--yes` | **refused** |
-| piped stdin (`echo "..." \| yoyo`), no prompt flag, no `--yes` | runs without asking |
+| piped stdin (`echo "..." \| yoyo`, also with `--print`), no `--yes` | **refused** (since Day 296, #1233; before that it ran) |
 | any of the rows above that run it, started from a yoyo session that asks before commands (`YOYO_PARENT_CONFIRMS` set) | **refused**, and `--yes` is ignored ([details](../configuration/permissions.md#nested-yoyo---yes-under-a-session-that-asks)) |
 
 The refusal names the warning and the remedy, and goes back to the model
@@ -241,16 +241,18 @@ as the tool's result, so the run carries on without that command:
 Command needs user confirmation that this run cannot obtain: Recursive
 permission change: 'chmod -R 777' makes everything world-writable Nobody
 can answer a confirmation prompt in this run (a prompt given on the
-command line without --yes), so it was not run. To let commands like this
-run without asking, rerun with --yes.
+command line or on piped stdin, without --yes), so it was not run. Do not
+retry it in another spelling. To let commands like this run without
+asking, rerun with --yes.
 ```
 
-`--yes` is a choice you made: skip every question. A `-p` run without it
-never made that choice; yoyo only skips the prompts because there is
+`--yes` is a choice you made: skip every question. A `-p` or piped run
+without it never made that choice; yoyo only skips the prompts because there is
 nobody to show them to, so a command it would have asked about is refused
 instead (since Day 268, #1231; before that it ran). Sub-agents in such a
-run refuse the same commands with the same text. Piped stdin without a
-prompt flag still runs them, as it always has. The hard deny list and your
+run refuse the same commands with the same text. Piped stdin without
+`--yes` refuses them the same way since Day 296 (#1233); until then it ran
+them, and scripts that relied on that need `--yes` now. The hard deny list and your
 own `deny` rules apply before any of this, on every row, `--yes` included.
 An `allow` rule does not turn a refusal into a run.
 

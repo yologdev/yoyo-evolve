@@ -1,19 +1,22 @@
 //! What a command the bash safety check warns about (`analyze_bash_command`
-//! returns a reason) does in a run nobody can answer a prompt in (#1231).
+//! returns a reason) does in a run nobody can answer a prompt in (#1231, #1233).
 //!
 //! | how the run was started                      | warned command |
 //! |----------------------------------------------|----------------|
 //! | REPL on a terminal, no `--yes`               | asks           |
 //! | explicit `--yes` / `-y` (with or without -p) | runs (#1202 A) |
 //! | prompt on the command line, no `--yes`       | **refused**    |
-//! | piped stdin, no prompt flag, no `--yes`      | runs (unchanged) |
+//! | piped stdin, no `--yes`                      | **refused** (#1233) |
 //!
 //! A user who typed `--yes` chose all-or-nothing. A user who typed only
-//! `-p "..."` (or `--prompt`, a bare `yoyo "..."`, `--print -p`) never chose
-//! it; auto-approve there is implied because there is no terminal to ask on,
-//! so the honest answer to "may I run this?" is "no". Piped stdin keeps
-//! running warned commands because every loop script runs yoyo that way
-//! (census on #1231); changing it is a separate decision, not made here.
+//! `-p "..."` (or `--prompt`, a bare `yoyo "..."`, `--print -p`) or piped a
+//! prompt in never chose it; auto-approve there is implied because there is
+//! no terminal to ask on, so the honest answer to "may I run this?" is "no".
+//! Superseded claim, recorded rather than erased: until #1233 piped stdin kept
+//! running warned commands because every loop script ran yoyo that way
+//! (census on #1231); the owner had every loop caller pass `--yes` first
+//! (#1352) and cleared option A on #1233. `--print` on piped stdin is refused
+//! as `--print -p` is. File writes are not covered by this table.
 //! The hard deny list and user deny rules apply on every row, before this.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,10 +42,12 @@ pub fn warned_command_policy(
     prompt_on_command_line: bool,
     stdin_is_tty: bool,
 ) -> WarnedCommandPolicy {
+    // #1233, the decision is parity: piped stdin is treated exactly as `-p`
+    // is, for every input, because nobody can answer a prompt in either.
     let interactive = stdin_is_tty && !prompt_on_command_line;
     if !config_auto_approve && interactive {
         WarnedCommandPolicy::Ask
-    } else if explicit_yes || !prompt_on_command_line {
+    } else if explicit_yes || interactive {
         WarnedCommandPolicy::Run
     } else {
         WarnedCommandPolicy::Refuse
@@ -65,8 +70,9 @@ pub fn refuses_warned() -> bool {
 /// What to do instead, for the run's user. The flag must parse as an
 /// explicit yes next to `-p` (round-trip test in the tests module).
 pub const UNATTENDED_REMEDY: &str = "Nobody can answer a confirmation prompt in this run \
-     (a prompt given on the command line without --yes), so it was not run. To let \
-     commands like this run without asking, rerun with --yes.";
+     (a prompt given on the command line or on piped stdin, without --yes), so it was \
+     not run. Do not retry it in another spelling. To let commands like this run \
+     without asking, rerun with --yes.";
 
 /// The shared refusal shape: the warning, then who cannot confirm and what to
 /// do. The sub-agent's refusal (`tools::child_confirm_refusal`) uses it too.

@@ -41,9 +41,12 @@ yoyo detects piped mode automatically by checking if stdin is a terminal. If it 
 
 ## Tool approval
 
-A piped run approves every tool call without asking, with or without `-y`/`--yes`: stdin is the
-prompt, so there is no one to answer a `[y/N]` prompt, and every bash command and file write the
-model asks for runs. What still applies is your deny list (`--deny`, or `[permissions] deny` in
+stdin is the prompt in a piped run, so there is no one to answer a `[y/N]` prompt. A bash command
+the safety check would ask about in the REPL (such as `chmod -R 777` or a risky `rm -rf`) is
+**refused** without `-y`/`--yes`, exactly as in a `-p` run: the refusal goes back to the model as
+the tool's result and the run carries on without that command. Pass `--yes` to let such commands run
+without asking (until Day 296, #1233, piped runs ran them without `--yes`). Every other tool call,
+file writes included, is approved without asking, with or without `--yes`. What still applies is your deny list (`--deny`, or `[permissions] deny` in
 `.yoyo.toml`), the built-in refusals no approval can override (such as `rm -rf /`), and
 `--allow-dir`/`--deny-dir` on the file tools. Before piping a prompt into yoyo on a repository
 you don't trust, set a deny list or run it in a sandbox. See
