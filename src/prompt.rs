@@ -27,7 +27,9 @@ pub use interrupt::{
     install_panic_counter, interrupted_exit_code, mark_single_shot, stream_cut_short,
     was_interrupted,
 };
-pub use output_limit::{incomplete_forces_failure, incomplete_json, Incomplete};
+pub use output_limit::{
+    incomplete_forces_failure, incomplete_json, note_max_turns_source, Incomplete,
+};
 pub use sigterm::mark_json_envelope;
 mod stream_aborted_text;
 mod stream_external_servers;
@@ -2106,7 +2108,14 @@ async fn handle_stream_json_events(
                         // same wording, stderr only (stdout stays JSON lines).
                         match incomplete {
                             Some(Incomplete::Refusal) => eprintln!("{}", refusal_notice(model)),
-                            Some(_) => output_limit::print_output_limit_note(model, agent.max_tokens),
+                            Some(Incomplete::TurnLimitDefault(_))
+                            | Some(Incomplete::TurnLimitUserSet(_)) => {
+                                output_limit::print_turn_limit_note(incomplete)
+                            }
+                            Some(Incomplete::OutputLimitDefault)
+                            | Some(Incomplete::OutputLimitUserSet) => {
+                                output_limit::print_output_limit_note(model, agent.max_tokens)
+                            }
                             None => {}
                         }
                         // Extract usage from assistant messages

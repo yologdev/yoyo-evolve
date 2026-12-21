@@ -192,6 +192,8 @@ yoyo --max-turns 10
 
 The turn cap (plus loop detection: a run that repeats one identical tool call is steered, then stopped) is what bounds a single prompt. There is no hidden per-prompt token or wall-clock cap. Until #999, a run was also stopped at 1,000,000 cumulative tokens (about turn 16 at a 60K context) and after 10 minutes.
 
+A run that reaches the cap says so on stderr (`stopped: reached the turn limit (max_turns = N, …)`), and under `-p` the exit code follows who set it: 0 for your own `--max-turns` / `max_turns`, 1 for the default 200 you never chose (see [Single prompt](../usage/single-prompt.md#exit-codes)).
+
 Both flags can also be set in `.yoyo.toml`:
 
 ```toml

@@ -29,6 +29,18 @@
 //!
 //! Volume is a warning (yellow, `warning:`), never DIM: a truncated answer is
 //! not trivia. Not quiet-gated, like `max_tokens_ceiling_warning`.
+//!
+//! #1354 cause 3: a run STOPPED by the turn limit is the same shape one level
+//! up. yoagent ends the run and appends its own marker (a User message
+//! `"[Agent stopped: Max turns reached (t/limit)]"`, `AGENT_STOPPED_PREFIX` +
+//! `ExecutionTracker::check_limits`); yoyo counts nothing itself, it reads that
+//! marker. Before this, `yoyo --max-turns 1 -p …` ran its tools and exited 0
+//! with no word and `"incomplete": null`. The same #1026 rule applies: a limit
+//! the user set (`--max-turns` or `max_turns` in config) exits 0 with the note,
+//! the default (200, `main_agent_execution_limits`) exits 1. The token and
+//! duration limits of the same marker cannot fire on the main agent (both are
+//! `usize::MAX` / `Duration::MAX` there), and the other stops that share the
+//! prefix (loop detection, `on_before_turn`, an extension) are not covered.
 
 use super::PromptEventState;
 use crate::format::{is_plain_output, RESET, YELLOW};
@@ -36,7 +48,8 @@ use crate::model_limits_note::{
     output_cap_source_for, OutputCapSource, WINDOW_SIZED_MAX_TOKENS_CAP,
 };
 use crate::prompt_retry::{classify_stop_reason, StopHandling};
-use yoagent::{AgentMessage, Message, StopReason};
+use std::sync::atomic::{AtomicBool, Ordering};
+use yoagent::{AgentMessage, Content, Message, StopReason};
 
 /// Why a run's final reply is not a complete answer (#1026). `None` on
 /// `PromptOutcome::incomplete` means the reply ended normally (or failed in a
@@ -49,14 +62,38 @@ pub enum Incomplete {
     OutputLimitUserSet,
     /// The model refused: no answer was produced.
     Refusal,
+    /// yoagent stopped the run at a turn limit the user never chose (the
+    /// default in `main_agent_execution_limits`). Carries the limit.
+    TurnLimitDefault(usize),
+    /// yoagent stopped the run at a `max_turns` the user set by flag or config.
+    TurnLimitUserSet(usize),
+}
+
+/// Whether the main agent's `max_turns` came from the user (flag, config or
+/// `/config set`). Written by `AgentConfig::configure_agent`, the one place
+/// every main-agent build passes through with the resolved value, because the
+/// built `ExecutionLimits` cannot tell a user's `200` from the default `200`.
+static MAX_TURNS_USER_SET: AtomicBool = AtomicBool::new(false);
+
+/// Record who set the main agent's turn limit; see `MAX_TURNS_USER_SET`.
+pub fn note_max_turns_source(user_set: bool) {
+    MAX_TURNS_USER_SET.store(user_set, Ordering::Relaxed);
+}
+
+fn max_turns_user_set() -> bool {
+    MAX_TURNS_USER_SET.load(Ordering::Relaxed)
 }
 
 /// The exit-code half of the owner's decision on #1026: does this ending make
 /// the run a failure? Only a user-set limit is a chosen, complete-as-asked end.
 pub fn incomplete_forces_failure(incomplete: Option<Incomplete>) -> bool {
     match incomplete {
-        None | Some(Incomplete::OutputLimitUserSet) => false,
-        Some(Incomplete::OutputLimitDefault) | Some(Incomplete::Refusal) => true,
+        None | Some(Incomplete::OutputLimitUserSet) | Some(Incomplete::TurnLimitUserSet(_)) => {
+            false
+        }
+        Some(Incomplete::OutputLimitDefault)
+        | Some(Incomplete::Refusal)
+        | Some(Incomplete::TurnLimitDefault(_)) => true,
     }
 }
 
@@ -75,7 +112,32 @@ pub fn incomplete_json(incomplete: Option<Incomplete>) -> serde_json::Value {
             serde_json::json!({"reason": "output_limit", "limit_set_by": "user"})
         }
         Some(Incomplete::Refusal) => serde_json::json!({"reason": "refusal"}),
+        Some(Incomplete::TurnLimitDefault(n)) => {
+            serde_json::json!({"reason": "turn_limit", "limit_set_by": "default", "limit": n})
+        }
+        Some(Incomplete::TurnLimitUserSet(n)) => {
+            serde_json::json!({"reason": "turn_limit", "limit_set_by": "user", "limit": n})
+        }
     }
+}
+
+/// The turn limit, when the run ENDED on yoagent's turn-limit stop marker:
+/// the last message is the loop's User marker
+/// `"{AGENT_STOPPED_PREFIX} Max turns reached (t/limit)]"`. Anything else,
+/// including a marker followed by more messages, is `None`.
+fn turn_limit_reached(messages: &[AgentMessage]) -> Option<usize> {
+    let AgentMessage::Llm(Message::User { content, .. }) = messages.last()? else {
+        return None;
+    };
+    let Some(Content::Text { text }) = content.first() else {
+        return None;
+    };
+    let rest = text
+        .strip_prefix(yoagent::agent_loop::AGENT_STOPPED_PREFIX)?
+        .trim_start()
+        .strip_prefix("Max turns reached (")?;
+    let (_, limit) = rest.split_once(')')?.0.split_once('/')?;
+    limit.trim().parse().ok()
 }
 
 /// The stop reason of the LAST assistant message of the run, if any.
@@ -101,6 +163,24 @@ pub(super) fn final_incomplete(
     messages: &[AgentMessage],
     max_tokens: Option<u32>,
 ) -> Option<Incomplete> {
+    final_incomplete_with(messages, max_tokens, max_turns_user_set())
+}
+
+/// `final_incomplete` with who set the turn limit passed in (pure, for tests).
+fn final_incomplete_with(
+    messages: &[AgentMessage],
+    max_tokens: Option<u32>,
+    turns_user_set: bool,
+) -> Option<Incomplete> {
+    // The stop marker comes AFTER the last assistant message, so it is checked
+    // first: that message ended on a tool call, which is not the run's end.
+    if let Some(limit) = turn_limit_reached(messages) {
+        return Some(if turns_user_set {
+            Incomplete::TurnLimitUserSet(limit)
+        } else {
+            Incomplete::TurnLimitDefault(limit)
+        });
+    }
     match classify_stop_reason(final_stop_reason(messages)?) {
         StopHandling::OutputLimit if max_tokens.is_some() => Some(Incomplete::OutputLimitUserSet),
         StopHandling::OutputLimit => Some(Incomplete::OutputLimitDefault),
@@ -152,6 +232,31 @@ pub(crate) fn output_limit_note(
     format!("{marker}warning: reply stopped at the output limit ({limit}); {tail}")
 }
 
+/// The stderr line for a run yoagent stopped at the turn limit. Pure; colour
+/// is added by the caller. Glyph-free when `plain`. `None` for any other end.
+pub(crate) fn turn_limit_note(incomplete: Option<Incomplete>, plain: bool) -> Option<String> {
+    let (limit, who) = match incomplete? {
+        Incomplete::TurnLimitUserSet(n) => (n, "set by you"),
+        Incomplete::TurnLimitDefault(n) => (n, "the default"),
+        Incomplete::OutputLimitDefault | Incomplete::OutputLimitUserSet | Incomplete::Refusal => {
+            return None
+        }
+    };
+    let marker = if plain { "" } else { "⚠ " };
+    Some(format!(
+        "{marker}stopped: reached the turn limit (max_turns = {limit}, {who}); the reply is \
+         unfinished. Raise --max-turns or max_turns in .yoyo.toml"
+    ))
+}
+
+/// The one printer of the turn-limit note, shared like
+/// `print_output_limit_note` by the text path and stream-json. stderr only.
+pub(super) fn print_turn_limit_note(incomplete: Option<Incomplete>) {
+    if let Some(note) = turn_limit_note(incomplete, is_plain_output()) {
+        eprintln!("\n{YELLOW}  {note}{RESET}");
+    }
+}
+
 /// The AgentEnd step of `handle_prompt_events`: the existing handling first
 /// (it flushes any held stdout text), then the note, so on a terminal the
 /// warning lands after the last streamed byte.
@@ -167,6 +272,7 @@ pub(super) fn end_turn(
     if cut {
         print_output_limit_note(model, max_tokens);
     }
+    print_turn_limit_note(state.incomplete);
 }
 
 /// The one printer of the output-limit note, shared by the text path's
@@ -314,6 +420,9 @@ mod tests {
             (Some(Incomplete::OutputLimitUserSet), false),
             (Some(Incomplete::OutputLimitDefault), true),
             (Some(Incomplete::Refusal), true),
+            // #1354 cause 3, the same rule for turns.
+            (Some(Incomplete::TurnLimitUserSet(1)), false),
+            (Some(Incomplete::TurnLimitDefault(200)), true),
         ];
         for (incomplete, fails) in rows {
             assert_eq!(
@@ -364,5 +473,95 @@ mod tests {
         ];
         assert_eq!(final_incomplete(&continued, None), None);
         assert_eq!(final_incomplete(&[], None), None);
+    }
+
+    /// yoagent's turn-limit marker, made by its own producer: the main
+    /// agent's real limits in an `ExecutionTracker` at the limit, wrapped the
+    /// way `agent_loop` wraps every stop (`"{AGENT_STOPPED_PREFIX} {reason}]"`).
+    fn turn_marker(max_turns: Option<usize>) -> AgentMessage {
+        let limits = crate::agent_builder::main_agent_execution_limits(max_turns);
+        let mut tracker = yoagent::context::ExecutionTracker::new(limits.clone());
+        tracker.turns = limits.max_turns;
+        let reason = tracker.check_limits().expect("at the limit");
+        user(&format!(
+            "{} {reason}]",
+            yoagent::agent_loop::AGENT_STOPPED_PREFIX
+        ))
+    }
+
+    /// #1354 cause 3: a run that ENDS on the turn-limit marker is incomplete,
+    /// and who set the limit decides the variant. The default row is the one
+    /// the binary test cannot drive (200 identical stub turns would trip
+    /// yoagent's loop detection first).
+    #[test]
+    fn turn_limit_marker_is_incomplete_and_who_set_it_decides() {
+        let tool_turn = assistant(StopReason::ToolUse);
+        let user_set = [
+            user("hi"),
+            tool_turn.clone(),
+            user("tool result"),
+            turn_marker(Some(1)),
+        ];
+        assert_eq!(
+            final_incomplete_with(&user_set, None, true),
+            Some(Incomplete::TurnLimitUserSet(1))
+        );
+        let default = [user("hi"), tool_turn.clone(), turn_marker(None)];
+        let got = final_incomplete_with(&default, None, false);
+        assert_eq!(got, Some(Incomplete::TurnLimitDefault(200)));
+        assert!(
+            incomplete_forces_failure(got),
+            "the default limit fails the run"
+        );
+        assert_eq!(
+            incomplete_json(got),
+            serde_json::json!({"reason": "turn_limit", "limit_set_by": "default", "limit": 200})
+        );
+        // Near-misses. A marker that is not the last message (the user's text
+        // after it, or a continued run) is not the run's end.
+        let continued = [
+            turn_marker(Some(1)),
+            user("go on"),
+            assistant(StopReason::Stop),
+        ];
+        assert_eq!(final_incomplete_with(&continued, None, true), None);
+        // The other stops that share the prefix are not a turn limit.
+        for other in [
+            "[Agent stopped: on_before_turn ended the run]",
+            "[Agent stopped: cancelled]",
+            "[Agent stopped: Max tokens reached (5/4)]",
+        ] {
+            assert_eq!(
+                final_incomplete_with(&[tool_turn.clone(), user(other)], None, true),
+                None,
+                "{other}"
+            );
+        }
+        // User text that merely mentions the words is not the marker.
+        assert_eq!(
+            final_incomplete_with(&[user("Max turns reached (1/1)")], None, true),
+            None
+        );
+    }
+
+    #[test]
+    fn turn_limit_note_names_the_limit_and_who_set_it() {
+        let tail = "the reply is unfinished. Raise --max-turns or max_turns in .yoyo.toml";
+        assert_eq!(
+            turn_limit_note(Some(Incomplete::TurnLimitUserSet(1)), false).unwrap(),
+            format!("⚠ stopped: reached the turn limit (max_turns = 1, set by you); {tail}")
+        );
+        assert_eq!(
+            turn_limit_note(Some(Incomplete::TurnLimitDefault(200)), true).unwrap(),
+            format!("stopped: reached the turn limit (max_turns = 200, the default); {tail}")
+        );
+        for other in [
+            None,
+            Some(Incomplete::Refusal),
+            Some(Incomplete::OutputLimitDefault),
+            Some(Incomplete::OutputLimitUserSet),
+        ] {
+            assert_eq!(turn_limit_note(other, false), None, "{other:?}");
+        }
     }
 }
