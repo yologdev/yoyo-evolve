@@ -49,6 +49,7 @@ mod bash_output_cap;
 mod bash_parse;
 #[cfg(test)]
 mod bash_refusal_tests;
+mod bash_timeout_hint;
 mod cd_allow;
 mod cd_config_note;
 mod cd_deny;

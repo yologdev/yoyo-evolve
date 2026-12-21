@@ -92,7 +92,7 @@ pub fn build_retry_prompt(
             };
             match tool_name {
                 Some(name) => {
-                    let hint = tool_recovery_hint(name, 1);
+                    let hint = crate::bash_timeout_hint::recovery_hint_for(name, 1, err);
                     format!(
                         "[Previous attempt failed — {name} error: {summary}. {hint}]\n\n{input}"
                     )
@@ -137,7 +137,7 @@ pub fn build_auto_retry_prompt(
     };
     match tool_name {
         Some(name) => {
-            let hint = tool_recovery_hint(name, attempt);
+            let hint = crate::bash_timeout_hint::recovery_hint_for(name, attempt, tool_error);
             format!(
                 "[Auto-retry {attempt}/{MAX_AUTO_RETRIES}: {name} failed with: {summary}. \
                  {hint}]\n\n{original_input}"

@@ -988,7 +988,11 @@ impl AgentTool for RecoveryHintTool {
                 // Every other error — Failed, NotFound, InvalidArgs — gets the
                 // same escalating advice off the same counter.
                 let attempt = self.tracker.record_failure(&tool_name, &target);
-                let hint = crate::prompt_retry::tool_recovery_hint(&tool_name, attempt);
+                let hint = crate::bash_timeout_hint::recovery_hint_for(
+                    &tool_name,
+                    attempt,
+                    &other.to_string(),
+                );
                 let file_prefix = if attempt >= 2 && target != "_" {
                     format!(
                         "You've failed to {verb} '{target}' {attempt} times. ",

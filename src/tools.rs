@@ -319,7 +319,7 @@ impl AgentTool for StreamingBashTool {
     }
 
     fn description(&self) -> &str {
-        "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands."
+        "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so run a longer job in the background with its output redirected to a file and poll it."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -471,7 +471,7 @@ impl AgentTool for StreamingBashTool {
         cmd.kill_on_drop(true);
 
         let timeout = if let Some(t) = params.get("timeout").and_then(|v| v.as_u64()) {
-            Duration::from_secs(t.clamp(1, 600))
+            Duration::from_secs(t.clamp(1, BASH_TIMEOUT_MAX_SECS))
         } else {
             self.timeout
         };
@@ -658,13 +658,18 @@ impl AgentTool for StreamingBashTool {
 
 // ── rename_symbol agent tool ─────────────────────────────────────────────
 
+/// How every bash timeout error starts; `bash_timeout_hint` keys on it (#1354).
+pub(crate) const TIMED_OUT_PREFIX: &str = "Command timed out after ";
+/// The most seconds a bash call may run: a larger `timeout` is clamped to it.
+pub(crate) const BASH_TIMEOUT_MAX_SECS: u64 = 600;
+
 /// A bash timeout's error, with what the command printed so far (yoagent 0.25.15's wording); an empty
 /// partial keeps the bare old string. Still an error, so the timeout stays loud. Tests: tools_bash_timeout_tests.rs.
 pub(crate) fn timed_out_message(secs: u64, partial: &str) -> String {
     if partial.is_empty() {
-        return format!("Command timed out after {secs}s");
+        return format!("{TIMED_OUT_PREFIX}{secs}s");
     }
-    format!("Command timed out after {secs}s. Output so far:\n{partial}")
+    format!("{TIMED_OUT_PREFIX}{secs}s. Output so far:\n{partial}")
 }
 
 /// Kills a command's process group (SIGKILL) on a timeout, a cancel, or the
