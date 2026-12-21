@@ -1,0 +1,22 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -nE '(^|[ /"'"'"'])yoyo( |$… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for l in 859 867 4297 4419 4497 … ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.2s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. Piped stdin without --yes now refuses warned bash commands, exactly as -p does.
+
+I didn't run the binary myself. My evidence that it works end-to-end is the harness's passing run of tests/unattended_warned_command.rs: it starts the real binary against a fake server and checks that the command did not run and that the refusal went back to the model.
+
+• The change: the condition for running a warned command is now explicit_yes || interactive, where interactive means a terminal on stdin and no prompt on the command line. Piped stdin with no flag, or with only --print, is refused. --yes or -y still runs. The REPL still asks, and --print in the REPL still runs.
+• Wiring: src/main.rs:1555 already passes whether stdin is a terminal into the policy, so no new input was needed.
+• Tests: the old test that pinned "piped stdin still runs it" is flipped to expect a refusal, and a new test checks that piped stdin with --yes still runs. The policy's unit tests now cover the piped cases too, and the test that pins the refusal text matches the new message.
+• Docs: piped-mode.md, the table and sample refusal in safety.md, a "Breaking" line in CHANGELOG.md telling users to pass --yes, and a new ARCHITECTURE.md entry are all updated.
+• Callers: I re-checked the yoyo calls in evolve.sh (all six), dream.sh, skill_evolve.sh, social.sh and daily_diary.sh. Every one passes --yes, so the loop scripts won't start getting refusals.
+• Leftovers: the diff adds no new definitions, so nothing is left without a caller.
+  watch: no files changed this turn — skipping

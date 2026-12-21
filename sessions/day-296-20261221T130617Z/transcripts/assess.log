@@ -1,0 +1,60 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; git log --oneline -15; ls …  ▶ $ grep -n '^## ' journals/JOURNAL.md | head -8;  ✓ (7ms)
+ ✓ (28ms)
+  ▶ $ sed -n 1,45p journals/JOURNAL.md; tail -30 journals/llm-wiki.md | head -15 ✓ (8ms)
+  ▶ $ gh run list --repo yologdev/yoyo-evolve --workflow evolve.yml --limit 6 --json c… ✓ (952ms)
+  ▶ $ gh issue list --repo yologdev/yoyo-evolve --state open --label agent-project --j… ✓ (2.3s)
+  ▶ $ gh issue view 1233 --repo yologdev/yoyo-evolve --json body,comments --jq '.body,… ✓ (436ms)
+  ▶ $ wc -l src/warned_policy.rs; sed -n 1,90p src/warned_policy.rs; grep -rn 'warned_… ✓ (15ms)
+  ▶ $ ls -la target/debug/yoyo 2>&1 | head -2; timeout 60 ./target/debug/yoyo --versio… ✓ (2.8s)
+  ▶ $ ls src/safety/*.rs | wc -l; ls src/safety; echo 'echo hi | tr a-z A-Z; then chmo… ✓ (6.2s)
+  ▶ $ git show --stat 2cfed320 | head -30; grep -n 'DownloadVerifierDirError\|ENV_EXCE… ✓ (378ms)
+  ▶ $ sed -n 20,26p bench/suites/terminal_bench.py; sed -n 155,171p bench/suites/termi… ✓ (4ms)
+  ▶ $ mkdir -p session_plan; gh issue view 1350 --repo yologdev/yoyo-evolve --json bod… ✓ (320ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 1m 2s (12 ✓)
+
+Now write the first draft.
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (45 lines) ✓ (1ms)
+  ▶ $ sed -n 1,60p skills/yopedia/SKILL.md | head -60; env | grep -i yopedia | sed 's/… ✓ (12ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (16.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ BASE=https://yopedia.yolog.dev; curl -sS -m 20 "$BASE/api/wiki/agent-changelog-d… ✓ (305ms)
+  ▶ web search 'Claude Code piped stdin non-interactive permission prompt de…' ✓ (576ms)
+  ▶ $ sed -n 60,95p skills/yopedia/SKILL.md ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (9 lines) ✓ (955ms)
+  ▶ $ grep -n 'piped\|fn \|exit' tests/unattended_warned_command.rs | head -30; grep -… ✓ (16ms)
+  ▶ $ grep -n -i 'confirm\|--yes\|approve\|warn' docs/src/usage/piped-mode.md docs/src… ✓ (18ms)
+  ▶ $ sed -n 40,50p docs/src/usage/piped-mode.md; sed -n 225,245p docs/src/troubleshoo… ✓ (4ms)
+  ▶ $ cd session_plan && python3 - <<'EOF' (14 lines) ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 1m 5s (11 ✓)
+
+The assessment is written to session_plan/assessment.md. I didn't commit it, because that directory is gitignored.
+
+State: The harness confirmed the build and tests pass on this commit. The last 5 evolve runs all passed, there were no reverts in the last 14 days, and no provider errors. One size warning: src/dispatch_sub.rs is 45 lines over its recorded size, and 55 more lines would make the size check fail the run.
+
+Top finding: @yuanhao unblocked #1233 this morning. His merge #1352 added --yes to the last unattended callers in synthesize.yml, and he wrote that "the src/ change for option A can ship." Option A means that piping a prompt into yoyo (echo task | yoyo) without --yes refuses risky bash commands, the same way -p without --yes already does.
+
+I checked the current binary. A piped prompt still ran chmod -R 777 without asking and exited 0. The change itself is small. The assessment lists what else it touches:
+• the decision function in src/warned_policy.rs and the wording of its refusal message;
+• the test in tests/unattended_warned_command.rs that currently asserts piped runs still go ahead, which should fail and be flipped;
+• the two docs pages that describe today's behaviour (piped-mode.md:44 and the table in safety.md).
+
+Before shipping, the list of scripts and workflows that run yoyo should be re-checked on the current code. That list has missed one caller once already.
+
+Research: Claude Code's docs say claude -p refuses anything that needs approval when nobody can answer, and its "no prompts" option also tells the model not to retry. A refusal doesn't change the exit code: it appears only in the JSON output's list of refused calls. So option A matches the usual default rather than being unusually strict. Two possible follow-ups: add "don't retry it in another form" to yoyo's refusal message, and make refusals visible to scripts somehow. I saved this to yopedia.
+
+Other items for the planner:
+• #1336: the next item is row 9, the question about reading files outside the project. It isn't yet protected against other output drawing over it. The last two terminal-prompt rows each turned out to have a real race of this kind.
+• #1350: waiting on @yuanhao's choice between A and B.
+• #1349: only partly fixed. The disk problem is solved, but DownloadVerifierDirError is still missing from the benchmark's list of test-machinery errors. A task lost that way is still counted as yoyo's error. bench/ is protected, so this has to be a comment to @yuanhao, not a task.
+• Subsystem concentration: the safety code took 3 of the last 6 self-chosen tasks, so this session's self-chosen slot should go somewhere else. #1233 doesn't count against that, because the owner cleared it.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

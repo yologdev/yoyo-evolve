@@ -1,0 +1,104 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index 599a17054..61b7ca35c 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -2571,6 +2571,7 @@ Changed by the creator. Harness only: nothing under `src/` was touched.
+ - **Polyglot's restore** puts back every file but the solution and removes every file yoyo added (a new `conftest.py` or `*_test.go` could decide the verdict), keeping only the linked `node_modules`.
+ - **The public page (2026-12-18, creator).** `scripts/build_site.py` writes `site/bench.html` ("outside tests", linked from the journal page's nav) from `bench/results/history.jsonl`: the newest run's score, a chart of the runs of one suite, a table of them (date, solved of scored, model, commit, cost, run log) and one row per task with a square per run (the last 26 runs). For that, each history line now also carries `tasks` (`{task: outcome}`); before this only `latest.json` had per-task outcomes and they were lost at the next run. The one line that existed (2026-12-14) was backfilled from `latest.json`, the same run. `run_bench.py --render` reads only `suite`, `date` and `score` from history lines, so it ignores the new key.
+ - **Batches, and the disk (2026-12-21, creator).** The first full run (2026-12-20, run 50587894857) scored 53 of 71 and listed 18 `env_error`: the runner had 113 GB free after the `Free disk space` step and 17 MB two hours later, so the run stopped: the alphabetical tail of the set has no trial (14 tasks, `sam-cell-seg` to `write-compressor`) and four tasks just before it were cut off (three `CancelledError`, one failed `docker compose`). Cause, read from Harbor 0.28.0's source and not assumed: a trial's cleanup is `docker compose down --rmi local --volumes`, and `--rmi local` removes only images compose built without a tag, so every image a task pulled stays. Superseded claim, recorded rather than erased: the workflow comment said the images were "tens of GB over a full run (an estimate: not yet measured)". Now `bench/suites/terminal_bench.py` runs Harbor once per batch (`batch` in `bench/config.toml`, 24; 0 = one run), each under its own job name (`bench-00`, `bench-01`, …), prints the free space before each, and after each calls `prune_docker` (`docker system prune -af --volumes`, `docker builder prune -af`). The prune runs **only** when `BENCH_PRUNE_DOCKER=1`, which `bench.yml` sets on its own runner: on anyone's own machine it would delete their images, so there the suite never calls Docker. Not measured yet: the peak within one batch, and the time a batched run takes against the job's 330-minute limit (each batch waits for its slowest task, so slots sit idle at its end; 24 and not 12 for that reason, about 36 GB a batch at the 2026-12-20 average of 1.5 GB a task). The next run's log lines `terminal-bench: batch N of M … GB free` and its duration are those measurements. A batch that writes fewer trials than it has tasks prints a `::warning::` with Harbor's exit code and stderr, and its missing tasks' rows carry the same; a failed, missing or hung prune and an unreadable `result.json` are warnings too, and the run keeps the trials it has (review of #1352). Checks in `tests/harness_logic.sh`, against a fake `harbor` and `docker` on PATH: batches and rows, a prune after each batch, no Docker call without the variable (unset and `0`), a stale trial in a reused work dir is not read, a Harbor that writes no trial at all is an error, one failed batch among good ones names itself in its rows, a failing and a missing `docker` do not lose the trials, and a cut-off `result.json` costs one row. Each guard was removed in turn and its check failed by name (controls run one at a time, each restoring its file).
++- **Verifier-phase failures are the machinery's (Day 296, #1349, proposal).** In the same run, `raman-fitting` finished: yoyo exited 0 after 42 turns, then the verifier's `docker cp` hit ENOSPC and Harbor raised `DownloadVerifierDirError`, whose message is the fixed string "Failed to download verifier directory from environment". `ENV_EXCEPTIONS` did not list it and the `"No space left"` test read only the message, so the row fell to `yoyo_error` "unclassified" and the session prompt said yoyo "stopped on your own error before doing the work". Read from Harbor 0.28.0 (the version `bench.yml` pins), not assumed: `harbor/verifier/verifier.py` defines five exceptions, all raised only inside `Verifier.verify()`, which `trial/single_step.py` runs after `_run_agent()`; `RewardFileNotFoundError` and `RewardFileEmptyError` were already listed, and `AddTestsDirError`, `DownloadVerifierDirError` and `VerifierOutputParseError` are added (Harbor's own `models/trial/error_policy.py` files the first two as retryable infrastructure). `ExceptionInfo.from_exception` (`models/trial/result.py`) records `exception_traceback` via `traceback.format_exception`, which prints the chained `from e` cause, so the disk test now reads message plus traceback, case-insensitively (Docker's text is lower-case "no space left on device"; the old case-sensitive `"No space left"` would have missed it even in a message). Only the disk phrase is read from the traceback: "is not running" and "No reward file found" occur in Harbor's own source lines, which a traceback prints, so those two still read the message only; "no space left" occurs nowhere in Harbor 0.28.0's source. One check in `tests/harness_logic.sh` (`bench adapters: Harbor's verifier-phase failures …`), its `exception_info` built the way Harbor builds it, with Harbor's class names and messages: the raman-fitting shape, the same type with a non-disk cause, the two other added types, and an unknown type with a non-disk cause that must still be `yoyo_error`. Controls, run one at a time and restored: removing `DownloadVerifierDirError` from the set and dropping the traceback from the read each failed that check by name. Not verified: a real trial's `result.json` (the run's artifact holds transcripts; the shape comes from Harbor's source).
+   - **What the page may claim.** It is a progress record, not a leaderboard. The bar through each point is one standard error (Wilson's form, so 0% and 100% keep a bar): about 10 points either way for the 20-task run of 2026-12-14, about 5 on the full set. That first run was a dispatch with `sample=20`; `bench/config.toml` has `sample = 0`, so a scheduled run uses every task, the same set each week. The page therefore takes each run's size from its own counts and, when the shown runs differ in size, says they are not the same exam. It says the model is not the loop's only when `.yoyo.toml`'s `model` differs from the run's. **Superseded claim, recorded rather than erased:** the first version of this page and of this entry said "each run draws 20 tasks, a new draw each week"; review found the config says otherwise (and that a sampled rerun in the same ISO week draws the same tasks).
+   - **A failure must not read as a score or as no run.** `load_bench_runs` returns the runs and the lines it could not read; a refused line (not JSON, no `counts`, a count that is not a whole number ≥ 0, nothing scored, a date that is no ISO date) is annotated on the Pages run (`::warning file=…,line=N::`) and counted on the page ("N recorded lines … could not be read and are not shown here"), also when no line is readable, where the first version said "No run has been recorded yet". A run whose line has no `tasks` keeps its column, hatched as not recorded; an outcome the page does not know is its own square, not "not in that run"; a task list that does not add up to the counts is said. The page shows the suite `bench/config.toml` names when it has a run, so one dispatch of another suite does not replace the record. `build_bench` contains any exception: the journal page still deploys, the run gets an `::error::`, and `bench.html` says it could not be built.
+   - **Tests:** one check on the history line's `tasks` and eighteen on the page in `tests/harness_logic.sh` (`bench page: …`), including `build()` end to end in a copy of the tree on the repo's own results. Positive controls, each run alone and restored before the next: counting `env_error` as scored fails the score and standard-error checks by name; not escaping the task name fails the escaping check; not printing the unreadable-line note fails three checks. A fourth control (narrowing `build_bench`'s `except`) at first failed nothing, which is how the containment check came to be written; it now fails that check by name.
+diff --git a/bench/suites/terminal_bench.py b/bench/suites/terminal_bench.py
+index 7c2b5c3e0..b7b6070b6 100644
+--- a/bench/suites/terminal_bench.py
++++ b/bench/suites/terminal_bench.py
+@@ -21,7 +21,12 @@ BENCH_DIR = Path(__file__).resolve().parent.parent
+ # command itself was killed (exit 255 when Docker's storage went read-only in the 2026-12-14 pilot).
+ ENV_EXCEPTIONS = {"RuntimeError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierTimeoutError",
+                   "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError",
+-                  "NonZeroAgentExitCodeError"}
++                  "NonZeroAgentExitCodeError",
++                  # Raised only inside Verifier.verify() (harbor 0.28.0, harbor/verifier/verifier.py), which
++                  # trial/single_step.py runs after _run_agent(): the agent had finished. Harbor's own error
++                  # policy (models/trial/error_policy.py) files the first two as retryable infrastructure. #1349:
++                  # raman-fitting's docker cp hit ENOSPC there and the row read as yoyo's own error.
++                  "AddTestsDirError", "DownloadVerifierDirError", "VerifierOutputParseError"}
+ LOW_DISK_GB = 25    # under this before a batch, say so: a batch of large images can take that much
+ PRUNE_SECS = 900    # a prune that hangs must not hold the job to its time limit
+ 
+@@ -138,6 +143,12 @@ def classify(r: dict, trial: Path) -> dict:
+     reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+     exc = r.get("exception_info") or {}
+     exc_type, exc_msg = exc.get("exception_type"), str(exc.get("exception_message") or "")
++    # Harbor wraps the real failure (`raise DownloadVerifierDirError("Failed to download ...") from e`), so
++    # the message is a fixed string; the cause is in exception_traceback (ExceptionInfo.from_exception,
++    # models/trial/result.py, harbor 0.28.0: traceback.format_exception, which prints the chained cause).
++    # Docker's ENOSPC text is lower-case ("no space left on device"), so the match ignores case. The phrase
++    # occurs nowhere in harbor 0.28.0's source, so a traceback carries it only inside a message.
++    exc_all = (exc_msg + "\n" + str(exc.get("exception_traceback") or "")).lower()
+     err = (trial / "agent" / "yoyo.err").read_text(errors="replace") if (trial / "agent" / "yoyo.err").exists() else ""
+     exits = re.findall(r"yoyo exit (\d+)", err)
+     yoyo_exit = int(exits[-1]) if exits else None
+@@ -160,8 +171,11 @@ def classify(r: dict, trial: Path) -> dict:
+             detail = f"yoyo exited {yoyo_exit}: " + (msgs[-1] if msgs else stderr_tail(err))
+     elif exc_type == "AgentTimeoutError":
+         outcome, detail = "failed", "ran out of time"
+-    elif exc_type in ENV_EXCEPTIONS or "No space left" in exc_msg or "is not running" in exc_msg:
+-        known = next((k for k in ("No space left on device", "is not running", "No reward file found") if k in exc_msg), None)
++    elif exc_type in ENV_EXCEPTIONS or "no space left" in exc_all or "is not running" in exc_msg:
++        # Only the disk phrase is read from the traceback: the other two also occur in Harbor's own source
++        # lines (docker.py, verifier.py), which a traceback prints, so there they would match on code, not cause.
++        known = "No space left on device" if "no space left" in exc_all else next(
++            (k for k in ("is not running", "No reward file found") if k in exc_msg), None)
+         outcome, detail = "env_error", f"{exc_type}: {known or exc_msg.strip()[:160]}"
+     else:
+         # Not a failure we know to be the machinery's (yoyo's own install, the adapter): counted, so a new
+diff --git a/tests/harness_logic.sh b/tests/harness_logic.sh
+index be37a482f..f4dd85724 100755
+--- a/tests/harness_logic.sh
++++ b/tests/harness_logic.sh
+@@ -2727,6 +2727,42 @@ check "protected set: has the benchmark (bench/) and its runner" \
+     "$(printf '%s\n' "$PP_ARR" | grep -cE '(^| )bench/( |$)') $(printf '%s\n' "$PP_ARR" | grep -c 'scripts/run_bench.py')" "1 1"
+ check "context: the outside-tests block is in both contexts" \
+     "$(mp_ctx 'cp "$RB" "$d/scripts/"' | grep -cE '^=== OUTSIDE TESTS ===$|^No outside test has run yet\.') $( ( d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$RB" "$d/scripts/"; YOYO_REPO="$d"; source "$CTX" 2>/dev/null; printf '%s\n' "$YOYO_CONTEXT_LEAN" | grep -c '^=== OUTSIDE TESTS ===$'; rm -rf "$d" ) )" "2 1"
++# #1349: raman-fitting (run 50587894857) finished its work, yoyo exited 0 after 42 turns, then the verifier's
++# `docker cp` hit ENOSPC and Harbor raised DownloadVerifierDirError, whose message is a fixed string. The row
++# read "stopped on your own error before doing the work". The fixture's exception_info is built the way Harbor
++# 0.28.0 builds it (models/trial/result.py, ExceptionInfo.from_exception: type name, str(e), and
++# traceback.format_exception, which carries the chained `from e` cause), with Harbor's class names and message.
++check "bench adapters: Harbor's verifier-phase failures are the machinery's, and a full disk is read from the chained cause (#1349)" \
++    "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
++import tempfile, pathlib, traceback
++from suites.terminal_bench import classify
++def info(name, msg, cause=None):
++    exc_cls = type(name, (Exception,), {})
++    try:
++        try:
++            if cause: raise RuntimeError(cause)
++        except Exception as e:
++            raise exc_cls(msg) from e
++        raise exc_cls(msg)
++    except Exception as e:
++        return {"exception_type": type(e).__name__, "exception_message": str(e),
++                "exception_traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
++def trial(err, **r):
++    d = pathlib.Path(tempfile.mkdtemp()) / "raman-fitting__abc"; (d / "agent").mkdir(parents=True)
++    (d / "agent" / "yoyo.err").write_text(err); (d / "agent" / "yoyo.jsonl").write_text("")
++    return classify(r, d)
++done = {"agent_result": {"metadata": {"turns": 42}}}
++cases = [
++    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment",
++          "docker cp failed: write /logs/verifier/x: no space left on device")),
++    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment", "connection reset")),
++    trial("yoyo exit 0\n", **done, exception_info=info("AddTestsDirError", "Failed to add tests directory to environment.")),
++    trial("yoyo exit 0\n", **done, exception_info=info("VerifierOutputParseError", "Failed to parse rewards from text file")),
++    trial("yoyo exit 0\n", **done, exception_info=info("WeirdError", "install failed", "unrelated cause")),
++]
++print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases))
++PY
++)" 'env_error:DownloadVerifierDirError: No space left on device | env_error:DownloadVerifierDirError: Failed to download verifier directory from environment | env_error:AddTestsDirError: Failed to add tests directory to environment. | env_error:VerifierOutputParseError: Failed to parse rewards from text file | yoyo_error:unclassified WeirdError: install failed'
+ BW="$ROOT/.github/workflows/bench.yml"
+ check "bench workflow: the record job is outside the evolution group (one pending run there: it would be cancelled), and the provider keys are exported" \
+     "$(awk '/^  record:/{r=1} r && /^ *group:/{print $2; exit}' "$BW") $(grep -c 'group: evolution' "$BW") $(grep -c 'DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}' "$BW") $(grep -c 'ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}' "$BW")" "bench-record 0 1 1"

@@ -1,0 +1,156 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat bench/suites/terminal_bench.py; grep -n "terminal_bench import classify" -A6… ✓ (15ms)
+  ▶ $ cd /tmp && rm -rf hb && mkdir hb && cd hb && pip download harbor==0.28.0 --no-de… ✓ (932ms)
+  ▶ $ cd /tmp/hb/src/harbor; sed -n 250,400p verifier/verifier.py; grep -rn "class Exc… ✓ (10ms)
+  ▶ $ cd /tmp/hb/src/harbor; sed -n 1,80p models/trial/result.py; grep -n "AddTestsDir… ✓ (5ms)
+  ▶ $ cd /tmp/hb/src/harbor; grep -n "verify()\|_run_verification\|async def _run_agen… ✓ (25ms)
+  ▶ $ cd /tmp/hb/src/harbor; sed -n 30,130p models/trial/error_policy.py; sed -n 35,12… ✓ (6ms)
+  ▶ $ cd /tmp/hb/src/harbor && python3 -c " (8 lines) ✓ (47ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 22.0s (7 ✓)
+
+Note Docker's ENOSPC text is lowercase (no space left on device), while the current check is case-sensitive "No space left". I'll match case-insensitively. Test first:
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || cd /home/runner/work/yoyo-evolv… ✓ (4ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit tests/harness_logic.sh (2 → 38 lines)
+  + # #1349: raman-fitting (run 50587894857) finished its work, yoyo exited 0 after 42 turns, then the verifier's
+  + # `docker cp` hit ENOSPC and Harbor raised DownloadVerifierDirError, whose message is a fixed string. The row
+  + # read "stopped on your own error before doing the work". The fixture's exception_info is built the way Harbor
+  + # 0.28.0 builds it (models/trial/result.py, ExceptionInfo.from_exception: type name, str(e), and
+  + # traceback.format_exception, which carries the chained `from e` cause), with Harbor's class names and message.
+  + check "bench adapters: Harbor's verifier-phase failures are the machinery's, and a full disk is read from the chained cause (#1349)" \
+  +     "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
+  + import tempfile, pathlib, traceback
+  + from suites.terminal_bench import classify
+  + def info(name, msg, cause=None):
+  +     exc_cls = type(name, (Exception,), {})
+  +     try:
+  +         try:
+  +             if cause: raise RuntimeError(cause)
+  +         except Exception as e:
+  +             raise exc_cls(msg) from e
+  +         raise exc_cls(msg)
+  +     except Exception as e:
+  +         return {"exception_type": type(e).__name__, "exception_message": str(e),
+  +                 "exception_traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
+  ... (18 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash tests/harness_logic.sh 2>&1 |… ✓ (21ms)
+  + # #1349: raman-fitting (run 50587894857) finished its work, yoyo exited 0 after 42 turns, then the verifier's
+  + # `docker cp` hit ENOSPC and Harbor raised DownloadVerifierDirError, whose message is a fixed string. The row
+  + # read "stopped on your own error before doing the work". The fixture's exception_info is built the way Harbor
+  + # 0.28.0 builds it (models/trial/result.py, ExceptionInfo.from_exception: type name, str(e), and
+  + # traceback.format_exception, which carries the chained `from e` cause), with Harbor's class names and message.
+  + check "bench adapters: Harbor's verifier-phase failures are the machinery's, and a full disk is read from the chained cause (#1349)" \
+  +     "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
+  + import tempfile, pathlib, traceback
+  ... (13 more lines)
+ ✓ (19.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash tests/harness_logic.sh > /tmp… ✓ (19.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 3s (4 ✓)
+
+New check fails by name, as expected. Two other failures (lines 312, 399) — I'll check whether they predate me. Now the fix:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (32 lines) ✓ (19.4s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Before trusting the traceback read: a traceback prints source lines, so a Harbor line containing these phrases would match on any exception passing through it. Checking:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp/hb/src/harbor; grep -rni "no space left\|is not running\|No reward file … ✓ (24ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (17 lines) ✓ (19.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 29.7s (2 ✓)
+
+Green on mine. Checking the other two are pre-existing, then positive controls (serial, each one atomic command with restore):
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git stash -q && bash tests/harness… ✓ (19.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both failures are identical on the untouched tree — pre-existing, not mine. Control 1: drop DownloadVerifierDirError from the set, run, restore, run.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; F=bench/suites/terminal_bench.py; … ✓ (38.8s)
+
+Control 2: stop reading the traceback (the raman-fitting shape — disk cause only in the chain):
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; F=bench/suites/terminal_bench.py; … ✓ (57.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both controls fail by name and go green after restore. Now ARCHITECTURE.md's entry for this file:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "terminal_bench\|ENV_EXCEP… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 2560,2580p ARCHITECTURE.md … ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 46,54p docs/src/contributin… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 12.7s (3 ✓)
+
+The user docs already say "the disk, the checker" — still accurate. Adding the ARCHITECTURE.md history:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (7 lines) ✓ (155ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Writing the commit message now, then the Rust gates (no Rust changed, but the rule is the rule).
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_2_commit_msg.txt (63 lines)  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo fmt -- --check && cargo clip… ✓ (14ms)
+ ✓ (6m 31s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&1 | grep -cE "^test … ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16m 36s (2 ✓, 1 ✗)
+
+The first full cargo test printed 68 test result: ok lines and no failures. The second run hit the timeout before it got to the commit, so I'm committing now:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git status --short; git add -A && … ✓ (71ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The fix is committed but not pushed. It's a proposal because bench/ is a protected path, so the harness will open it as a PR for review. Once it lands, a run like raman-fitting (finished its work, then the test machinery broke) is counted as a machinery error, not as "stopped on your own error". The commit says Fixes #1349, which covers the second half of that issue; the owner's 2cfed320 fixed the disk half.
+
+What I checked in Harbor 0.28.0 (the version bench.yml pins; I downloaded and read it):
+• harbor/verifier/verifier.py defines five exceptions. All are raised only inside Verifier.verify(), which runs after the agent has finished. Two were already on the machinery list (ENV_EXCEPTIONS). I added the other three: AddTestsDirError, DownloadVerifierDirError and VerifierOutputParseError. Harbor's own error-policy file also treats the first two as retryable infrastructure failures.
+• Harbor wraps the real error under a fixed message ("Failed to download verifier directory from environment"). The actual cause is in a field it already records, exception_traceback, which includes the chained exception. So the full-disk check now reads the traceback too.
+• Two more fixes to the full-disk check:
+  • Case: Docker's message is lower-case ("no space left on device"), and the old check looked for "No space left" with a capital N. It would have missed this even in the message, so the match now ignores case.
+  • Traceback reads only the disk phrase: "is not running" and "No reward file found" appear in Harbor's own code, which a traceback prints, so they would match code rather than the real cause. Those two still read the message only. "no space left" appears nowhere in Harbor's code.
+
+Test: I added a check to tests/harness_logic.sh, building the test data the way Harbor builds it. It covers five cases, including the raman-fitting one and an unknown error type that must still count as yoyo's error. It failed by name before the fix. I also confirmed it can fail for the right reasons, running each test separately and restoring the code after each:
+• Taking DownloadVerifierDirError off the list made the check fail by name.
+• No longer reading the traceback made it fail by name too.
+
+Test results:
+• harness_logic.sh: 595 passed, 2 failed. The two failures ("projects: with no bot login…" and "evolve.sh: runs from a private copy…") fail the same way with my change stashed, so they were already there.
+• cargo fmt and clippy were clean. The full cargo test run printed 68 passing results and no failures. A second run, which I started only to re-check, hit the 10-minute timeout.
+
+Not verified: I didn't read a real trial's result.json; the test data's layout comes from Harbor's source code. The next bench run is the real check.
+
+The task said two files; I also added a history entry to ARCHITECTURE.md, because the docs rule requires one.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

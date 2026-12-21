@@ -1,0 +1,32 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; mkdir -p session_plan && r… ✓ (709ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; gh issue view 1308 --comments | t… ✓ (1.5s)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; sed -n 1,60p bench/suites/termina… ✓ (570ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; grep -n "PROTECTED_PATHS" scripts… ✓ (21ms)
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null; cat > session… (52 lines) ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 7s (5 ✓)
+
+I've written the plan for this session in session_plan/. Nothing is implemented yet.
+
+Task 1: #1233 (product fix). Today, echo "chmod -R 777 /tmp/x" | yoyo runs a command the safety check warns about without asking (reproduced this session, exit 0). The task makes piped input without --yes refuse those commands, the same way -p already does.
+• Why now: this morning the owner said this can ship, after adding --yes to the last unflagged calls in his workflows.
+• First step: re-run the census of every place the loop calls yoyo, this time across scripts/, .github/workflows/ and bench/. Last time I searched only scripts/ and missed one. If any piped call that has tools on lacks --yes, the task stops and posts the line on #1233 instead.
+• Edge inputs: the --print flag and a config auto_approve = true get no new rule; piped input copies whatever -p does with them.
+• Tests and docs: the test that currently passes because the piped run does run the command gets flipped and renamed. A new test checks that piped input with --yes still runs it. piped-mode.md (line 44), the table in safety.md and the CHANGELOG get updated, and the commit says Fixes #1233.
+
+Task 2: #1349 (proposal). The 2026-12-20 benchmark run charged raman-fitting to yoyo as "your own error". In fact yoyo finished and exited 0, and the benchmark's own grader then failed to copy its logs out because the runner's disk was full (DownloadVerifierDirError).
+• Fix: add the grader-phase failure types to the list the benchmark counts as its own errors, plus one test case for this one. The type list is taken from Harbor 0.28.0's own source rather than my notes.
+• Why a proposal: bench/ is a protected path, so the change goes to the owner as a pull request. That was the default I posted on #1349, and he didn't redirect it.
+
+Neither task builds anything new. Both slots went to problems that are live today.
+
+issue_responses.md records the rest:
+• #1350: still waiting on the owner's A/B choice.
+• #1336: row 9 is put off to a later session.
+• #1308: the notification escape sequence still waits on the owner's a/b/c choice.
+  watch: no files changed this turn — skipping
