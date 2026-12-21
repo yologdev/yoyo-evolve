@@ -197,8 +197,8 @@ fn check_marker(marker: &str, locked: &str) -> Result<(), String> {
     ))
 }
 
-/// Every `*.rs` under `src/`, recursively, plus `CLAUDE.md` and
-/// `ARCHITECTURE.md` — the places dependency claims are written. Paths are
+/// Every `*.rs` under `src/`, recursively, plus `CLAUDE.md`, `ARCHITECTURE.md`
+/// and every `*.md` under `docs/architecture/` — the places dependency claims are written. Paths are
 /// returned relative to the repo root so failure messages are copy-pasteable.
 ///
 /// `ARCHITECTURE.md` joined the list on 2026-09-15, in the same diff that
@@ -211,25 +211,32 @@ fn check_marker(marker: &str, locked: &str) -> Result<(), String> {
 /// drop the pin on a claim it relocates.
 fn scanned_files(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
-    collect_rs(&root.join("src"), root, &mut out);
+    collect_ext(&root.join("src"), root, "rs", &mut out);
     out.sort();
     for doc in ["CLAUDE.md", "ARCHITECTURE.md"] {
         if root.join(doc).is_file() {
             out.push(doc.to_string());
         }
     }
+    // 2026-12-21: ARCHITECTURE.md was split into one file per source file under
+    // docs/architecture/, and its markers went with the entries. Same rule as the
+    // 2026-09-15 move above: a move must not drop the pin on a claim it relocates.
+    let mut entries = Vec::new();
+    collect_ext(&root.join("docs/architecture"), root, "md", &mut entries);
+    entries.sort();
+    out.extend(entries);
     out
 }
 
-fn collect_rs(dir: &Path, root: &Path, out: &mut Vec<String>) {
+fn collect_ext(dir: &Path, root: &Path, ext: &str, out: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_rs(&path, root, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+            collect_ext(&path, root, ext, out);
+        } else if path.extension().is_some_and(|e| e == ext) {
             if let Ok(rel) = path.strip_prefix(root) {
                 out.push(rel.to_string_lossy().replace('\\', "/"));
             }

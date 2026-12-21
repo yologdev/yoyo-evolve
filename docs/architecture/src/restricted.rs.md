@@ -1,0 +1,3 @@
+# `src/restricted.rs`
+
+- `restricted.rs` — the `--restricted` switch: `restricted_from_sources` / `restricted_env_source` decide whether a run is restricted (flag OR `YOYO_RESTRICTED`, #879 question 5), and since Day 293 (2026-12-18) the module also holds *what* restriction means — `restricted_mode_effects` (clauses A and B, with the three-valued `RestrictedDirOutcome`), `RESTRICTED_REMOVED_TOOLS` / `restricted_disallowed_tools` (clause D) and `restricted_mode_note` (the startup statement of all of them), moved unchanged out of `cli.rs` with their 8 tests to take cli.rs off its size gate. Call sites remain in `cli.rs` (`parse_args_with_config`) and `banner.rs` (the `--restricted` web-search availability row).

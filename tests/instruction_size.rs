@@ -149,9 +149,9 @@ fn this_repos_claude_md_stays_under_its_40kb_budget() {
         len <= OWN_CLAUDE_MD_MAX_BYTES,
         "CLAUDE.md is {len} bytes, over its {OWN_CLAUDE_MD_MAX_BYTES}-byte budget \
          ({} over). It is loaded into every prompt of every loop. Rule: \"New history \
-         goes in ARCHITECTURE.md, never here.\" Remedy: move per-file history \
+         goes in docs/architecture/, never here.\" Remedy: move per-file history \
          (measurements, censuses, superseded claims, Day-N narratives) contiguously \
-         and byte-preserving into ARCHITECTURE.md under the file it is about, and \
+         and byte-preserving into docs/architecture/<path>.md, the entry of the file it is about, and \
          leave a short current-state summary plus a pointer in CLAUDE.md.",
         len - OWN_CLAUDE_MD_MAX_BYTES
     );

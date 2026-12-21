@@ -1,0 +1,34 @@
+# `src/commands_git.rs`
+
+### `src/commands_git.rs` — Day 295 (#1346): end of input at the `/commit` prompts is not consent
+
+Both `(y)es / (n)o / (e)dit` prompts (bare `/commit` and `/commit ai`) read `read_line`, trimmed the text and matched `"y" | "yes" | ""` as yes. At end of input `read_line` returns `Ok(0)` with an empty string, so closed or empty piped stdin (`yoyo commit < /dev/null`, a test's stdin) committed the suggested message unasked — the shape behind `15d1cdbc` (Day 294). The `--amend` keep/edit/cancel prompt had the same shape in `"k" | "keep" | ""` and amended HEAD on EOF; #1346's grep for `"y" | "yes" | ""` didn't spell it, so this fix found it by reading the handler. **Now:** one pure `commit_confirm_answer(io::Result<usize>, &str) -> CommitAnswer { Yes, No, Edit, NoInput }` decides; `Ok(0)` and any `Err` are `NoInput`, which prints a dim `no answer (end of input); nothing committed` (`COMMIT_NO_INPUT_NOTE`) and commits nothing, exit 0 like a declined prompt. Every answer where a line was read keeps its old meaning byte-for-byte: Enter, `y`, `yes` (any case) and whitespace-only lines (they trim to `""`) are yes; `e`/`edit` edit; anything else cancels. The edit sub-prompts were already safe (EOF gives an empty message, which cancels). **Tests:** `src/commands_git_commit_confirm_tests.rs` (near-miss rows `Ok(1),"\n"` → Yes vs `Ok(0),""` → NoInput; `Err` → NoInput even with `"y\n"` in the buffer) and `tests/commit_eof.rs`, which runs the built binary's `yoyo commit` in a tempdir repo with no provider keys (the bare path suggests a heuristic message, no model): `Stdio::null()` stdin leaves `rev-list --count HEAD` at 1 and prints the note; stdin `"\n"` commits (count 2). **Positive control** (one atomic mutate→run→restore): narrowing the arm to `Err(_) => NoInput` so `Ok(0)` falls through to `""` turned `closed_stdin_commits_nothing_and_says_so` and the unit table red by name (`read=Ok(0) line=""`) while `enter_still_commits` stayed green; restored, 2/2. **Limit:** this is the census of `/commit`'s own three prompts, not of every yoyo prompt's EOF behaviour; #1233 is the piped-stdin sibling. **Module size:** `commands_git.rs` 3923 → 3962, register pasted.
+
+### `src/commands_git.rs` — Day 234 (#1058): `yoyo undo --last-commit` / `--all` exit 1 when git refuses
+
+`handle_undo_last_commit_in` and `handle_undo_all` return `UndoOutcome { context, git_failed }`; the REPL's `handle_undo` reads only `.context`, so `/undo` output is byte-identical. `handle_undo_status` maps `git_failed` to exit 1 (2 stays the usage code). Branches that set it: the `git revert HEAD --no-edit` error (`--last-commit`); the `git checkout -- .` error (`--all`, returns early) and the `git clean -fd` error (`--all`, continues and still prints the ✓ line, by the REPL byte-identical rule). **Run:** `--last-commit` against a merge commit (git refuses without `-m`) and against a plain commit, in tempdir repos (`commands_git_undo_tests.rs`), plus the issue's no-identity repro on the built binary. **Not run:** the two `--all` branches; `handle_undo_all` uses `run_git` in the cwd, whose `#[cfg(test)]` guard forbids checkout/clean from the project root, and there is no dir-taking seam yet. **Unchanged, open:** a `git log` / `git diff --stat` that *errors* (outside a repo) is read through `unwrap_or_default` and reported as "nothing to undo", exit 0 — filed as #1059.
+
+### `src/commands_git.rs` + `src/dispatch_sub.rs` — Day 224 (#1008): `yoyo commit` / `yoyo diff` take argv elements verbatim
+
+`yoyo commit "add f"` exited 0, and git recorded the subject `"add f"` with the quote characters included. The cause: `quote_args_as_command` wraps every argv element containing a space or tab in `"..."` so that `tokenize_quoted` handlers can see multi-word tokens. `parse_commit_args` splits on whitespace and never unquotes, so the wrapping reached git as data.
+
+**Fix point, chosen from the property and not from convenience:** the subject git records must be byte-identical to what the user passed, including interior quotes (`say "hi" now`), runs of whitespace and newlines. Unquoting in the consumer can't guarantee that, because it can't tell the producer's quotes from the user's. Swapping in `tokenize_quoted` would eat interior quotes. So the shell arm no longer builds a string at all. `commit_args_from_argv(&args[2..])` classifies each argv element whole: a flag counts only as an entire element, every other element is message text kept verbatim, elements are joined by one space, and whitespace-only elements are skipped. The REPL door (`/commit add f`) has no argv. It keeps `parse_commit_args`' whitespace split, and both doors share `commit_args_from_tokens` for flag classification. `diff` had the same leak (`yoyo diff "f sp.txt"` reached git as the revision `sp.txt"` and exited 1) and got the same shape: `diff_options_from_argv` / `handle_diff_argv_status`.
+
+**Census (probed with the built binary from a temp repo, one argv element containing a space).** Verbs whose arm calls `quote_args_as_command`, taken from the call sites rather than from the issue: lint, tree, map, outline, run, diff, commit, blame, grep, find, docs, skill, watch, undo, changelog, evolution.
+
+| verb | leaks | evidence |
+|---|---|---|
+| commit | yes, **fixed** | subject `"add f"` |
+| diff | yes, **fixed** | `unknown revision 'sp.txt"'`, exit 1 |
+| run | yes | `sh: echo a b: not found`, 127 |
+| find | yes | `No files matching '"a b"'` |
+| map | yes | `two paths given ('"dir' and 'sp"')` |
+| blame | yes | `File not found: "f sp.txt"` |
+| grep | interior quotes only | `say "hi"` finds nothing; `fn main` works |
+| watch | yes | `will run \`"echo a"\`` |
+| outline, docs, skill, lint | yes, low harm | quotes in query or refusal text |
+| tree, undo, changelog, evolution | not observable | usage or ignored argument |
+
+The unfixed leakers are filed as **#1009** with full evidence. They weren't fixed here because each fix depends on its handler's own parsing. One blanket swap is wrong: `yoyo run echo "a  b"` currently prints `a  b` *because* the wrapper acts as a crude shell-quoter, so a plain join would break it.
+
+**Tests:** `commit_records_the_message_byte_identically` and `git_diff_of_a_path_with_a_space_names_that_file` (`tests/integration.rs`, real binary, real git, temp dir, `assert_eq!` on `git log --format=%s`), plus unit tests on `commit_args_from_argv` and the REPL near-miss `repl_commit_door_still_splits_unquoted_words`. The one-word `commit_that_succeeds_still_exits_zero` is unchanged. **Positive control, one atomic mutate→test→restore:** routing both arms back through `quote_args_as_command` turned exactly those two integration tests red by name. Restoring turned them green again. `src/commands_git.rs`'s module-size register moved 3484 → 3679; about 100 of that growth was already sitting unregistered in the grace band.

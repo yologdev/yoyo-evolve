@@ -1491,12 +1491,14 @@ check "assessment: asks what yoyo wants to build, and no longer requires competi
     "$(printf '%s\n' "$ASSESS_BLOCK" | grep -c '^## What I Want To Build$')$(printf '%s\n' "$ASSESS_BLOCK" | grep -c 'Research competitors')" "10"
 check "assessment: does not re-read the learnings already in its prompt" \
     "$(printf '%s\n' "$ASSESS_BLOCK" | grep -c 'Read memory files')" "0"
-check "task prompt: history goes to ARCHITECTURE.md; the retired CLAUDE.md sections are not named as live" \
-    "$(printf '%s\n' "$TASK_BLOCK" | grep -c '^  - ARCHITECTURE.md — the entry for each file you changed')$(printf '%s\n' "$TASK_BLOCK" | grep -c 'CLAUDE.md — keep the')" "10"
+check "task prompt: history goes to the file's entry under docs/architecture/, not to the index; the retired CLAUDE.md sections are not named as live" \
+    "$(printf '%s\n' "$TASK_BLOCK" | grep -c '^  - docs/architecture/<path>.md — the entry for each file you changed')$(printf '%s\n' "$TASK_BLOCK" | grep -c 'ARCHITECTURE.md is only the index: add nothing to it')$(printf '%s\n' "$TASK_BLOCK" | grep -c 'CLAUDE.md — keep the')" "110"
 check "task and journal prompts carry the lean context; assessment, planner and reflection the full one" \
     "$(printf '%s\n' "$TASK_BLOCK" | grep -c '^\$YOYO_CONTEXT_LEAN$')$(awk '/<<JEOF$/,/^JEOF$/' "$SCRIPT" | grep -c '^\$YOYO_CONTEXT_LEAN$')$(printf '%s\n' "$PLAN_BLOCK" | grep -c '^\$YOYO_CONTEXT$')$(printf '%s\n' "$ASSESS_BLOCK" | grep -c '^\$YOYO_CONTEXT$')$(awk '/<<REOF$/,/^REOF$/' "$SCRIPT" | grep -c '^\$YOYO_CONTEXT$')" "11111"
-check "evaluator: doc_sync accepts ARCHITECTURE.md as the place for per-file notes" \
-    "$(grep -c 'behavior change reflected in ARCHITECTURE.md (per-file notes and history)' "$SCRIPT")" "1"
+check "evaluator: doc_sync accepts the entry under docs/architecture/ as the place for per-file notes" \
+    "$(grep -c 'behavior change reflected in the entry under docs/architecture/ (per-file notes and history)' "$SCRIPT")" "1"
+check "architecture: ARCHITECTURE.md is an index under 40 KB, and the entries are files under docs/architecture/" \
+    "$([ "$(wc -c < "$ROOT/ARCHITECTURE.md")" -lt 40960 ] && echo small) $([ "$(find "$ROOT/docs/architecture" -name '*.md' | wc -l)" -ge 185 ] && echo split) $(grep -c '^### ' "$ROOT/ARCHITECTURE.md")" "small split 0"
 check "evolve.sh: projects are fetched by their own label, and replies on them are scanned" \
     "$(grep -c -- '--label "agent-project" --search "-label:parked" --limit "\$PROJECTS_LIMIT"' "$SCRIPT")$(grep -c 'label:agent-input,agent-help-wanted,agent-self,agent-project,agent-revert,agent-unverified' "$SCRIPT")" "11"
 # A project is yoyo's own: only bot-opened ones are shown, and none without a bot login.
@@ -1527,8 +1529,8 @@ check "evolve skill: the goal follows IDENTITY.md (a ruler, not the list of what
     "$(grep -c 'They are an honest ruler, not the list of what to build' "$ROOT/skills/evolve/SKILL.md")$(grep -c 'best open-source coding agent in the world' "$ROOT/skills/evolve/SKILL.md")" "10"
 check "evolve skill: says how to open a project" \
     "$(grep -c -- '--title "Project: ..." --body "..." --label "agent-project"' "$ROOT/skills/evolve/SKILL.md")" "1"
-check "evolve skill: no dated incident history (it lives in ARCHITECTURE.md)" \
-    "$(grep -cE 'Day [0-9]{2,3}\b' "$ROOT/skills/evolve/SKILL.md")$(grep -c 'skills/evolve/SKILL.md. — incident record' "$ROOT/ARCHITECTURE.md")" "01"
+check "evolve skill: no dated incident history (it lives in its entry under docs/architecture/)" \
+    "$(grep -cE 'Day [0-9]{2,3}\b' "$ROOT/skills/evolve/SKILL.md")$(grep -c 'skills/evolve/SKILL.md. — incident record' "$ROOT/docs/architecture/skills/evolve/SKILL.md.md")" "01"
 check "self-assess skill: its output includes what yoyo wants to build" \
     "$(grep -c '^WANT TO BUILD:$' "$ROOT/skills/self-assess/SKILL.md")" "1"
 

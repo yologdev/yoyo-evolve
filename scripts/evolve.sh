@@ -3114,8 +3114,10 @@ Follow the evolve skill rules:
   the plan says "Fixes #N". Your title decides whether the issue closes, and it must end
   with (Task $TASK_NUM) for the harness to recognise it as the task commit.
 - If you changed behavior, added features, or modified architecture, update the docs:
-  - ARCHITECTURE.md — the entry for each file you changed: what it does now, measurements, and any
-    claim your change makes untrue (mark it superseded, do not erase it). History goes here.
+  - docs/architecture/<path>.md — the entry for each file you changed (src/tools.rs has
+    docs/architecture/src/tools.rs.md; create the entry if it is missing): what it does now,
+    measurements, and any claim your change makes untrue (mark it superseded, do not erase it).
+    History goes at the end of that entry. ARCHITECTURE.md is only the index: add nothing to it.
   - CLAUDE.md — only when something every session must know before touching any file changed
     (build commands, safety rules, the two audiences). It is in every prompt and has a size gate;
     until 2026-11-27 this line named "Architecture" and "State files" sections that moved out in September.
@@ -3624,7 +3626,7 @@ full suite; that's wasted time. Judge the committed diff against the task:
    file, unrelated), write FAIL now.
 2. If the task added or changed a USER-FACING FEATURE, actually try it — run the binary
    and exercise the feature. The diff alone is not evidence that a feature works.
-3. If the task changed behavior, confirm the relevant docs (ARCHITECTURE.md / CLAUDE.md / README /
+3. If the task changed behavior, confirm the relevant docs (docs/architecture/ / CLAUDE.md / README /
    docs/src) were updated in the same commit.
 4. Once you have enough evidence for PASS or FAIL, write the verdict and stop — don't
    keep searching for more reasons. At most one extra focused check (<30s) only if a
@@ -3636,7 +3638,7 @@ Verdict: PASS (or FAIL)
 Reason: [1-2 sentences explaining why]
 Checked: intent_alignment: <PASS or FAIL>: <what you actually looked at; if the task's Dependency: line names a library feature, a diff that rebuilds that feature instead of using it is a FAIL>
 Checked: forgotten_touchpoints: <PASS or FAIL>: <every new definition has its consumer in THIS diff; every new enum variant has its match arms; every renamed thing has its call sites>
-Checked: doc_sync: <PASS or FAIL or N/A>: <behavior change reflected in ARCHITECTURE.md (per-file notes and history) / CLAUDE.md (only what every session needs) / README / docs; N/A only if no behavior changed>
+Checked: doc_sync: <PASS or FAIL or N/A>: <behavior change reflected in the entry under docs/architecture/ (per-file notes and history) / CLAUDE.md (only what every session needs) / README / docs; N/A only if no behavior changed>
 Checked: product_surface: <PASS or FAIL or N/A>: <evolve-kind task touching config defaults, CLI flags, wizard or startup behavior must be opt-in — see #448; N/A only if the diff touches no product surface>
 
 Format rules the harness actually enforces — read them, they are not decorative:
