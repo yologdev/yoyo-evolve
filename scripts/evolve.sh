@@ -993,6 +993,7 @@ PROTECTED_PATHS=(
     scripts/evolve.sh scripts/gasp_shim.sh scripts/gasp_delivery.py scripts/gasp-delivery-validator/ tools/gasp-emit/
     scripts/format_issues.py scripts/build_site.py scripts/run_probes.py scripts/stream_forward.py
     bench/ scripts/run_bench.py
+    scripts/social.sh scripts/dream.sh scripts/skill_evolve.sh scripts/daily_diary.sh
     skills/self-assess/ skills/evolve/ skills/communicate/ skills/research/
 )
 

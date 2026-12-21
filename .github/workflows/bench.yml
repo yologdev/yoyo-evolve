@@ -39,8 +39,9 @@ jobs:
           fetch-depth: 1
 
       - name: Free disk space
-        # Task images for Terminal-Bench run to tens of GB over a full run (an estimate: not yet measured on a
-        # hosted runner), so clear what the runner does not need. The df lines show what that freed.
+        # Task images for Terminal-Bench filled 113 GB in two hours on 2026-12-20 (the run stopped 14 tasks
+        # short), so clear what the runner does not need; the suite also clears Docker between batches.
+        # The df lines show what this step freed.
         run: |
           df -h / | tail -1
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -110,6 +111,9 @@ jobs:
           SUITE: ${{ steps.suite.outputs.suite }}
           SAMPLE: ${{ steps.suite.outputs.sample }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # This runner is the benchmark's own, so the suite may delete every unused Docker image between
+          # batches (bench/suites/terminal_bench.py). Never set this on a machine whose images matter.
+          BENCH_PRUNE_DOCKER: '1'
         run: |
           python scripts/run_bench.py run --suite "$SUITE" ${SAMPLE:+--sample "$SAMPLE"} \
             ${YOYO_HOST_BIN:+--yoyo-bin "$YOYO_HOST_BIN"} ${YOYO_LINUX_BIN:+--yoyo-linux-bin "$YOYO_LINUX_BIN"} \

@@ -41,21 +41,31 @@ def run(ctx: dict) -> list[dict]:
     env = {**os.environ, "PYTHONPATH": f"{BENCH_DIR}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
            "YOYO_LINUX_BIN": ctx["yoyo_linux_bin"], "YOYO_MAX_TURNS": str(s.get("max_turns", 150)),
            "YOYO_THINKING": ctx.get("thinking") or "off"}
-    cmd = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",
-           "-m", f"{ctx['provider']}/{ctx['model']}", "-o", str(work / "jobs"), "--job-name", "bench",
-           "-n", str(s.get("concurrency", 2)), "--skip-credential-checks", "-y", "-q"]
-    for t in names:
-        cmd += ["-i", t]
+    base = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",
+            "-m", f"{ctx['provider']}/{ctx['model']}", "-o", str(work / "jobs"),
+            "-n", str(s.get("concurrency", 2)), "--skip-credential-checks", "-y", "-q"]
     for k in ("agent_timeout_multiplier", "verifier_timeout_multiplier"):
         if s.get(k):
-            cmd += ["--" + k.replace("_", "-"), str(s[k])]
-    job = work / "jobs" / "bench"
-    shutil.rmtree(job, ignore_errors=True)  # a reused work dir must not lend this run an old run's trials
-    # Harbor exits non-zero when trials fail; the trials are read below either way.
-    p = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    results = sorted(job.glob("*/result.json"))
+            base += ["--" + k.replace("_", "-"), str(s[k])]
+    # In batches, so the disk can be cleared between them: Harbor's own cleanup (`docker compose down
+    # --rmi local`) keeps every image a task pulled, and the first full run (2026-12-20) filled 113 GB in
+    # two hours and never reached its last 14 tasks.
+    size = int(s.get("batch") or 0)
+    batches = [names[i:i + size] for i in range(0, len(names), size)] if size > 0 else [names]
+    for old in (work / "jobs").glob("bench*"):
+        shutil.rmtree(old, ignore_errors=True)  # a reused work dir must not lend this run an old run's trials
+    results, last = [], None
+    for i, batch in enumerate(batches):
+        print(f"terminal-bench: batch {i + 1} of {len(batches)} ({len(batch)} tasks), {free_gb(work)} GB free", flush=True)
+        cmd = base + ["--job-name", f"bench-{i:02d}"]
+        for t in batch:
+            cmd += ["-i", t]
+        # Harbor exits non-zero when trials fail; the trials are read below either way.
+        last = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        results += sorted((work / "jobs" / f"bench-{i:02d}").glob("*/result.json"))
+        prune_docker()
     if not results:
-        raise RuntimeError(f"harbor run exited {p.returncode} and wrote no trial: {p.stderr.strip()[-600:]}")
+        raise RuntimeError(f"harbor run exited {last.returncode} and wrote no trial: {last.stderr.strip()[-600:]}")
 
     rows, seen = [], set()
     for res in results:
@@ -77,6 +87,22 @@ def run(ctx: dict) -> list[dict]:
             rows.append({"task": t, "outcome": "env_error", "detail": "no trial result (the run stopped before it)",
                          "cost_usd": None, "turns": None, "seconds": None})
     return rows
+
+
+def free_gb(path: Path) -> int:
+    return shutil.disk_usage(path).free // 2**30
+
+
+def prune_docker() -> None:
+    """Remove every image, volume and build layer no container is using. Only where BENCH_PRUNE_DOCKER=1
+    says the machine is the benchmark's own (bench.yml sets it): on anyone's own machine this would delete
+    their images, so there the suite leaves Docker alone and the disk is theirs to watch."""
+    if os.environ.get("BENCH_PRUNE_DOCKER") != "1":
+        return
+    for cmd in (["docker", "system", "prune", "-af", "--volumes"], ["docker", "builder", "prune", "-af"]):
+        p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if p.returncode != 0:
+            print(f"WARNING: bench: `{' '.join(cmd)}` exited {p.returncode}: {p.stderr.strip()[-200:]}", flush=True)
 
 
 def classify(r: dict, trial: Path) -> dict:
