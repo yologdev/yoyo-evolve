@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 100 cargo test --bin yoy… ✓ (496ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.9s (2 ✓)
+
+Verdict: PASS. The diff does what the task asked, and the 6 new tests passed when I ran them myself.
+
+• Recognising a timeout: the check matches the start of the exact text timed_out_message produces. That text now comes from a shared constant, TIMED_OUT_PREFIX, so the string isn't retyped.
+• What the hint says: it names the limit and says the same call will time out again. It tells the model to start the job with nohup CMD > /tmp/job.log 2>&1 & echo $!, then check on it with short tail and kill -0 calls instead of sleeping. The redirect to a file is required in the text, as the yoagent note in the task demands; without it the background job's output is lost. A larger timeout is offered only when the limit is below the 600-second cap.
+• Ordinary failures: a missing command and other near misses still get the old hint, unchanged character for character.
+• Where it reaches the model: the wrapper that adds recovery hints to tool errors, the automatic retry prompt, and the /retry prompt.
+• Tests: one of them sends a real timed-out command (sleep 30 with a 300 ms limit) through the real bash tool and hint wrapper.
+• Tool description: the bash tool's description gained the one sentence asked for. BASH_TIMEOUT_MAX_SECS (600) is now the constant the timeout cap reads.
+
+Departures from the task:
+• The logic is in a new file, src/bash_timeout_hint.rs, not in src/prompt_retry.rs. The diff's reason is that prompt_retry.rs is 7 lines under its 2800-line limit.
+• No docs/src file was updated. The task allowed skipping that, but the diff doesn't say whether it checked the docs or why it skipped.
+
+ARCHITECTURE.md has a new entry covering the change. Its own limits section says the hint has not been tried against a live model or a terminal-bench re-run, and /tmp/job.log won't suit Windows. No defaults, CLI flags or startup behaviour changed.
+
+The verdict is written to session_plan/eval_task_2.md.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,33 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "compose_system_prompt(… ✓ (26ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.3s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. All four checks passed. I didn't run the binary myself; the live evidence is this session's own system prompt, which already contains the new # Environment block with the exact wording from the diff:
+• Working directory: /home/runner/work/yoyo-evolve/yoyo-evolve
+• Is a git repository: yes
+• Platform: linux x86_64
+• Today's date (UTC): 2026-12-21
+• the sentence about relative paths and checking with pwd
+
+What the change does:
+• compose_system_prompt now adds the environment note after the model-identity note.
+• It is written once, when the prompt is composed, never per turn, as the yoagent prompt-cache warning requires.
+• I grepped the callers: the main, side, architect, sub-agent (tools.rs) and named-agent (agent_dispatch.rs) prompts all go through compose_system_prompt, so they all get the note.
+• Every new function has a caller in the same diff, and the new module is declared in main.rs.
+• The docs page and ARCHITECTURE.md are both updated.
+
+Where it differs from the task, all explained in the notes:
+• Location: the code is in a new file, src/environment_note.rs, not in agent_builder.rs.
+• Unreadable directory: the function takes an optional path, so if the working directory can't be read the line is left out rather than guessed.
+• Date: it's in UTC, reusing the existing civil_from_days helper, because adding a time-zone dependency was ruled out.
+• `/cd`: it doesn't rebuild the agent, so the directory line can be out of date afterwards. The note tells the model to check pwd in that case.
+• `--print-system-prompt`: this flag prints the prompt before either note is added, so it shows neither. The docs now say so.
+
+I didn't change any code.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

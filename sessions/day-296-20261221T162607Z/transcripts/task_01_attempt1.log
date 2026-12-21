@@ -1,0 +1,175 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/work/yoyo-evolve/yoyo-evolve 2>/dev/null || pwd; grep -n "fn compose_system… ✓ (42ms)
+  ▶ $ pwd; grep -n "model_identity_note\|compose_system_prompt" -r src | head -30; sed… ✓ (48ms)
+  ▶ $ grep -n "compose_system_prompt\|model_identity_note" src/agent_builder.rs; sed -… ✓ (34ms)
+  ▶ $ ls src/cd_*.rs src/commands_cd* 2>/dev/null; grep -rn "set_current_dir" src | gr… ✓ (42ms)
+  ▶ $ sed -n 1440,1530p src/dispatch.rs; sed -n 1160,1185p src/main.rs ✓ (7ms)
+  ▶ $ awk 'NR>=1470 && NR<=1525' src/dispatch.rs | cat ✓ (8ms)
+  ▶ $ sed -n 1471,1524p src/dispatch.rs | nl -ba | sed 's/^/L/'  ✓ (11ms)
+  ▶ read src/dispatch.rs:1471..1525 ✓ (1ms)
+  ▶ $ grep -rn "pending_note\|inject.*cd\|directory changed\|changed the working direc…  ▶ $ sed -n 1,60p tests/system_prompt_chokepoint.rs; grep -n "chrono" Cargo.toml; gre… ✓ (23ms)
+ ✓ (43ms)
+  ▶ $ grep -n "^\[dependencies\]" -A40 Cargo.toml | head -50; grep -rn "fn .*today\|fn… ✓ (36ms)
+  ▶ $ sed -n 55,100p src/session_store.rs; grep -rn "civil_from_days" src | head ✓ (17ms)
+  ▶ $ grep -rn "\.with_cwd(" src | grep -v "fn with_cwd" | head; sed -n 2360,2385p src… ✓ (20ms)
+  ▶ $ sed -n 1295,1320p src/tools.rs; grep -n "pinned_cwd\|bash_cwd" src/tools.rs | he… ✓ (9ms)
+  ▶ $ grep -rn "bash_cwd" src --include=*.rs | grep -v "^src/tools.rs" | head -20 ✓ (22ms)
+  ▶ $ grep -rn "bash_cwd: Some\|bash_cwd = Some\|\.bash_cwd =" src --include=*.rs | he… ✓ (19ms)
+  ▶ $ for l in 1528 1969 2068; do sed -n "${l},$((l+8))p" src/agent_builder.rs; echo -… ✓ (13ms)
+  ▶ $ sed -n 70,100p src/sub_agent_guidance_tests.rs; grep -rn "system_prompt_token_bu… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  18 tools completed in 1m 3s (18 ✓)
+
+Now write the tests first, then the code.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder.rs (6 → 82 lines)
+        #[test]
+  -     fn test_compose_system_prompt_with_empty_base_is_just_the_note() {
+  +     fn test_compose_system_prompt_with_empty_base_is_just_the_notes() {
+            let composed = compose_system_prompt("   ", "ollama", "qwen3:8b");
+  -         assert_eq!(composed, model_identity_note("ollama", "qwen3:8b"));
+  +         assert!(
+  +             composed.starts_with(&model_identity_note("ollama", "qwen3:8b")),
+  +             "{composed}"
+  +         );
+  +         assert!(composed.contains("# Environment"), "{composed}");
+            assert!(!composed.starts_with('\n'), "no leading blank lines");
+  +     }
+  + 
+  +     // #1354 (terminal-bench prove-plus-comm): the model guessed `/root/` for an
+  +     // output file because nothing told it where it was running.
+  +     #[test]
+  +     fn test_environment_note_states_all_four_facts() {
+  +         let note = environment_note(
+  +             Some(Path::new("/work/proj dir/ü")),
+  +             true,
+  ... (64 more lines)
+ ✓ (27.8s)
+        #[test]
+  -     fn test_compose_system_prompt_with_empty_base_is_just_the_note() {
+  +     fn test_compose_system_prompt_with_empty_base_is_just_the_notes() {
+            let composed = compose_system_prompt("   ", "ollama", "qwen3:8b");
+  -         assert_eq!(composed, model_identity_note("ollama", "qwen3:8b"));
+  +         assert!(
+  +             composed.starts_with(&model_identity_note("ollama", "qwen3:8b")),
+  +             "{composed}"
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ python3 -c " (3 lines) ✓ (35ms)
+  ▶ edit src/agent_builder.rs (2 → 6 lines)
+    pub(crate) fn compose_system_prompt(base: &str, provider: &str, model: &str) -> String {
+  -     let note = model_identity_note(provider, model);
+  +     let note = format!(
+  +         "{}\n\n{}",
+  +         model_identity_note(provider, model),
+  +         process_environment_note()
+  +     );
+  ▶ edit src/agent_builder.rs (1 → 69 lines)
+  + /// Where the agent is running, stated once when the prompt is composed (#1354).
+  + /// Without it a model guessed `/root/` for an output file whose grader read
+  + /// `./` (terminal-bench prove-plus-comm, 2026-12-21). Claude Code sends the same
+  + /// facts in its `<env>` block. Set once, never per turn: rewriting the system
+  + /// prompt each turn breaks the provider's prompt cache (yoagent skill, pitfalls).
+  + /// `cwd = None` means the directory could not be read; the lines that depend on
+  + /// it are omitted and the note says so, rather than guessing a path.
+  + pub(crate) fn environment_note(
+  +     cwd: Option<&std::path::Path>,
+  +     is_git_repo: bool,
+  +     platform: &str,
+  +     date: &str,
+  + ) -> String {
+  +     let mut s = String::from("# Environment\n\n");
+  +     if let Some(dir) = cwd {
+  +         s.push_str(&format!("Working directory: {}\n", dir.display()));
+  +         let git = if is_git_repo { "yes" } else { "no" };
+  +         s.push_str(&format!("Is a git repository: {git}\n"));
+  +     }
+  +     s.push_str(&format!("Platform: {platform}\n"));
+  ... (49 more lines)
+ ✓ (26.7s)
+    pub(crate) fn compose_system_prompt(base: &str, provider: &str, model: &str) -> String {
+  -     let note = model_identity_note(provider, model);
+  +     let note = format!(
+  +         "{}\n\n{}",
+  +         model_identity_note(provider, model),
+  +         process_environment_note()
+  +     );
+ ✓ (53.1s)
+  + /// Where the agent is running, stated once when the prompt is composed (#1354).
+  + /// Without it a model guessed `/root/` for an output file whose grader read
+  + /// `./` (terminal-bench prove-plus-comm, 2026-12-21). Claude Code sends the same
+  + /// facts in its `<env>` block. Set once, never per turn: rewriting the system
+  + /// prompt each turn breaks the provider's prompt cache (yoagent skill, pitfalls).
+  + /// `cwd = None` means the directory could not be read; the lines that depend on
+  + /// it are omitted and the note says so, rather than guessing a path.
+  + pub(crate) fn environment_note(
+  ... (13 more lines)
+  ▶ $ sed -i 's|Some(Path::new("/work/proj dir/ü"))|Some(std::path::Path::new("/work/p… ✓ (48.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 2m 34s (5 ✓)
+
+Builds and passes. Writing the commit body early, then the positive control.
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_1_commit_msg.txt (40 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cp src/agent_builder.rs /tmp/ab.bak && sed -i 's|        process_environment_not… ✓ (1m 31s)
+  ▶ $ cargo build 2>&1 | tail -1; mkdir -p /tmp/x1354 && cd /tmp/x1354 && timeout 120 … ✓ (16.8s)
+  ▶ edit docs/src/configuration/system-prompts.md (2 → 20 lines)
+    - **Bounded verification** — verify enough to be confident, give a verdict, and stop
+      re-checking work that's already green.
+  + 
+  + ## Notes appended to every prompt
+  + 
+  + Whatever prompt is used — the default or your own — yoyo appends two short factual notes at
+  + the end, for the main agent and every sub-agent:
+  + 
+  + - **Runtime facts** — the provider and model id serving the session, and that this is the only
+  +   evidence the model has about which model it is.
+  + - **Environment** — the working directory (absolute path), whether it is inside a git
+  +   repository (`.git` directory or file in it or any parent), the platform (`linux x86_64`,
+  +   `macos aarch64`, …), and today's date in UTC, plus one sentence telling the model that
+  +   relative paths in tool calls resolve against that directory and that output files go there
+  +   unless you say otherwise.
+  + 
+  + These are written once, when the prompt is composed, not on every turn (so the provider's
+  + prompt cache keeps working). After `/cd` the working directory line can be out of date until
+  + the agent is rebuilt; the note tells the model to check with `pwd` in that case. Neither note is
+  + shown by `--print-system-prompt`, which prints the prompt before they are appended.
+  ▶ $ grep -n "^## \|^### " ARCHITECTURE.md | grep -i "agent_builder" | head; grep -n … ✓ (8ms)
+    - **Bounded verification** — verify enough to be confident, give a verdict, and stop
+      re-checking work that's already green.
+  + 
+  + ## Notes appended to every prompt
+  + 
+  + Whatever prompt is used — the default or your own — yoyo appends two short factual notes at
+  + the end, for the main agent and every sub-agent:
+  + 
+  ... (12 more lines)
+ ✓ (18ms)
+  ▶ $ grep -n "^### " ARCHITECTURE.md | tail -5; wc -l ARCHITECTURE.md ✓ (11ms)
+  ▶ $ cat >> ARCHITECTURE.md <<'EOF' (12 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 2m 16s (7 ✓)
+
+Now the full checks.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ cargo fmt && cargo clippy --all-targets -- -D warnings 2>&1 | tail -3 && cargo t… ✓ (4m 52s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cargo test --no-fail-fast 2>&1 | grep -E "^test .*FAILED|panicked|Running|failur… ✓ (7m 49s)
+  ▶ $ cargo test --test module_size 2>&1 | grep -A15 "panicked" | head -30; git stash … ✓ (301ms)
+  ▶ $ python3 - <<'EOF' (23 lines) ✓ (95ms)
+  ▶ $ grep -n "^mod e\|^mod d\|^mod f" src/main.rs ✓ (11ms)
+  ▶ $ sed -i '138a mod environment_note;' src/main.rs && cargo fmt && cargo clippy --a… ✓ (1m 31s)
+  ▶ $ cargo test --no-fail-fast 2>&1 | grep -E "^test .*FAILED|^test result: FAILED|er… ✓ (8m 0s)
+  ▶ $ cp src/agent_builder.rs /tmp/ab.bak && sed -i 's|        crate::environment_note…
+  (interrupted)
+

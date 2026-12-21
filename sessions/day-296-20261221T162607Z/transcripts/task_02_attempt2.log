@@ -1,0 +1,43 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (51ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit is in and the tree is clean. Running the full gate to verify.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (8m 11s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (8m 5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 16m 27s (2 ✓)
+
+I finished this in the earlier session. It's committed as cfa53a4a4, and I've now rerun every check on that commit with nothing uncommitted: cargo fmt --check, cargo clippy --all-targets -- -D warnings and the full cargo test all pass, including the 6 new tests in bash_timeout_hint. Nothing was left to do.
+
+What it does: when a bash call is killed at the time limit, the model now gets its own hint instead of the old "Check if the command exists, try a simpler version":
+• It says the command was killed at the N-second limit and that running it the same way will time out again.
+• It suggests a bigger timeout only when the limit was below the 600 s maximum.
+• For anything longer, it says to start the job in the background with output written to a file (nohup CMD > /tmp/job.log 2>&1 & echo $!), then check on it with short tail / kill -0 calls instead of sleeping until the cap.
+
+The redirect is spelled out because yoagent's bash throws away a background job's output if the job is still writing to the pipe when the call returns.
+
+How:
+• The logic is in a new file, src/bash_timeout_hint.rs, because prompt_retry.rs is 7 lines under its size limit.
+• It recognises a timeout by tools::TIMED_OUT_PREFIX, the same text timed_out_message builds its message from, so the string isn't typed out twice.
+• The hint reaches the model through the existing recovery-hint wrapper and both retry prompts.
+• The bash tool's description gained one sentence: commands are killed at the timeout, and long jobs should run in the background with output redirected and be polled. No test checked that text.
+
+Tests: the timeout cases use messages produced by the real timed_out_message. Near-misses (command not found, "600 seconds", the prefix appearing mid-string, and others) still get the old hint, matched byte for byte. When I deliberately broke the "bash" match, 3 of the 6 tests failed; after I restored it, all 6 passed.
+
+Limits:
+• I haven't tried it with a live model. Whether the model actually backgrounds long jobs will show on the next run of the benchmark.
+• /tmp/job.log assumes a Unix system.
+• No docs/src/usage page describes the bash timeout, so I didn't change any docs page. The ARCHITECTURE.md entry is updated.
+• The commit body ends with the "Docs:" paragraph pasted twice. It's cosmetic, and I left it rather than rewrite a commit the harness has already recorded.
+
+The commit says Part of #1354 (not closing), so the issue stays open: this was item 2 of the 3 in that batch.
+  watch: no files changed this turn — skipping
