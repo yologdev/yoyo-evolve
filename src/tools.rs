@@ -1357,49 +1357,55 @@ pub(crate) fn build_bash_tool(
             }
             PrePrompt::Ask => {}
         }
-        let unread = unreadable.is_some();
-        if let Some(reason) = unreadable.filter(|r| !cmd.contains(r.as_str())) {
-            eprintln!("{YELLOW}  ⚠ {reason}{RESET}");
-        }
-        if let Some(why) = tree_ask.as_ref().filter(|_| !unread) {
-            eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
-        }
-        if let Some(why) = plan.nested_yes.as_ref() {
-            eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
-        }
-        if always || allow == Some(true) || tree_ask.is_some() {
-            eprintln!("{DIM}  (asking even though \"always\" or an allow rule matched){RESET}");
-        }
-        use std::io::BufRead;
-        // Show the command and ask for approval
-        let offer_always = plan.nested_yes.is_none();
-        let choices = match offer_always {
-            true => format!("{GREEN}y{RESET}/{RED}n{RESET}/{GREEN}a{RESET}lways"),
-            false => format!("{GREEN}y{RESET}/{RED}n{RESET}"),
-        };
-        eprint!(
-            "{YELLOW}  ⚠ Allow: {RESET}{}{YELLOW} ? {RESET}({choices}) ",
-            truncate_with_ellipsis(cmd, 120)
-        );
-        io::stderr().flush().ok();
-        crate::format::notify_wait::notify_waiting_for_user(&format!("allow `{cmd}`?"));
-        let mut response = String::new();
-        let stdin = io::stdin();
-        if stdin.lock().read_line(&mut response).is_err() {
-            return false;
-        }
-        let (approved, set_always) = confirm_answer(&response, offer_always);
-        if set_always {
-            flag.store(true, Ordering::Relaxed);
-            eprintln!(
-                "{GREEN}  ✓ All subsequent operations will be auto-approved this session.{RESET}"
-            );
-            // Offer to persist the command's pattern; none if unanalyzable (#1276)
-            if let Some(pattern) = persist_offer_pattern(cmd) {
-                offer_persist_pattern(pattern);
+        // #1336 row 4: the warnings, the question, the answer and the save
+        // offer hold the terminal gate, so no spinner frame or `▶` line lands
+        // between the question and the typed answer (measured: the `▶ $ cmd`
+        // label was drawn after the question in 4 of 30 pty runs before this).
+        crate::format::with_terminal_prompt(|| {
+            let unread = unreadable.is_some();
+            if let Some(reason) = unreadable.filter(|r| !cmd.contains(r.as_str())) {
+                eprintln!("{YELLOW}  ⚠ {reason}{RESET}");
             }
-        }
-        approved
+            if let Some(why) = tree_ask.as_ref().filter(|_| !unread) {
+                eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
+            }
+            if let Some(why) = plan.nested_yes.as_ref() {
+                eprintln!("{YELLOW}  ⚠ Asking: {why}{RESET}");
+            }
+            if always || allow == Some(true) || tree_ask.is_some() {
+                eprintln!("{DIM}  (asking even though \"always\" or an allow rule matched){RESET}");
+            }
+            use std::io::BufRead;
+            // Show the command and ask for approval
+            let offer_always = plan.nested_yes.is_none();
+            let choices = match offer_always {
+                true => format!("{GREEN}y{RESET}/{RED}n{RESET}/{GREEN}a{RESET}lways"),
+                false => format!("{GREEN}y{RESET}/{RED}n{RESET}"),
+            };
+            eprint!(
+                "{YELLOW}  ⚠ Allow: {RESET}{}{YELLOW} ? {RESET}({choices}) ",
+                truncate_with_ellipsis(cmd, 120)
+            );
+            io::stderr().flush().ok();
+            crate::format::notify_wait::notify_waiting_for_user(&format!("allow `{cmd}`?"));
+            let mut response = String::new();
+            let stdin = io::stdin();
+            if stdin.lock().read_line(&mut response).is_err() {
+                return false;
+            }
+            let (approved, set_always) = confirm_answer(&response, offer_always);
+            if set_always {
+                flag.store(true, Ordering::Relaxed);
+                eprintln!(
+                    "{GREEN}  ✓ All subsequent operations will be auto-approved this session.{RESET}"
+                );
+                // Offer to persist the command's pattern; none if unanalyzable (#1276)
+                if let Some(pattern) = persist_offer_pattern(cmd) {
+                    offer_persist_pattern(pattern);
+                }
+            }
+            approved
+        })
     })
 }
 

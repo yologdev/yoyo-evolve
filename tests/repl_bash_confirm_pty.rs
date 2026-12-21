@@ -30,6 +30,10 @@ const COMMAND: &str = "echo probe-ran | tr a-z A-Z";
 const OUTPUT: &str = "PROBE-RAN";
 /// The confirm question's stem, as drawn by `build_bash_tool`.
 const CONFIRM: &str = "⚠ Allow: ";
+/// The end of the confirm question as drawn (choices with colour stripped).
+/// The plain command is not on any allow list and has no nested `--yes`, so
+/// the `always` choice is offered.
+const CHOICES: &str = "(y/n/always)";
 /// The save question's stem, as drawn by `offer_persist_pattern`.
 const SAVE: &str = "to .yoyo.toml allow list?";
 /// The pattern `simplify_command_pattern` builds from `COMMAND`.
@@ -222,6 +226,11 @@ fn ask_and_reach_confirm(s: &mut Session) {
     s.t.wait_for("🐙 › ", STEP_BOUND);
     s.t.send(b"run the probe\r");
     s.t.wait_for(CONFIRM, STEP_BOUND);
+    // Type only once the whole question, choices included, is drawn: keys
+    // sent the instant the stem appears are echoed by the pty mid-draw (seen
+    // once in 60 runs as `(a` + newline + `y/n/always)`), a test artifact no
+    // reader of the question could produce.
+    s.t.wait_for(CHOICES, STEP_BOUND);
 }
 
 /// After the turn: the stub's final text is drawn, then `/quit` must end the
@@ -263,6 +272,27 @@ fn assert_ran_once(s: &Session) {
     );
 }
 
+/// The text between the end of the confirm question (its `(y/n/always)`
+/// choices) and the end of the echoed answer line, as drawn. Anything other
+/// than the typed answer (a spinner frame, a `▶ bash` line, a redrawn
+/// prompt) is something drawn inside the question: the shape of the
+/// `ask_user` race (tests/repl_ask_user_pty.rs, `drawn_after_question`).
+/// No timing of its own: it reads the screen after `finish`, whose waits are
+/// each bounded by `STEP_BOUND` (20 s, tests/common/pty.rs).
+fn drawn_after_confirm(s: &Session) -> String {
+    let screen = s.t.screen();
+    let at = screen
+        .find(CONFIRM)
+        .unwrap_or_else(|| panic!("confirm question not drawn; screen:\n{screen}"));
+    let rest = &screen[at + CONFIRM.len()..];
+    let choices = rest
+        .find(CHOICES)
+        .unwrap_or_else(|| panic!("no {CHOICES} after the question; screen:\n{screen}"));
+    let rest = &rest[choices + CHOICES.len()..];
+    let end = rest.find('\n').unwrap_or(rest.len());
+    rest[..end].trim().to_string()
+}
+
 #[test]
 fn yes_answer_asks_once_and_runs_once() {
     let mut s = repl();
@@ -277,6 +307,11 @@ fn yes_answer_asks_once_and_runs_once() {
         s.t.count(CONFIRM),
         1,
         "the confirm question must be drawn exactly once for one answer; screen:\n{screen}"
+    );
+    assert_eq!(
+        drawn_after_confirm(&s),
+        "y",
+        "only the echoed answer may follow the confirm question; screen:\n{screen}"
     );
     assert_eq!(
         s.t.count(SAVE),
@@ -302,6 +337,11 @@ fn always_answer_asks_the_save_question_once() {
         s.t.count(CONFIRM),
         1,
         "the confirm question must be drawn exactly once; screen:\n{screen}"
+    );
+    assert_eq!(
+        drawn_after_confirm(&s),
+        "a",
+        "only the echoed answer may follow the confirm question; screen:\n{screen}"
     );
     assert_eq!(
         s.t.count(SAVE),
@@ -342,6 +382,11 @@ fn always_then_save_writes_the_pattern_once() {
     eprintln!("screen:\n{screen}");
     assert_eq!(s.t.count(CONFIRM), 1, "screen:\n{screen}");
     assert_eq!(s.t.count(SAVE), 1, "screen:\n{screen}");
+    assert_eq!(
+        drawn_after_confirm(&s),
+        "a",
+        "only the echoed answer may follow the confirm question; screen:\n{screen}"
+    );
     assert_eq!(
         s.t.count("✓ Saved to .yoyo.toml"),
         1,
