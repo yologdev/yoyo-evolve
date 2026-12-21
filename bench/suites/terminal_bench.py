@@ -21,7 +21,12 @@ BENCH_DIR = Path(__file__).resolve().parent.parent
 # command itself was killed (exit 255 when Docker's storage went read-only in the 2026-12-14 pilot).
 ENV_EXCEPTIONS = {"RuntimeError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierTimeoutError",
                   "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError",
-                  "NonZeroAgentExitCodeError"}
+                  "NonZeroAgentExitCodeError",
+                  # Raised only inside Verifier.verify() (harbor 0.28.0, harbor/verifier/verifier.py), which
+                  # trial/single_step.py runs after _run_agent(): the agent had finished. Harbor's own error
+                  # policy (models/trial/error_policy.py) files the first two as retryable infrastructure. #1349:
+                  # raman-fitting's docker cp hit ENOSPC there and the row read as yoyo's own error.
+                  "AddTestsDirError", "DownloadVerifierDirError", "VerifierOutputParseError"}
 LOW_DISK_GB = 25    # under this before a batch, say so: a batch of large images can take that much
 PRUNE_SECS = 900    # a prune that hangs must not hold the job to its time limit
 
@@ -138,6 +143,12 @@ def classify(r: dict, trial: Path) -> dict:
     reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
     exc = r.get("exception_info") or {}
     exc_type, exc_msg = exc.get("exception_type"), str(exc.get("exception_message") or "")
+    # Harbor wraps the real failure (`raise DownloadVerifierDirError("Failed to download ...") from e`), so
+    # the message is a fixed string; the cause is in exception_traceback (ExceptionInfo.from_exception,
+    # models/trial/result.py, harbor 0.28.0: traceback.format_exception, which prints the chained cause).
+    # Docker's ENOSPC text is lower-case ("no space left on device"), so the match ignores case. The phrase
+    # occurs nowhere in harbor 0.28.0's source, so a traceback carries it only inside a message.
+    exc_all = (exc_msg + "\n" + str(exc.get("exception_traceback") or "")).lower()
     err = (trial / "agent" / "yoyo.err").read_text(errors="replace") if (trial / "agent" / "yoyo.err").exists() else ""
     exits = re.findall(r"yoyo exit (\d+)", err)
     yoyo_exit = int(exits[-1]) if exits else None
@@ -160,8 +171,11 @@ def classify(r: dict, trial: Path) -> dict:
             detail = f"yoyo exited {yoyo_exit}: " + (msgs[-1] if msgs else stderr_tail(err))
     elif exc_type == "AgentTimeoutError":
         outcome, detail = "failed", "ran out of time"
-    elif exc_type in ENV_EXCEPTIONS or "No space left" in exc_msg or "is not running" in exc_msg:
-        known = next((k for k in ("No space left on device", "is not running", "No reward file found") if k in exc_msg), None)
+    elif exc_type in ENV_EXCEPTIONS or "no space left" in exc_all or "is not running" in exc_msg:
+        # Only the disk phrase is read from the traceback: the other two also occur in Harbor's own source
+        # lines (docker.py, verifier.py), which a traceback prints, so there they would match on code, not cause.
+        known = "No space left on device" if "no space left" in exc_all else next(
+            (k for k in ("is not running", "No reward file found") if k in exc_msg), None)
         outcome, detail = "env_error", f"{exc_type}: {known or exc_msg.strip()[:160]}"
     else:
         # Not a failure we know to be the machinery's (yoyo's own install, the adapter): counted, so a new
