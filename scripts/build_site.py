@@ -655,6 +655,17 @@ BENCH_OUTCOMES = {"solved": "solved", "failed": "not solved",
                   "yoyo_error": "yoyo's own error, or one nobody could explain",
                   "env_error": "test machinery failed (not counted)"}
 BENCH_GRID_RUNS = 26  # columns of the task table: half a year at one run a week
+# What is different about a suite that is not the weekly one, said on the page in place of the weekly
+# suite's "one attempt per task" line. A suite not named here gets the weekly wording.
+BENCH_SUITE_NOTES = {
+    "frontier-harness": (
+        'The 25 tasks of <a href="https://frontierharness.org">FrontierHarness Eval</a>\'s Arena, each attempted '
+        "4 times, so the score is passes over attempts. Run by hand, not weekly.",
+        "This is not a place on that board. The board takes runs made on its sponsor\'s sandboxes through its "
+        "model proxy, and most of its entries average several models; this run is Docker on a GitHub runner "
+        "with one model. Attempts at one task are not independent, so the real uncertainty is wider than the "
+        "bar: about 10 points either way on 25 tasks."),
+}
 
 
 def bench_warn(text, line=None):
@@ -734,6 +745,11 @@ def bench_suite(runs, config=BENCH_CONFIG):
     except (OSError, ValueError, ImportError) as e:
         print(f"WARNING: bench/config.toml not used to pick the suite ({type(e).__name__}: {e})")
     return runs[-1]["suite"]
+
+
+def bench_latest_path(suite, primary):
+    """Where scripts/run_bench.py keeps a suite's newest result: latest.json for the weekly suite."""
+    return BENCH_LATEST if suite == primary else BENCH_LATEST.with_name(f"latest-{suite}.json")
 
 
 def bench_dataset(run, latest_path=BENCH_LATEST):
@@ -919,7 +935,30 @@ def render_bench_failed(reason):
             + BENCH_FOOT)
 
 
-def render_bench_page(runs, problems=(), suite=None, dataset=None, loop=None):
+def render_bench_attempts(run):
+    """A run whose rows are attempts ("task #2"): one row per task, passes over scored attempts, the
+    tasks passed least first. None when the run has no such rows."""
+    by = {}
+    for name, outcome in (run.get("tasks") or {}).items():
+        m = re.fullmatch(r"(.+) #\d+", name) if isinstance(name, str) else None
+        if not m:
+            return None
+        by.setdefault(m.group(1), []).append(outcome)
+    if not by:
+        return None
+    rows = []
+    for task, outs in sorted(by.items(), key=lambda kv: (kv[1].count("solved"), kv[0])):
+        scored = sum(o != "env_error" for o in outs)
+        cells = "".join(f'<span class="cell {html.escape(o) if o in BENCH_OUTCOMES else "unknown"}" '
+                        f'title="{html.escape(BENCH_OUTCOMES.get(o, str(o)))}"></span>' for o in outs)
+        rows.append(f'<tr><td class="task">{html.escape(task)}</td><td class="cells">{cells}</td>'
+                    f'<td class="num">{outs.count("solved")} of {scored}</td></tr>')
+    return ('<h2 class="section-label">// each task, latest run</h2>'
+            '<table class="bench-table bench-tasks"><thead><tr><th>task</th><th>attempts</th><th>passed</th></tr></thead>'
+            "<tbody>" + "".join(rows) + "</tbody></table>")
+
+
+def render_bench_page(runs, problems=(), suite=None, dataset=None, loop=None, datasets=None):
     problem = ""
     if problems:
         problem = (f'<p class="bench-problem">{len(problems)} recorded line{"s" if len(problems) != 1 else ""} of '
@@ -930,8 +969,19 @@ def render_bench_page(runs, problems=(), suite=None, dataset=None, loop=None):
         return (BENCH_HEAD + BENCH_INTRO
                 + (problem or '<p class="bench-note">No run has been recorded yet.</p>') + BENCH_FOOT)
     suite = suite if any(r["suite"] == suite for r in runs) else runs[-1]["suite"]
-    same = [r for r in runs if r["suite"] == suite]
+    body = [BENCH_INTRO, problem] + render_bench_suite([r for r in runs if r["suite"] == suite], suite, dataset, loop)
+    # Every other suite with a run gets its own section below, never mixed into the weekly one's chart.
+    for other in sorted({r["suite"] for r in runs} - {suite}):
+        body.append(f'<h2 class="section-label bench-other">// another suite: {html.escape(other)}</h2>')
+        body += render_bench_suite([r for r in runs if r["suite"] == other], other, (datasets or {}).get(other), loop)
+    return BENCH_HEAD + "\n".join(b for b in body if b) + BENCH_FOOT
+
+
+def render_bench_suite(same, suite, dataset, loop):
+    """One suite's part of the page: its facts, latest score, every run, its tasks and how to read it."""
     last = same[-1]
+    what, care_note = BENCH_SUITE_NOTES.get(suite, (None, None))
+    unit = "attempts" if what else "tasks"
     c = last["counts"]
     spread = round((last["high"] - last["low"]) * 50)
     provider, model = (v if isinstance(v, str) else "?" for v in (last["provider"], last["model"]))
@@ -939,34 +989,32 @@ def render_bench_page(runs, problems=(), suite=None, dataset=None, loop=None):
              f"Model: <strong>{html.escape(provider)}/{html.escape(model)}</strong>, the benchmark's own"
              + (", not the one yoyo evolves on." if loop and loop != model else ".")]
     sizes = sorted({r["total"] for r in same})
-    body = [BENCH_INTRO, problem, '<p class="bench-note">' + " ".join(facts) + "</p>",
+    if what:
+        facts.append(what)
+    body = ['<p class="bench-note">' + " ".join(facts) + "</p>",
             '<h2 class="section-label">// latest run</h2>',
             f'<p class="bench-score"><strong>{c["solved"]} of {last["scored"]}</strong> solved '
             f'<span class="dim">({round(last["share"] * 100)}%, {html.escape(last["date"])})</span></p>',
             '<h2 class="section-label">// every run</h2>', render_bench_chart(same),
             f'<p class="bench-note">The bar through each point is one standard error: about {spread} points either way '
-            f'on the latest run ({last["scored"]} tasks). Chance alone moves a score further than that about one run '
+            f'on the latest run ({last["scored"]} {unit}). Chance alone moves a score further than that about one run '
             'in three, so a change between two runs has to be well over the bars before it means anything.</p>',
             render_bench_runs(same)]
     if any(r.get("tasks_differ") for r in same[-BENCH_GRID_RUNS:]):
         body.append('<p class="bench-problem">For at least one run the task list below does not add up to the counts '
                     'above; the counts are what was scored.</p>')
-    body.append(render_bench_tasks(same))
+    body.append(render_bench_attempts(last) or render_bench_tasks(same))
     care = []
     if len(sizes) > 1:
         care.append(f"The runs are not all the same exam: they used between {sizes[0]} and {sizes[-1]} tasks "
                     "(the table gives each). A run on fewer tasks is a sample of the suite, with a longer bar.")
-    care += ["These numbers are not comparable to public leaderboards: this is one attempt per task on the "
+    care += [care_note or "These numbers are not comparable to public leaderboards: this is one attempt per task on the "
              "benchmark's own model, and a run may use only a sample of the tasks.",
              "A task the test machinery broke on is listed and not counted. yoyo stopping on his own error, "
              "or on one nobody could explain, is counted against him."]
     body += ['<h2 class="section-label">// read with care</h2>',
              '<ul class="bench-care">' + "".join(f"<li>{t}</li>" for t in care) + "</ul>"]
-    other = sorted({r["suite"] for r in runs} - {suite})
-    if other:
-        body.append(f'<p class="bench-note">Runs of other suites ({html.escape(", ".join(other))}) are in '
-                    f'<a href="{HISTORY_URL}">the history file</a>.</p>')
-    return BENCH_HEAD + "\n".join(b for b in body if b) + BENCH_FOOT
+    return body
 
 
 def build_bench():
@@ -976,7 +1024,9 @@ def build_bench():
         runs, problems = load_bench_runs()
         suite = bench_suite(runs) if runs else None
         shown = [r for r in runs if r["suite"] == suite]
-        page = render_bench_page(runs, problems, suite, bench_dataset(shown[-1]) if shown else None, loop_model())
+        others = {s: [r for r in runs if r["suite"] == s] for s in {r["suite"] for r in runs} - {suite}}
+        datasets = {s: bench_dataset(rs[-1], bench_latest_path(s, suite)) for s, rs in others.items()}
+        page = render_bench_page(runs, problems, suite, bench_dataset(shown[-1]) if shown else None, loop_model(), datasets)
         note = f"{len(runs)} outside test run{'s' if len(runs) != 1 else ''}"
     except Exception as e:  # noqa: BLE001 - any failure: the journal site still deploys, and the page says so
         print(f"::error file=scripts/build_site.py::site/bench.html could not be built ({type(e).__name__}: {e})")

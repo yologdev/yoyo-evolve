@@ -189,8 +189,10 @@ jobs:
           if git diff --cached --quiet; then echo "nothing to record"; exit 0; fi
           msg=$(python3 - <<'PY'
           import json
-          r = json.load(open("bench/results/latest.json"))
-          print(f"bench: {r['suite']} {r['date']}: {r['counts']['solved']}/{r['scored']} solved")
+          # The newest history line: latest.json is the weekly suite's only (scripts/run_bench.py).
+          r = json.loads([l for l in open("bench/results/history.jsonl") if l.strip()][-1])
+          c = r["counts"]
+          print(f"bench: {r['suite']} {r['date']}: {c['solved']}/{c['solved'] + c['failed'] + c['yoyo_error']} solved")
           PY
           )
           git commit -q -m "$msg"

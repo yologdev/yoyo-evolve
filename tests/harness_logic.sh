@@ -2628,16 +2628,22 @@ bl() { printf '{"date": "%s", "suite": "%s", "provider": "p", "model": "m", "com
   bl 2026-01-15 old  1 0 0 '{"q": "solved"}'
   bl 2026-03-01 fake 2 1 0 '{"a": "solved", "b": "failed", "c": "solved"}'; } > "$d/multi.jsonl"
 mpage=$(bp "$d/multi.jsonl" fake 2>/dev/null)
-check "bench page: several runs are one point each with a line through them, listed newest first; another suite's run is left out and named" \
-    "$(printf '%s' "$mpage" | bcount '<circle class="dot"') $(printf '%s' "$mpage" | bcount '<polyline') $(printf '%s' "$mpage" | grep -o '<tr><td>20[0-9-]*</td>' | tr -d '\n') $(printf '%s' "$mpage" | grep -c 'Runs of other suites (old)') $(printf '%s' "$mpage" | grep -c '<strong>2 of 3</strong> solved')" \
-    "3 1 <tr><td>2026-03-01</td><tr><td>2026-02-01</td><tr><td>2026-01-01</td> 1 1"
+check "bench page: several runs are one point each with a line through them, listed newest first; another suite's run has its own section below, not a point on this chart" \
+    "$(printf '%s' "$mpage" | bcount '<circle class="dot"') $(printf '%s' "$mpage" | bcount '<polyline') $(printf '%s' "$mpage" | grep -o '<tr><td>20[0-9-]*</td>' | tr -d '\n') $(printf '%s' "$mpage" | grep -c '// another suite: old</h2>') $(printf '%s' "$mpage" | grep -c '<strong>2 of 3</strong> solved') $(printf '%s' "$mpage" | awk '/another suite: old/{exit}1' | bcount '<circle class="dot"')" \
+    "4 1 <tr><td>2026-03-01</td><tr><td>2026-02-01</td><tr><td>2026-01-01</td><tr><td>2026-01-15</td> 1 1 3"
 check "bench page: tasks never solved come first, a run a task was not in is an empty square, and a machine failure is not in the tally" \
     "$(printf '%s' "$mpage" | python3 -c 'import re,sys; print(" ".join(t+":"+",".join(re.findall(r"cell (\w+)",c))+":"+n for t,c,n in re.findall(r"<td class=\"task\">([^<]*)</td><td class=\"cells\">(.*?)</td><td class=\"num\">([^<]*)</td>", sys.stdin.read())))')" \
-    "b:none,failed,failed:0 of 2 a:failed,solved,solved:2 of 3 c:solved,none,solved:2 of 2 z:none,env_error,none:—"
+    "b:none,failed,failed:0 of 2 a:failed,solved,solved:2 of 3 c:solved,none,solved:2 of 2 z:none,env_error,none:— q:solved:1 of 1"
 check "bench page: a well-formed commit and run URL are linked, once per run; runs of unequal size are said not to be the same exam" \
-    "$(printf '%s' "$mpage" | bcount 'href="https://github.com/yologdev/yoyo-evolve/commit/abcdef1"') $(printf '%s' "$mpage" | bcount '>log</a>') $(printf '%s' "$mpage" | grep -c 'not all the same exam: they used between 2 and 3 tasks')" "3 3 1"
+    "$(printf '%s' "$mpage" | bcount 'href="https://github.com/yologdev/yoyo-evolve/commit/abcdef1"') $(printf '%s' "$mpage" | bcount '>log</a>') $(printf '%s' "$mpage" | grep -c 'not all the same exam: they used between 2 and 3 tasks')" "4 4 1"
 check "bench page: one run of another suite by hand does not replace the record of the configured suite" \
-    "$( { cat "$d/multi.jsonl"; bl 2026-04-01 old 1 0 0 '{"q": "solved"}'; } > "$d/multi2.jsonl"; bp "$d/multi2.jsonl" fake 2>/dev/null | bcount '<circle class="dot"')" "3"
+    "$( { cat "$d/multi.jsonl"; bl 2026-04-01 old 1 0 0 '{"q": "solved"}'; } > "$d/multi2.jsonl"; bp "$d/multi2.jsonl" fake 2>/dev/null | grep -o '<strong>[0-9]* of [0-9]*</strong> solved\|// another suite: [a-z]*' | tr '\n' ';')" "<strong>2 of 3</strong> solved;// another suite: old;<strong>1 of 1</strong> solved;"
+{ bl 2026-03-01 fake 1 0 0 '{"a": "solved"}'
+  bl 2026-03-02 frontier-harness 3 1 1 '{"a #1": "solved", "a #2": "solved", "b #1": "failed", "b #2": "solved", "b #3": "env_error"}'; } > "$d/att.jsonl"
+apage=$(bp "$d/att.jsonl" fake 2>/dev/null)
+check "bench page: a suite run with several attempts per task shows one row per task, passes over scored attempts, least passed first, and says it is no place on the board" \
+    "$(printf '%s' "$apage" | awk 'f;/another suite: frontier-harness/{f=1}' | python3 -c 'import re,sys; print(" ".join(t+":"+",".join(re.findall(r"cell (\w+)",c))+":"+n for t,c,n in re.findall(r"<td class=\"task\">([^<]*)</td><td class=\"cells\">(.*?)</td><td class=\"num\">([^<]*)</td>", sys.stdin.read())))') $(printf '%s' "$apage" | grep -c 'This is not a place on that board') $(printf '%s' "$apage" | grep -c '(4 attempts)') $(printf '%s' "$apage" | grep -c 'one attempt per task')" \
+    "b:failed,solved,env_error:1 of 2 a:solved,solved:2 of 2 1 1 1"
 printf '{"date": "2026-01-01", "suite": "<s>", "provider": "<pv>", "model": "<m>", "commit": "<c>", "counts": {"solved": 1, "failed": 1, "yoyo_error": 0}, "run_url": "javascript:alert(1)", "tasks": {"<t>": "solved", "u": "timeout"}}\n' > "$d/x.jsonl"
 xpage=$(bp "$d/x.jsonl" 2>/dev/null)
 check "bench page: every string from the history file is escaped, and a commit or run URL of the wrong shape is not made a link" \
@@ -2663,10 +2669,10 @@ PY
 # build() end to end, in a copy of the tree: the repo's own history file, then one that makes the page fail.
 bt=$(mktemp -d); mkdir -p "$bt/scripts" "$bt/journals" "$bt/bench/results"
 cp "$ROOT/scripts/build_site.py" "$bt/scripts/"; cp "$ROOT/DAY_COUNT" "$ROOT/IDENTITY.md" "$ROOT/.yoyo.toml" "$bt/"; cp "$ROOT/journals/JOURNAL.md" "$bt/journals/"
-cp "$ROOT/bench/config.toml" "$bt/bench/"; cp "$ROOT/bench/results/history.jsonl" "$ROOT/bench/results/latest.json" "$bt/bench/results/"
+cp "$ROOT/bench/config.toml" "$bt/bench/"; cp "$ROOT/bench/results/history.jsonl" "$ROOT"/bench/results/latest*.json "$bt/bench/results/"
 bout=$(python3 "$bt/scripts/build_site.py" 2>&1); brc=$?
 check "bench page: the site builds from the repo's own results with nothing skipped, names the dataset, and the journal page links to it" \
-    "$brc $(printf '%s' "$bout" | grep -c '::warning\|::error\|WARNING: bench') $(grep -c 'href="bench.html">outside tests' "$bt/site/index.html") $(grep -c '^\.cell\.env_error' "$bt/site/style.css") $(bcount '<svg class="bench-chart"' < "$bt/site/bench.html") $(grep -c '(terminal-bench@2.0)' "$bt/site/bench.html") $(grep -c 'not the one yoyo evolves on' "$bt/site/bench.html")" "0 0 1 1 1 1 1"
+    "$brc $(printf '%s' "$bout" | grep -c '::warning\|::error\|WARNING: bench') $(grep -c 'href="bench.html">outside tests' "$bt/site/index.html") $(grep -c '^\.cell\.env_error' "$bt/site/style.css") $(bcount '<svg class="bench-chart"' < "$bt/site/bench.html") $(grep -c '(terminal-bench@2.0)' "$bt/site/bench.html") $(grep -c 'not the one yoyo evolves on' "$bt/site/bench.html") $(grep -c '// another suite: frontier-harness</h2>' "$bt/site/bench.html") $(grep -c '(frontier-harness-eval/frontier-harness-eval-lite@v1.0.0)' "$bt/site/bench.html")" "0 0 1 1 2 1 2 1 1"
 mkdir "$bt/bench/results/history.jsonl.d"; rm "$bt/bench/results/history.jsonl"; mv "$bt/bench/results/history.jsonl.d" "$bt/bench/results/history.jsonl"
 bout=$(python3 "$bt/scripts/build_site.py" 2>&1); brc=$?
 check "bench page: a history that cannot be read at all still lets the journal page build, and the page says a record exists it cannot show" \
@@ -2683,8 +2689,8 @@ check "bench page: a failure inside the page's own code is contained: the journa
     "$brc $(grep -c 'yoyo --status' "$bt/site/index.html") $(printf '%s' "$bout" | grep -c '^::error file=scripts/build_site.py::site/bench.html could not be built (RuntimeError: a bug in the page)') $(grep -c 'This page could not be built from the recorded results (RuntimeError)' "$bt/site/bench.html") $(grep -c 'No run has been recorded yet' "$bt/site/bench.html")" "0 1 1 1 0"
 rm -rf "$bt"
 python3 "$d/scripts/run_bench.py" run --suite fake2 --work "$d/w2" >/dev/null 2>&1
-check "bench: --suite swaps the suite without touching the config" \
-    "$(rb_q "$d/bench/results/latest.json" 'r["suite"], r["score"]') $(grep -c '^suite = "fake"$' "$d/bench/config.toml")" "fake2 1.0 1"
+check "bench: --suite runs another suite into its own latest-<suite>.json, and the weekly suite's latest.json and the config stay" \
+    "$(rb_q "$d/bench/results/latest-fake2.json" 'r["suite"], r["score"]') $(rb_q "$d/bench/results/latest.json" 'r["suite"], r["score"]') $(grep -c '^suite = "fake"$' "$d/bench/config.toml") $(python3 "$d/scripts/run_bench.py" --render | grep -c '^Solved 1 of 3 ')" "fake2 1.0 fake 0.3333 1 1"
 cp "$d/bench/results/latest.json" "$d/before.json"
 hl=$(grep -c . "$d/bench/results/history.jsonl")
 err=$(python3 "$d/scripts/run_bench.py" run --suite bad --work "$d/w3" 2>&1 >/dev/null); rc=$?
@@ -2696,6 +2702,7 @@ check "bench: a run the machinery failed on more than half of is refused, and th
 err=$(env -u P_API_KEY python3 "$d/scripts/run_bench.py" run --work "$d/w5" 2>&1 >/dev/null); rc=$?
 check "bench: without the provider's key nothing runs (yoyo would read as failing every task), and the last result stays" \
     "$rc $(cmp -s "$d/before.json" "$d/bench/results/latest.json" && echo kept || echo changed) $(printf '%s' "$err" | grep -c 'P_API_KEY is not set')" "1 kept 1"
+sed 's/^suite = "fake"$/suite = "kinds"/' "$d/bench/config.toml" > "$d/c.tmp" && mv "$d/c.tmp" "$d/bench/config.toml"   # the weekly suite, so its result is the session note
 python3 "$d/scripts/run_bench.py" run --suite kinds --work "$d/w6" >/dev/null 2>&1
 check "bench: past three kinds of yoyo's own error, the rest are still counted, none dropped" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -cE '^Stopped on your own error before doing the work \(2: ' ) $(python3 "$d/scripts/run_bench.py" --render | grep -c '^2 more kinds of your own error (4: ')" "3 1"
