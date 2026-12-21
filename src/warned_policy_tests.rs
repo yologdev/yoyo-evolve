@@ -35,13 +35,13 @@ fn every_row_of_the_table() {
         ),
         (
             (false, false, false, false),
-            Run,
-            "piped stdin, no -p: unchanged",
+            Refuse,
+            "piped stdin, no -p: refused as -p is (#1233)",
         ),
         (
             (true, false, false, false),
-            Run,
-            "--print, piped: unchanged",
+            Refuse,
+            "--print, piped: refused as --print -p is (#1233)",
         ),
         (
             (true, false, false, true),
@@ -83,6 +83,20 @@ fn the_remedy_flag_round_trips_through_the_parser() {
     assert_eq!(policy_of(&["--print", "-p", "clean up"]), Refuse);
     assert_eq!(policy_of(&["clean up"]), Refuse, "bare prompt word");
     assert_eq!(policy_of(&[]), Ask, "REPL on a terminal");
+    // #1233: piped stdin (tty = false), no prompt flag.
+    let piped = |rest: &[&str]| {
+        let c = parsed(rest);
+        warned_command_policy(
+            c.auto_approve,
+            c.explicit_yes,
+            c.prompt_arg.is_some(),
+            false,
+        )
+    };
+    assert_eq!(piped(&[]), Refuse, "piped, no --yes");
+    assert_eq!(piped(&["--print"]), Refuse, "piped --print");
+    assert_eq!(piped(&["--yes"]), Run, "piped --yes");
+    assert_eq!(piped(&["-y"]), Run, "piped -y");
 }
 
 fn bash_in(dir: &std::path::Path, refuse: bool) -> StreamingBashTool {
@@ -112,8 +126,9 @@ async fn a_warned_command_is_refused_with_reason_and_remedy_and_never_runs() {
         "Command needs user confirmation that this run cannot obtain: Recursive \
          permission change: 'chmod -R 777' makes everything world-writable Nobody can \
          answer a confirmation prompt in this run (a prompt given on the command line \
-         without --yes), so it was not run. To let commands like this run without \
-         asking, rerun with --yes."
+         or on piped stdin, without --yes), so it was not run. Do not retry it in \
+         another spelling. To let commands like this run without asking, rerun with \
+         --yes."
     );
     assert!(!dir.path().join("RAN").exists(), "the refused command ran");
     // Near-miss: an unwarned command still runs under the same tool.
@@ -121,7 +136,7 @@ async fn a_warned_command_is_refused_with_reason_and_remedy_and_never_runs() {
     assert!(dir.path().join("OK").exists());
 }
 
-/// Explicit --yes and piped stdin: the warned command runs, as before.
+/// Explicit --yes (with -p or piped stdin): the warned command runs.
 #[tokio::test]
 async fn without_the_refusal_the_same_warned_command_runs() {
     let dir = tempfile::tempdir().expect("tempdir");

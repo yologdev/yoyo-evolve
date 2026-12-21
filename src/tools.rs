@@ -403,8 +403,9 @@ impl AgentTool for StreamingBashTool {
                 // User confirmed the dangerous command — skip the normal confirm below
                 // by proceeding directly to execution
             }
-            // No confirm_fn and not refusing: explicit --yes or piped stdin
-            // (`warned_policy`'s table); the deny lists still apply above.
+            // No confirm_fn and not refusing: explicit --yes, or --print in a
+            // REPL (`warned_policy`'s table; piped stdin refuses since #1233);
+            // the deny lists still apply above.
         } else {
             // No safety warning — check normal confirmation callback
             if let Some(ref confirm) = self.confirm_fn {

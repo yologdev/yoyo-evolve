@@ -10,7 +10,8 @@
 //!
 //! Rows: `-p` without `--yes` is refused (the refusal text goes back to the
 //! model as the tool result); `--yes -p` runs; piped stdin with no prompt
-//! flag runs, unchanged by #1231.
+//! flag and no `--yes` is refused the same way (#1233; until then it ran);
+//! piped stdin with `--yes` runs.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -251,17 +252,40 @@ fn explicit_yes_with_a_prompt_flag_runs_the_warned_command() {
     );
 }
 
-/// Unchanged by #1231: every loop script runs yoyo this way (census on #1231).
+/// #1233: piped stdin has nobody to answer a confirmation prompt either, so
+/// it now refuses exactly as `-p` does. Flipped from the disclaimer row
+/// `piped_stdin_without_a_prompt_flag_still_runs_the_warned_command`, which
+/// pinned the auto-approve; every loop caller passes `--yes` (#1352).
 #[test]
-fn piped_stdin_without_a_prompt_flag_still_runs_the_warned_command() {
+fn piped_stdin_without_yes_refuses_the_warned_command() {
     let r = run(&[], true);
+    let ctx = r.ctx();
+    assert!(
+        !r.ran,
+        "the warned command ran on piped stdin without --yes\n{ctx}"
+    );
+    assert!(
+        r.bodies.len() >= 2 && r.bodies[1].contains(REFUSAL_STEM),
+        "the refusal never reached the model as the tool result\n{ctx}"
+    );
+    assert!(
+        r.bodies[1].contains("piped stdin") && r.bodies[1].contains("rerun with --yes"),
+        "remedy does not name piped stdin and --yes\n{ctx}"
+    );
+}
+
+/// The opt-out the loop scripts use: piped stdin plus `--yes` still runs it.
+#[test]
+fn piped_stdin_with_yes_runs_the_warned_command() {
+    let r = run(&["--yes"], true);
     let ctx = r.ctx();
     assert!(
         r.bodies.len() >= 2,
         "the piped run never sent the tool result back\n{ctx}"
     );
+    assert!(r.ran, "piped stdin with --yes did not run it\n{ctx}");
     assert!(
-        r.ran,
-        "piped stdin stopped running the warned command\n{ctx}"
+        !r.bodies.iter().any(|b| b.contains(REFUSAL_STEM)),
+        "piped stdin with --yes was refused\n{ctx}"
     );
 }
