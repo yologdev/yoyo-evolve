@@ -46,6 +46,14 @@ def run(ctx: dict) -> list[dict]:
     base = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",
             "-m", f"{ctx['provider']}/{ctx['model']}", "-o", str(work / "jobs"),
             "-n", str(s.get("concurrency", 2)), "--skip-credential-checks", "-y", "-q"]
+    # More than one attempt per task (`attempts`): Harbor runs each task that many times (-k), and each
+    # attempt is its own row, "<task> #<n>", so the score is passes over scored attempts.
+    attempts = max(1, int(s.get("attempts") or 1))
+    if attempts > 1:
+        base += ["-k", str(attempts)]
+    # A dataset from Harbor's hub ("org/name@tag") names its tasks "org/task", and -i matches that whole
+    # name; the registry's ("terminal-bench@2.0") names them bare.
+    pattern = "*/{}" if "/" in s["dataset"].split("@")[0] else "{}"
     for k in ("agent_timeout_multiplier", "verifier_timeout_multiplier"):
         if s.get(k):
             base += ["--" + k.replace("_", "-"), str(s[k])]
@@ -64,16 +72,16 @@ def run(ctx: dict) -> list[dict]:
             print(f"::warning::bench: {free} GB free before batch {i + 1} of {len(batches)}: the disk may fill inside it", flush=True)
         cmd = base + ["--job-name", f"bench-{i:02d}"]
         for t in batch:
-            cmd += ["-i", t]
+            cmd += ["-i", pattern.format(t)]
         # Harbor exits non-zero when trials fail; the trials are read below either way.
         last = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         got = sorted((work / "jobs" / f"bench-{i:02d}").glob("*/result.json"))
         results += got
-        if len(got) < len(batch):
+        if len(got) < len(batch) * attempts:
             # Said here and in each missing task's row: only the last batch's stderr outlives the loop, and
             # a batch that fell over between two good ones must not read as "the run stopped".
             tail = " ".join(last.stderr.split())[-300:]
-            print(f"::warning::bench: batch {i + 1} of {len(batches)} wrote {len(got)} of {len(batch)} trials "
+            print(f"::warning::bench: batch {i + 1} of {len(batches)} wrote {len(got)} of {len(batch) * attempts} trials "
                   f"(harbor exited {last.returncode}): {tail or 'nothing on stderr'}", flush=True)
             for t in batch:
                 why[t] = f"no trial result (batch {i + 1} of {len(batches)}, harbor exited {last.returncode}: {tail[-120:] or 'nothing on stderr'})"
@@ -81,7 +89,7 @@ def run(ctx: dict) -> list[dict]:
     if not results:
         raise RuntimeError(f"harbor run exited {last.returncode} and wrote no trial: {last.stderr.strip()[-600:]}")
 
-    rows, seen = [], set()
+    rows, seen = [], {}
     for res in results:
         trial = res.parent
         try:
@@ -92,11 +100,15 @@ def run(ctx: dict) -> list[dict]:
             print(f"::warning::bench: unreadable trial result {res.relative_to(work)}: {e}", flush=True)
             continue
         row = classify(data, trial)
-        if row["task"] not in names:
+        task = row["task"].split("/")[-1]
+        if task not in names:
             raise RuntimeError(f"a trial for {row['task']!r}, which is not one of the tasks asked for")
-        seen.add(row["task"])
+        seen[task] = seen.get(task, 0) + 1
+        if seen[task] > attempts:
+            raise RuntimeError(f"{seen[task]} trials for {task!r}, where {attempts} were asked for")
+        row["task"] = task if attempts == 1 else f"{task} #{seen[task]}"
         rows.append(row)
-        dest = Path(ctx["transcripts_dir"]) / row["task"]
+        dest = Path(ctx["transcripts_dir"]) / (task if attempts == 1 else f"{task}-{seen[task]}")
         if (trial / "agent").is_dir():
             shutil.copytree(trial / "agent", dest, dirs_exist_ok=True)
         for f in ("verifier/test-stdout.txt", "trial.log"):
@@ -104,8 +116,9 @@ def run(ctx: dict) -> list[dict]:
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.copy(trial / f, dest / Path(f).name)
     for t in names:
-        if t not in seen:
-            rows.append({"task": t, "outcome": "env_error", "detail": why.get(t, "no trial result (unreadable or missing)")[:240],
+        for k in range(seen.get(t, 0) + 1, attempts + 1):
+            rows.append({"task": t if attempts == 1 else f"{t} #{k}", "outcome": "env_error",
+                         "detail": why.get(t, "no trial result (unreadable or missing)")[:240],
                          "cost_usd": None, "turns": None, "seconds": None})
     return rows
 
