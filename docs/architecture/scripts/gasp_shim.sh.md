@@ -1,0 +1,10 @@
+# `scripts/gasp_shim.sh`
+
+### `scripts/gasp_shim.sh` — 2026-11-29: the memory mirror reads what landed on origin/main
+
+- **The fault:** `memory/learnings.jsonl` had not been mirrored to `memory/facts.jsonl` in the state repo since Day 182 (2026-08-29). The cursor sat at 532 of 820 source lines, so 289 learnings were missing. Every session since printed `content at cursor changed (source rewritten?) — stream stalled, reconcile manually` on a green run.
+- **The cause:** `gasp_mirror_memory` read the three append-only sources from the working tree. The Day 182 skill-evolve run (`run_skill_day182_20260829T071605Z`) wrote a learning, the mirror copied it and moved the cursor past it, and the run ended as a no-op without the line reaching `main`. The next session wrote a different line 532. The cursor hash (`ef1b375d7da95ed4`) matches no line in any committed version of the file.
+- **The change:** `landed_lines` reads `memory/learnings.jsonl`, `memory/social_learnings.jsonl` and `dreams/dream_log.jsonl` from `refs/remotes/origin/main`. Every loop pushes before `gasp_session_end`, so that ref is what landed; after a failed push it is older and the lines are mirrored by the next session that lands them. If the ref cannot be read the stream is skipped with a warning; it does not fall back to the working tree.
+- **The repair:** the cursor in the state repo was set back by hand to `consumed: 531` (hash `37e63847c8ad7ae3`), after checking that the mirror's two entries before the orphan match source lines 530 and 531. The orphan fact stays in the mirror, which is append-only.
+- **Test:** `tests/harness_logic.sh` replays the sequence against a bare remote (455 pass). Positive control: reading the working tree again fails both checks by name (`3|3|3|1|1`, `0|1|mirrored`).
+- **Not changed:** the journal stream and the overwritten projections still read the working tree. A journal entry that never lands would be mirrored, but that stream matches by header and cannot stall. A stalled stream is still only a warning on a green run.
