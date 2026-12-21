@@ -988,6 +988,8 @@ PREPUSH_SCOPE='^\.yoyo/'
 # the half of the repertoire the agent does not own (see its docstring). bench/ and
 # scripts/run_bench.py are here for the same reason: the outside benchmark, its
 # adapters and its results are the measurement, not something he may tune.
+# social.sh, dream.sh, skill_evolve.sh and daily_diary.sh are here since
+# 2026-12-21: they run him, so a change to them goes through a proposal.
 PROTECTED_PATHS=(
     .github/workflows/ IDENTITY.md PERSONALITY.md ECONOMICS.md
     scripts/evolve.sh scripts/gasp_shim.sh scripts/gasp_delivery.py scripts/gasp-delivery-validator/ tools/gasp-emit/

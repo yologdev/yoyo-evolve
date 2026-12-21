@@ -22,6 +22,8 @@ BENCH_DIR = Path(__file__).resolve().parent.parent
 ENV_EXCEPTIONS = {"RuntimeError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierTimeoutError",
                   "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError",
                   "NonZeroAgentExitCodeError"}
+LOW_DISK_GB = 25    # under this before a batch, say so: a batch of large images can take that much
+PRUNE_SECS = 900    # a prune that hangs must not hold the job to its time limit
 
 
 def run(ctx: dict) -> list[dict]:
@@ -49,20 +51,32 @@ def run(ctx: dict) -> list[dict]:
             base += ["--" + k.replace("_", "-"), str(s[k])]
     # In batches, so the disk can be cleared between them: Harbor's own cleanup (`docker compose down
     # --rmi local`) keeps every image a task pulled, and the first full run (2026-12-20) filled 113 GB in
-    # two hours and never reached its last 14 tasks.
+    # two hours: 14 tasks never started and 4 more were cut off.
     size = int(s.get("batch") or 0)
     batches = [names[i:i + size] for i in range(0, len(names), size)] if size > 0 else [names]
     for old in (work / "jobs").glob("bench*"):
         shutil.rmtree(old, ignore_errors=True)  # a reused work dir must not lend this run an old run's trials
-    results, last = [], None
+    results, last, why = [], None, {}
     for i, batch in enumerate(batches):
-        print(f"terminal-bench: batch {i + 1} of {len(batches)} ({len(batch)} tasks), {free_gb(work)} GB free", flush=True)
+        free = free_gb(work)
+        print(f"terminal-bench: batch {i + 1} of {len(batches)} ({len(batch)} tasks), {free} GB free", flush=True)
+        if free < LOW_DISK_GB:
+            print(f"::warning::bench: {free} GB free before batch {i + 1} of {len(batches)}: the disk may fill inside it", flush=True)
         cmd = base + ["--job-name", f"bench-{i:02d}"]
         for t in batch:
             cmd += ["-i", t]
         # Harbor exits non-zero when trials fail; the trials are read below either way.
         last = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        results += sorted((work / "jobs" / f"bench-{i:02d}").glob("*/result.json"))
+        got = sorted((work / "jobs" / f"bench-{i:02d}").glob("*/result.json"))
+        results += got
+        if len(got) < len(batch):
+            # Said here and in each missing task's row: only the last batch's stderr outlives the loop, and
+            # a batch that fell over between two good ones must not read as "the run stopped".
+            tail = " ".join(last.stderr.split())[-300:]
+            print(f"::warning::bench: batch {i + 1} of {len(batches)} wrote {len(got)} of {len(batch)} trials "
+                  f"(harbor exited {last.returncode}): {tail or 'nothing on stderr'}", flush=True)
+            for t in batch:
+                why[t] = f"no trial result (batch {i + 1} of {len(batches)}, harbor exited {last.returncode}: {tail[-120:] or 'nothing on stderr'})"
         prune_docker()
     if not results:
         raise RuntimeError(f"harbor run exited {last.returncode} and wrote no trial: {last.stderr.strip()[-600:]}")
@@ -70,7 +84,14 @@ def run(ctx: dict) -> list[dict]:
     rows, seen = [], set()
     for res in results:
         trial = res.parent
-        row = classify(json.loads(res.read_text()), trial)
+        try:
+            data = json.loads(res.read_text())
+        except ValueError as e:
+            # A cut-off file (a full disk writes these). Its task gets the "no trial result" row below, and the
+            # other batches keep their rows.
+            print(f"::warning::bench: unreadable trial result {res.relative_to(work)}: {e}", flush=True)
+            continue
+        row = classify(data, trial)
         if row["task"] not in names:
             raise RuntimeError(f"a trial for {row['task']!r}, which is not one of the tasks asked for")
         seen.add(row["task"])
@@ -84,7 +105,7 @@ def run(ctx: dict) -> list[dict]:
                 shutil.copy(trial / f, dest / Path(f).name)
     for t in names:
         if t not in seen:
-            rows.append({"task": t, "outcome": "env_error", "detail": "no trial result (the run stopped before it)",
+            rows.append({"task": t, "outcome": "env_error", "detail": why.get(t, "no trial result (unreadable or missing)")[:240],
                          "cost_usd": None, "turns": None, "seconds": None})
     return rows
 
@@ -94,15 +115,21 @@ def free_gb(path: Path) -> int:
 
 
 def prune_docker() -> None:
-    """Remove every image, volume and build layer no container is using. Only where BENCH_PRUNE_DOCKER=1
-    says the machine is the benchmark's own (bench.yml sets it): on anyone's own machine this would delete
-    their images, so there the suite leaves Docker alone and the disk is theirs to watch."""
+    """Remove everything in Docker that no running container uses: stopped containers, images, volumes,
+    networks, build layers. Only where BENCH_PRUNE_DOCKER=1 says the machine is the benchmark's own
+    (bench.yml sets it): on anyone's own machine this would delete their images, so there the suite leaves
+    Docker alone and the disk is theirs to watch. A prune that fails is a warning and the run goes on: the
+    trials already written are worth more than stopping, and the next batch's free-space line shows the cost."""
     if os.environ.get("BENCH_PRUNE_DOCKER") != "1":
         return
     for cmd in (["docker", "system", "prune", "-af", "--volumes"], ["docker", "builder", "prune", "-af"]):
-        p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        if p.returncode != 0:
-            print(f"WARNING: bench: `{' '.join(cmd)}` exited {p.returncode}: {p.stderr.strip()[-200:]}", flush=True)
+        try:
+            p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=PRUNE_SECS)
+            failed = f"exited {p.returncode}: {p.stderr.strip()[-200:]}" if p.returncode != 0 else ""
+        except (OSError, subprocess.TimeoutExpired) as e:
+            failed = f"{type(e).__name__}: {e}"
+        if failed:
+            print(f"::warning::bench: `{' '.join(cmd)}` {failed}", flush=True)
 
 
 def classify(r: dict, trial: Path) -> dict:

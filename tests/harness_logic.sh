@@ -2753,10 +2753,11 @@ cases = [
 print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases), cases[0]["task"])
 PY
 )" 'solved: | failed:the task'"'"'s checks failed | yoyo_error:no CA "certificates" | yoyo_error:error: No API key found. | failed:yoyo exited 1: boom | failed:ran out of time | env_error:DockerException: is not running | yoyo_error:unclassified WeirdError: install failed task'
-# The first full run (2026-12-20) filled the runner's disk and never reached its last 14 tasks: Harbor keeps
-# every image a task pulled. So the suite runs Harbor in batches and clears Docker between them, and only
-# where BENCH_PRUNE_DOCKER=1 says the machine is the benchmark's own. Fake `harbor` and `docker` on PATH.
-tb_batches() {  # $1 = batch setting, $2 = BENCH_PRUNE_DOCKER value ('' = unset), $3 = 'empty' for a harbor that writes no trial
+# The first full run (2026-12-20) filled the runner's disk: 14 tasks never started and 4 more were cut off,
+# because Harbor keeps every image a task pulled. So the suite runs Harbor in batches and clears Docker after
+# each, and only where BENCH_PRUNE_DOCKER=1 says the machine is the benchmark's own. A fake `harbor` and a
+# fake `docker` come first on PATH, so no check here can reach a real Docker.
+tb_batches() {  # $1 = batch, $2 = BENCH_PRUNE_DOCKER ('' = unset), $3 = harbor mode (ok|empty|mid|cut), $4 = docker exit code, $5 = sample, $6 = low-disk floor in GB (0: this machine's free space must not decide a check)
     ( d=$(mktemp -d); mkdir -p "$d/bin" "$d/work/jobs/bench-00/stale__x" "$d/tr"
       echo '{"task_name": "stale"}' > "$d/work/jobs/bench-00/stale__x/result.json"
       cat > "$d/bin/harbor" <<'FAKE'
@@ -2770,41 +2771,85 @@ if a[0] == "download":
     sys.exit(0)
 job = pathlib.Path(a[a.index("-o") + 1]) / a[a.index("--job-name") + 1]
 tasks = [a[i + 1] for i, x in enumerate(a) if x == "-i"]
-open(os.environ["TB_LOG"], "a").write("run " + job.name + " " + ",".join(tasks) + "\n")
-if os.environ.get("TB_EMPTY"):
-    sys.stderr.write("harbor fell over"); sys.exit(3)
+open(os.environ["TB_LOG"], "a").write("run " + job.name + ":" + ",".join(tasks) + "\n")
+mode = os.environ.get("TB_MODE", "ok")
+if mode == "empty" or (mode == "mid" and job.name == "bench-01"):
+    sys.stderr.write("compose\nfell over"); sys.exit(3)
 for t in tasks:
     (job / f"{t}__x").mkdir(parents=True)
-    (job / f"{t}__x" / "result.json").write_text(json.dumps({"task_name": t, "verifier_result": {"rewards": {"reward": 1}}}))
+    (job / f"{t}__x" / "trial.log").write_text("log")
+    (job / f"{t}__x" / "result.json").write_text("" if (mode == "cut" and t == "c") else json.dumps({"task_name": t, "verifier_result": {"rewards": {"reward": 1}}}))
 FAKE
-      printf '#!/bin/sh\necho "docker $*" >> "$TB_LOG"\n' > "$d/bin/docker"; chmod +x "$d/bin/harbor" "$d/bin/docker"
+      printf '#!/bin/sh\necho "docker $*" >> "$TB_LOG"\necho "daemon says no" >&2\nexit %s\n' "${4:-0}" > "$d/bin/docker"
+      chmod +x "$d/bin/harbor" "$d/bin/docker"
+      unset HARBOR_BIN
       if [ -n "$2" ]; then export BENCH_PRUNE_DOCKER="$2"; else unset BENCH_PRUNE_DOCKER; fi
-      if [ "${3:-}" = empty ]; then export TB_EMPTY=1; fi
-      TB_LOG="$d/log" PATH="$d/bin:$PATH" PYTHONPATH="$ROOT/bench:$ROOT/scripts" python3 - "$d" "$1" <<'TBPY' 2>&1
-import sys, pathlib
+      TB_MODE="${3:-ok}" TB_LOG="$d/log" PATH="$d/bin:$PATH" PYTHONPATH="$ROOT/bench:$ROOT/scripts" python3 - "$d" "$1" "${5:-0}" "${6:-0}" <<'TBPY' 2>&1
+import contextlib, io, sys, pathlib
+from suites import terminal_bench
 from suites.terminal_bench import run
-d, batch = pathlib.Path(sys.argv[1]), int(sys.argv[2])
-ctx = {"settings": {"dataset": "x@1", "batch": batch, "concurrency": 2}, "work_dir": str(d / "work"), "transcripts_dir": str(d / "tr"),
-       "seed": 1, "provider": "p", "model": "m", "yoyo_linux_bin": "/nowhere"}
+terminal_bench.LOW_DISK_GB = int(sys.argv[4])
+d, batch, sample = pathlib.Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+ctx = {"settings": {"dataset": "x@1", "batch": batch, "sample": sample, "concurrency": 2}, "work_dir": str(d / "work"),
+       "transcripts_dir": str(d / "tr"), "seed": 1, "provider": "p", "model": "m", "yoyo_linux_bin": "/nowhere"}
+said = io.StringIO()
 try:
-    rows = run(ctx)
-    out = ",".join(f"{r['task']}:{r['outcome']}" for r in sorted(rows, key=lambda r: r["task"]))
+    with contextlib.redirect_stdout(said):
+        rows = sorted(run(ctx), key=lambda r: r["task"])
+    out = ",".join(f"{r['task']}:{r['outcome']}" for r in rows) if not sample else f"{len(rows)} rows"
+    for r in rows:
+        if r["outcome"] != "solved":
+            out += f" [{r['task']}: {r['detail']}]"
 except RuntimeError as e:
     out = "RuntimeError: " + str(e)
 log = (d / "log").read_text().splitlines() if (d / "log").exists() else []
-print(out, "|", " ".join(l.split()[2] for l in log if l.startswith("run ")), "|", sum(l.startswith("docker system prune -af --volumes") for l in log),
-      sum(l.startswith("docker builder prune -af") for l in log), "|", sum(1 for l in log if l.startswith("docker")))
+runs = [l.split(" ", 1)[1] for l in log if l.startswith("run ")]
+print(out, "|", " ".join(runs) if not sample else " ".join(str(len(r.split(":")[1].split(","))) for r in runs), "|",
+      sum(l.startswith("docker system prune -af --volumes") for l in log), sum(l.startswith("docker builder prune -af") for l in log),
+      sum(1 for l in log if l.startswith("docker")), "|", len(list((d / "tr").glob("*/trial.log"))), "logs |",
+      " / ".join(l[:95] for l in said.getvalue().splitlines() if l.startswith("::warning::")) or "no warning",
+      "|", sum(l.startswith("terminal-bench: batch ") and l.endswith(" GB free") for l in said.getvalue().splitlines()), "batch lines")
 TBPY
-    ) | grep -v '^terminal-bench: batch '
+    )
 }
-check "bench adapters: Terminal-Bench runs in batches, every task gets a row, and Docker is cleared after each batch where the machine is the benchmark's own" \
-    "$(tb_batches 2 1)" "a:solved,b:solved,c:solved,d:solved,e:solved | a,b c,d e | 3 3 | 6"
+check "bench adapters: Terminal-Bench runs in named batches, every task gets a row and its transcript, and Docker is cleared after each batch where the machine is the benchmark's own" \
+    "$(tb_batches 2 1)" "a:solved,b:solved,c:solved,d:solved,e:solved | bench-00:a,b bench-01:c,d bench-02:e | 3 3 6 | 5 logs | no warning | 3 batch lines"
 check "bench adapters: without BENCH_PRUNE_DOCKER=1 the suite never touches Docker (a person's own images)" \
-    "$(tb_batches 2 '') ; $(tb_batches 2 0)" "a:solved,b:solved,c:solved,d:solved,e:solved | a,b c,d e | 0 0 | 0 ; a:solved,b:solved,c:solved,d:solved,e:solved | a,b c,d e | 0 0 | 0"
+    "$(tb_batches 2 '' | cut -d'|' -f3) ; $(tb_batches 2 0 | cut -d'|' -f3)" " 0 0 0  ;  0 0 0 "
 check "bench adapters: batch = 0 is one Harbor run, and an old run's trials in a reused work dir are not read" \
-    "$(tb_batches 0 1)" "a:solved,b:solved,c:solved,d:solved,e:solved | a,b,c,d,e | 1 1 | 2"
+    "$(tb_batches 0 1 | cut -d'|' -f1-3)" "a:solved,b:solved,c:solved,d:solved,e:solved | bench-00:a,b,c,d,e | 1 1 2 "
+check "bench adapters: a sample is batched like the full set (3 drawn, batches of 2 and 1)" \
+    "$(tb_batches 2 1 ok 0 3 | cut -d'|' -f1-2)" "3 rows | 2 1 "
 check "bench adapters: a Harbor that writes no trial in any batch is an error, not a row of env_errors" \
-    "$(tb_batches 2 1 empty | cut -c1-70)" "RuntimeError: harbor run exited 3 and wrote no trial: harbor fell over"
+    "$(tb_batches 2 1 empty | tr '\n' ' ' | cut -d'|' -f1)" "RuntimeError: harbor run exited 3 and wrote no trial: compose fell over "
+check "bench adapters: one batch that falls over between two good ones keeps the others' rows, names itself in its tasks' rows and warns" \
+    "$(tb_batches 2 1 mid | cut -d'|' -f1,5)" "a:solved,b:solved,c:env_error,d:env_error,e:solved [c: no trial result (batch 2 of 3, harbor exited 3: compose fell over)] [d: no trial result (batch 2 of 3, harbor exited 3: compose fell over)] | ::warning::bench: batch 2 of 3 wrote 0 of 2 trials (harbor exited 3): compose fell over "
+check "bench adapters: a cut-off result.json costs that one task its row and warns; the other trials are kept" \
+    "$(tb_batches 2 1 cut | cut -d'|' -f1,5 | sed 's/result\.json: .*/result.json/')" "a:solved,b:solved,c:env_error,d:solved,e:solved [c: no trial result (unreadable or missing)] | ::warning::bench: unreadable trial result jobs/bench-01/c__x/result.json"
+check "bench adapters: a prune that fails warns once per command and loses no trial" \
+    "$(tb_batches 0 1 ok 1 | cut -d'|' -f1,3,5)" "a:solved,b:solved,c:solved,d:solved,e:solved | 1 1 2 | ::warning::bench: \`docker system prune -af --volumes\` exited 1: daemon says no / ::warning::bench: \`docker builder prune -af\` exited 1: daemon says no "
+check "bench adapters: free space under the floor before a batch is a warning on each batch" \
+    "$(tb_batches 3 1 ok 0 0 1000000 | cut -d'|' -f5 | grep -o 'GB free before batch [0-9] of 2' | tr '\n' ';')" "GB free before batch 1 of 2;GB free before batch 2 of 2;"
+# A missing or hung docker is exercised in-process: a missing binary on PATH would let the search fall
+# through to a real Docker.
+check "bench adapters: a missing docker and a hung prune are warnings, not a crash that loses the trials" \
+    "$(BENCH_PRUNE_DOCKER=1 PYTHONPATH="$ROOT/bench:$ROOT/scripts" python3 - <<'TBPY' 2>&1
+import contextlib, io, subprocess
+from suites import terminal_bench as tb
+out = []
+for exc in (FileNotFoundError(2, "No such file or directory: 'docker'"), subprocess.TimeoutExpired(["docker"], 900)):
+    def boom(*a, _e=exc, **k): raise _e
+    tb.subprocess.run, keep = boom, tb.subprocess.run
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            tb.prune_docker()
+    finally:
+        tb.subprocess.run = keep
+    out.append(f"{sum(l.startswith('::warning::bench: `docker') for l in said.getvalue().splitlines())} {type(exc).__name__ in said.getvalue()}")
+print(" ; ".join(out))
+TBPY
+)" "2 True ; 2 True"
 check "bench: the workflow says the runner is the benchmark's own, and the config batches the full set" \
     "$(grep -c "^          BENCH_PRUNE_DOCKER: '1'$" "$BW") $(python3 -c 'import tomllib,sys; print(tomllib.load(open(sys.argv[1],"rb"))["suites"]["terminal-bench"]["batch"] > 0)' "$ROOT/bench/config.toml")" "1 True"
 # #1233: synthesize.yml is the loop's fourth piped, tool-enabled caller (three calls), and a workflow, so
