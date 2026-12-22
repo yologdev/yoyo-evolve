@@ -1,0 +1,21 @@
+#!/bin/sh
+# Installs a static (musl) yoyo into /usr/local/bin: the build of main at 35cf646 (2026-12-22), published
+# as the pre-release arena-2026-12-22 because v0.7.1 has no static build. The archive is checked against
+# its SHA-256 where the image has a tool for it.
+set -eu
+YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-main-x86_64-unknown-linux-musl.tar.gz"
+YOYO_SHA256="7213d807f1eebb924fd4fab0e8be595eea051725d3bf13745c78b86cbcaec5da"
+fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "HarnessInstallError: $1" > "$RUNTA_ERROR_PATH"; echo "$1" >&2; exit 1; }
+d=$(mktemp -d)
+if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$YOYO_URL" -o "$d/y.tgz" || fail "download failed (curl): $YOYO_URL"
+elif command -v wget >/dev/null 2>&1; then wget -q "$YOYO_URL" -O "$d/y.tgz" || fail "download failed (wget): $YOYO_URL"
+elif command -v python3 >/dev/null 2>&1; then python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$YOYO_URL" "$d/y.tgz" || fail "download failed (python3): $YOYO_URL"
+else fail "no curl, wget or python3 in this image to fetch yoyo"; fi
+if command -v sha256sum >/dev/null 2>&1; then
+  [ "$(sha256sum "$d/y.tgz" | cut -d' ' -f1)" = "$YOYO_SHA256" ] || fail "the downloaded archive is not the expected build (SHA-256 differs)"
+fi
+tar -xzf "$d/y.tgz" -C "$d" || fail "the downloaded archive could not be unpacked"
+bin=$(find "$d" -type f -name yoyo | head -n 1)
+[ -n "$bin" ] || fail "no yoyo binary in the archive"
+install -m 0755 "$bin" /usr/local/bin/yoyo 2>/dev/null || { cp "$bin" /usr/local/bin/yoyo && chmod 0755 /usr/local/bin/yoyo; } || fail "could not write /usr/local/bin/yoyo"
+/usr/local/bin/yoyo --version || fail "yoyo does not run in this image"
