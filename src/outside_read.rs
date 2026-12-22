@@ -338,15 +338,22 @@ fn decide(
     }
 }
 
-/// Ask on stderr, read one line from stdin.
+/// Ask on stderr, read one line from stdin. The question and its read hold
+/// the terminal gate (`with_terminal_prompt`, src/format/tools.rs), as the
+/// file confirm, `ask_user` and the bash confirm do, so the spinner and the
+/// event loop's `▶` tool line cannot draw between the question and the
+/// answer (#1336 row 9: 3/30 red before). End of input (`Ok(0)`, an empty
+/// line) and a read error are both "no": nothing came back, nothing is read.
 fn ask_on_terminal(tool: &str, target: &Path, approval: &Approval) -> bool {
-    show_outside_prompt(tool, target, approval);
-    let mut response = String::new();
-    use std::io::BufRead;
-    if io::stdin().lock().read_line(&mut response).is_err() {
-        return false;
-    }
-    matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+    crate::format::with_terminal_prompt(|| {
+        show_outside_prompt(tool, target, approval);
+        let mut response = String::new();
+        use std::io::BufRead;
+        if io::stdin().lock().read_line(&mut response).is_err() {
+            return false;
+        }
+        matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+    })
 }
 
 /// Print the outside-path question and tell a user who looked away (#1308):
