@@ -14,8 +14,15 @@ case "${RUNTA_MODEL_API_FORMAT:-openai_chat}:$MODEL" in
   openai*:*) PROVIDER=custom; export API_KEY="$RUNTA_MODEL_API_KEY" ;;
   *) fail "HarnessExecutionError: yoyo does not speak the ${RUNTA_MODEL_API_FORMAT} API format" 2 ;;
 esac
+# A router's name for a DeepSeek model ("deepseek/deepseek-v4.1-flash-1017" on OpenRouter) still takes the deepseek
+# arm above, on purpose: probed 2026-12-22, yoyo's own openrouter and custom arms send no reasoning level at all
+# and cap the reply at 4,096 tokens for a name they have no preset for. The deepseek arm sends reasoning_effort
+# and thinking. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
+# Arena's own figure.
+LIMIT=""
+case "$MODEL" in */*) LIMIT="--max-tokens 131072" ;; esac
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
-/usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" --yes \
+/usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
   --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check -p "$(cat "$P")" \
   > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null
 rc=$?
