@@ -1,0 +1,41 @@
+#!/bin/sh
+# Runs yoyo on one task. $1 = problem statement file, $2 = model, $3 = reasoning effort.
+# The same flags as the weekly benchmark's adapter (bench/harbor_yoyo_agent.py).
+P="$1"; MODEL="$2"; EFFORT="${3:-high}"
+mkdir -p /logs/agent; : > /logs/agent/yoyo.err
+fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "$1" > "$RUNTA_ERROR_PATH"; echo "$1" >> /logs/agent/yoyo.err; exit "${2:-1}"; }
+[ -s "$P" ] || fail "HarnessSetupError: no problem statement at $P"
+# The provider is yoyo's own name for the vendor where it has one, so the model's preset (context window,
+# reply limit, how thinking is asked for) is the one yoyo ships; the endpoint is always the evaluation's.
+case "${RUNTA_MODEL_API_FORMAT:-openai_chat}:$MODEL" in
+  anthropic*) PROVIDER=anthropic; export ANTHROPIC_API_KEY="$RUNTA_MODEL_API_KEY" ;;
+  openai_responses*) fail "HarnessExecutionError: yoyo does not speak the ${RUNTA_MODEL_API_FORMAT} API format" 2 ;;
+  openai*:deepseek*) PROVIDER=deepseek; export DEEPSEEK_API_KEY="$RUNTA_MODEL_API_KEY" ;;
+  openai*:*) PROVIDER=custom; export API_KEY="$RUNTA_MODEL_API_KEY" ;;
+  *) fail "HarnessExecutionError: yoyo does not speak the ${RUNTA_MODEL_API_FORMAT} API format" 2 ;;
+esac
+export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
+/usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" --yes \
+  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check -p "$(cat "$P")" \
+  > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null
+rc=$?
+echo "yoyo exit $rc" >> /logs/agent/yoyo.err
+# Token counts for the dashboard, from yoyo's last agentEnd event. Needs python3; without it the run is still graded.
+command -v python3 >/dev/null 2>&1 && python3 - "$MODEL" "$EFFORT" <<'PY' 2>> /logs/agent/yoyo.err
+import json, subprocess, sys
+stats = None
+for line in open("/logs/agent/yoyo.jsonl", errors="replace"):
+    if '"agentEnd"' in line:
+        try: stats = json.loads(line).get("stats")
+        except ValueError: pass
+if isinstance(stats, dict):
+    u = stats.get("usage") or {}
+    version = subprocess.run(["/usr/local/bin/yoyo", "--version"], capture_output=True, text=True).stdout.strip()
+    json.dump({"schema_version": "ATIF-v1.8", "agent": {"name": "yoyo", "version": version or "unknown", "model_name": sys.argv[1]},
+               "steps": [{"step_id": 1, "source": "agent", "message": "(the full transcript is yoyo.jsonl)", "reasoning_effort": sys.argv[2]}],
+               "final_metrics": {"total_prompt_tokens": (u.get("input") or 0) + (u.get("cacheRead") or 0),
+                                 "total_completion_tokens": u.get("output") or 0, "total_cached_tokens": u.get("cacheRead") or 0,
+                                 "total_cost_usd": stats.get("costUsd"), "total_steps": stats.get("turns")}},
+              open("/logs/agent/trajectory.json", "w"))
+PY
+[ "$rc" -eq 0 ] || fail "HarnessExecutionError: yoyo exited $rc" "$rc"
