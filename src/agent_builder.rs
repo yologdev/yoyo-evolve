@@ -13,6 +13,8 @@ use yoagent::provider::{
     OpenAiCompatProvider,
 };
 use yoagent::tools::SharedStateTool;
+
+mod transient_5xx;
 use yoagent::*;
 
 use crate::cli;
@@ -970,12 +972,30 @@ pub fn normalize_anthropic_base_url(url: &str) -> String {
 
 /// Agent for an OpenAI-family config: a Responses-API config (the GPT-6
 /// presets) resolves to yoagent's Responses provider, all else Chat Completions.
+///
+/// Both go through [`transient_5xx::Transient5xxRetry`] (#1365). The
+/// Responses arm resolves its provider per call from the request's protocol,
+/// as `Agent::from_config` + `set_model` did before, so a `/config set model`
+/// between the two wires still reaches the right one.
 fn openai_family_agent(config: ModelConfig) -> Agent {
     if config.api == ApiProtocol::OpenAiResponses {
-        Agent::from_config(config)
+        Agent::from_provider(
+            transient_5xx::Transient5xxRetry::by_protocol(config.api),
+            config,
+        )
     } else {
-        Agent::from_provider(OpenAiCompatProvider, config)
+        provider_agent(OpenAiCompatProvider, config)
     }
+}
+
+/// `Agent::from_provider`, with a pre-stream HTTP 502/504 made retryable so
+/// yoagent's per-call retry covers it in every mode (#1365; delete with
+/// `transient_5xx.rs` once yoagent retries them itself, #1366).
+fn provider_agent(
+    provider: impl yoagent::provider::StreamProvider + 'static,
+    config: ModelConfig,
+) -> Agent {
+    Agent::from_provider(transient_5xx::Transient5xxRetry::new(provider), config)
 }
 
 /// The ollama arm's base URL when the user gives none. One authority: the
@@ -1850,7 +1870,7 @@ impl AgentConfig {
                 self.context_window,
             );
             let sampling = model_config.accepts_sampling_params;
-            let agent = Agent::from_provider(AnthropicProvider, model_config);
+            let agent = provider_agent(AnthropicProvider, model_config);
             self.configure_agent(agent, context_window, output_ceiling, sampling)
         } else if self.provider == "google" {
             // Google uses its own provider
@@ -1867,7 +1887,7 @@ impl AgentConfig {
                 self.context_window,
             );
             let sampling = model_config.accepts_sampling_params;
-            let agent = Agent::from_provider(GoogleProvider, model_config);
+            let agent = provider_agent(GoogleProvider, model_config);
             self.configure_agent(agent, context_window, output_ceiling, sampling)
         } else if self.provider == "bedrock" {
             // Bedrock uses AWS SigV4 signing with ConverseStream protocol
@@ -1884,7 +1904,7 @@ impl AgentConfig {
                 self.context_window,
             );
             let sampling = model_config.accepts_sampling_params;
-            let agent = Agent::from_provider(BedrockProvider, model_config);
+            let agent = provider_agent(BedrockProvider, model_config);
             let mut agent = self.configure_agent(agent, context_window, output_ceiling, sampling);
             // #1173/#1198: thinking off, a Claude id sends its preset maxTokens;
             // thinking on, yoagent's rule alone (see `bedrock_max_tokens`).
@@ -1967,11 +1987,11 @@ impl AgentConfig {
         self.size_output_from_window(&self.model, &mut model_config);
         let sampling = model_config.accepts_sampling_params;
         let agent = if self.provider == "anthropic" {
-            Agent::from_provider(AnthropicProvider, model_config)
+            provider_agent(AnthropicProvider, model_config)
         } else if self.provider == "google" {
-            Agent::from_provider(GoogleProvider, model_config)
+            provider_agent(GoogleProvider, model_config)
         } else if self.provider == "bedrock" {
-            Agent::from_provider(BedrockProvider, model_config)
+            provider_agent(BedrockProvider, model_config)
         } else {
             openai_family_agent(model_config)
         };
@@ -2063,11 +2083,11 @@ impl AgentConfig {
         self.size_output_from_window(architect_model, &mut model_config);
         let sampling = model_config.accepts_sampling_params;
         let agent = if self.provider == "anthropic" {
-            Agent::from_provider(AnthropicProvider, model_config)
+            provider_agent(AnthropicProvider, model_config)
         } else if self.provider == "google" {
-            Agent::from_provider(GoogleProvider, model_config)
+            provider_agent(GoogleProvider, model_config)
         } else if self.provider == "bedrock" {
-            Agent::from_provider(BedrockProvider, model_config)
+            provider_agent(BedrockProvider, model_config)
         } else {
             openai_family_agent(model_config)
         };

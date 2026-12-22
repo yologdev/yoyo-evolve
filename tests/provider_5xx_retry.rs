@@ -1,0 +1,269 @@
+//! Does a provider's pre-stream HTTP 502/504 get retried per call? (Day 297, #1365.)
+//!
+//! A local OpenAI-compatible stub answers the FIRST POST with a bare status
+//! (`502 Bad Gateway`, empty body) and every later POST with a valid streamed
+//! completion saying "pong". The built binary runs against it with
+//! `--base-url`, HOME and cwd in a tempdir, and a dummy key.
+//!
+//! Before `src/agent_builder/transient_5xx.rs`, yoagent 0.28.3 classified a
+//! 502/504 as `ProviderError::Api` (only 429/503/529 are retryable there), so
+//! its per-call retry never fired: a stream-json run ended in 0 s after one
+//! request with exit 1. The near-miss rows pin what must still NOT be
+//! retried: a 400 (a request the server rejects every time) and a 500 (the
+//! 5xx most often a repeatable server bug).
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn chunk(delta: &str, finish: &str) -> String {
+    format!(
+        r#"data: {{"id":"c1","object":"chat.completion.chunk","created":0,"model":"gpt-4o","choices":[{{"index":0,"delta":{delta},"finish_reason":{finish}}}]}}"#
+    )
+}
+
+fn pong_body() -> String {
+    format!(
+        "{}\n\n{}\n\ndata: [DONE]\n\n",
+        chunk(r#"{"role":"assistant","content":"pong"}"#, "null"),
+        chunk("{}", r#""stop""#)
+    )
+}
+
+/// A stub whose first POST gets `first_status` (empty body) and every later
+/// POST gets the "pong" stream. Returns the port and the POST counter.
+fn start_stub(first_status: &'static str) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
+    let port = listener.local_addr().unwrap().port();
+    let posts = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&posts);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let Ok(clone) = stream.try_clone() else {
+                continue;
+            };
+            let mut reader = BufReader::new(clone);
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                continue;
+            }
+            let mut content_length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let trimmed = line.trim_end();
+                if trimmed.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = trimmed.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut body = vec![0u8; content_length];
+            let _ = reader.read_exact(&mut body);
+            let resp = if request_line.starts_with("POST") {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    format!(
+                        "HTTP/1.1 {first_status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    )
+                } else {
+                    let b = pong_body();
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        b.len(),
+                        b
+                    )
+                }
+            } else {
+                // GETs (a model-list probe for an unknown id) get a 404.
+                "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    .to_string()
+            };
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (port, posts)
+}
+
+struct Run {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+    posts: usize,
+}
+
+fn run(first_status: &'static str, stream_json: bool) -> Run {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let proj = tmp.path().join("proj");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&proj).unwrap();
+    let (port, posts) = start_stub(first_status);
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
+    for (name, _) in std::env::vars() {
+        if name == "API_KEY" || name.ends_with("_API_KEY") {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.args([
+        "--provider",
+        "openai",
+        "--model",
+        "gpt-4o",
+        "--base-url",
+        &base_url,
+        "--max-turns",
+        "1",
+    ]);
+    if stream_json {
+        cmd.args(["--output-format", "stream-json"]);
+    }
+    let mut child = cmd
+        .args(["-p", "x"])
+        .current_dir(&proj)
+        .env("OPENAI_API_KEY", "sk-dummy-test-key")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env_remove("MODEL")
+        .env_remove("PROVIDER")
+        .env_remove("YOYO_MODEL")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn yoyo");
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("yoyo did not exit within 90s");
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().unwrap();
+    Run {
+        code: out.status.code(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        posts: posts.load(Ordering::SeqCst),
+    }
+}
+
+fn describe(r: &Run) -> String {
+    format!(
+        "exit {:?}, {} POSTs\n--- stdout\n{}\n--- stderr\n{}",
+        r.code, r.posts, r.stdout, r.stderr
+    )
+}
+
+/// The NDJSON lines of a stream-json run.
+fn events(r: &Run) -> Vec<serde_json::Value> {
+    r.stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// A stream-json run that recovered by yoagent's per-call retry: exit 0, two
+/// POSTs, a `providerRetry` event between them, and "pong" as the answer.
+/// `names_status`: the event's `error` carries the HTTP status. True for
+/// the 502/504 this file is about (they go out as `Network error: HTTP 502
+/// …`); false for 429/503, which yoagent words as a bare "Rate limited".
+fn assert_stream_json_retried(first_status: &'static str, names_status: bool) {
+    let r = run(first_status, true);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "one failed call, one retried call: {d}");
+    let evs = events(&r);
+    let retry = evs
+        .iter()
+        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry"))
+        .unwrap_or_else(|| panic!("no providerRetry event on the wire: {d}"));
+    if names_status {
+        let code = first_status.split_whitespace().next().unwrap();
+        let error = retry["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains(&format!("HTTP {code}")),
+            "the retry event names the status it retried ({code}): {retry}"
+        );
+    }
+    assert!(
+        r.stdout.contains("pong"),
+        "the retried answer reached stdout: {d}"
+    );
+}
+
+#[test]
+fn stream_json_retries_a_pre_stream_502_per_call() {
+    assert_stream_json_retried("502 Bad Gateway", true);
+}
+
+#[test]
+fn stream_json_retries_a_pre_stream_504_per_call() {
+    assert_stream_json_retried("504 Gateway Timeout", true);
+}
+
+/// Control: 503 was already retryable in yoagent; it must stay so.
+#[test]
+fn stream_json_retries_a_pre_stream_503_as_before() {
+    assert_stream_json_retried("503 Service Unavailable", false);
+}
+
+/// Control: 429 was already retryable in yoagent; it must stay so.
+#[test]
+fn stream_json_retries_a_pre_stream_429_as_before() {
+    assert_stream_json_retried("429 Too Many Requests", false);
+}
+
+/// Text `-p`: the 502 is retried per call (two POSTs, exit 0, "pong"), not
+/// by yoyo's whole-prompt retry. Before the fix this run also made two POSTs
+/// and printed "pong", but through that outer loop, which restarts the
+/// prompt from turn 1 and prints `⚡ retrying (attempt 2/6 …`; the absence of
+/// that line is what tells the two routes apart.
+#[test]
+fn text_mode_retries_a_pre_stream_502_per_call() {
+    let r = run("502 Bad Gateway", false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+    assert!(
+        !r.stderr.contains("retrying (attempt 2/"),
+        "the 502 went through the whole-prompt retry, not the per-call one: {d}"
+    );
+}
+
+/// Near-miss: a 400 is the server rejecting this request, every time. It
+/// must still fail on the first call, never re-sent.
+#[test]
+fn stream_json_does_not_retry_a_400() {
+    let r = run("400 Bad Request", true);
+    let d = describe(&r);
+    assert_ne!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 1, "a 400 is not retried: {d}");
+}
+
+/// Near-miss: a 500 stays permanent (most often a repeatable server bug).
+#[test]
+fn stream_json_does_not_retry_a_500() {
+    let r = run("500 Internal Server Error", true);
+    let d = describe(&r);
+    assert_ne!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 1, "a 500 is not retried per call: {d}");
+}
