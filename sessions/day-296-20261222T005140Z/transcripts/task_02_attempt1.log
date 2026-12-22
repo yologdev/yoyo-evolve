@@ -1,0 +1,101 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 140,180p src/prompt.rs; s…  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l tests/print_stdout_contrac… ✓ (8ms)
+ ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 590,780p src/prompt.rs ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1105,1180p src/prompt.rs;… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 72,110p tests/print_stdou… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "TOOL_FILE_CONTENTS\|^co… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 38.2s (7 ✓)
+
+Now write the test.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> tests… (117 lines) ✓ (833ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "mod tools\|pub use tool… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 590,625p src/format/tools… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 14.3s (3 ✓)
+
+Now add the pure function plus unit tests in format/tools.rs.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (38 lines) ✓ (21ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (87 lines) ✓ (14.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (30 lines) ✓ (15.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp tests/print_stdout_contract.r… ✓ (875ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (41 lines) ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 36s (5 ✓)
+
+Refining: a call whose own diff/verbose block was the last thing drawn should keep its old bare mark too (single-call byte-identity in every branch, not just the plain one).
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (77 lines) ✓ (1m 50s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (23 lines) ✗ (2m 0s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/t2test.l… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sleep 420; grep -E "test result|… ✓ (7m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sleep 240; pgrep -f "cargo test"… ✓ (4m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && while pgrep -f "cargo test" >/de… ✗ (10m 0s)
+    │ Command timed out after 600s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "Running|^test result" /… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "^test result" /tmp/t2te… ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 25m 20s (6 ✓, 2 ✗)
+
+All 68 test binaries green, pty tests included (the earlier wait loop hung because pgrep -f "cargo test" matched its own shell). Final lint/fmt, then commit:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (1.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+When the model makes several tool calls in one turn, each call now gets its own line in -p and piped output, and every ✓/✗ names the call it belongs to. It's committed as 8c48a8b, and build, all 68 test binaries (including the six pty tests), clippy with -D warnings and fmt --check passed.
+
+Before (three reads in one turn, reproduced against the local stub provider in tests/print_stdout_contract.rs):
+```
+  ▶ read p1.txt  ▶ read p2.txt  ▶ read p3.txt ✓ (0ms)
+ ✓ (4ms)
+ ✓ (4ms)
+```
+After:
+```
+  ▶ read p1.txt
+  ▶ read p2.txt
+  ▶ read p3.txt
+  ✓ read p1.txt (0ms)
+  ✓ read p2.txt (4ms)
+  ✓ read p3.txt (4ms)
+  3 tools completed in 13ms (3 ✓)
+```
+
+How it works:
+• `src/prompt.rs`: the prompt loop now remembers which call drew the last ▶ block and whether that line is still unfinished. A new ▶ finishes any open line first. Only the call whose block was drawn last keeps the short mark ( ✓ (2ms) on its own line). Any other call's mark goes on a new line with its summary.
+• `src/format/tools.rs`: the choice between the two shapes is one small function, tool_end_mark, with a unit test for each branch.
+• One call stays byte-identical, including a mark that sits under its own edit/write diff or verbose args. My first draft also named the call in that diff case; I took that back so no single-call output changes.
+• Terminal tail left alone: the live output tail on a terminal doesn't touch the new tracking, so the mark after it keeps its old bytes there.
+
+Tests:
+• parallel_tool_calls_name_each_call_on_its_own_line failed on the old code with "two starts glued on one line" and passes now.
+• Its near-miss, single_tool_call_keeps_start_and_mark_on_one_line, passes on both.
+• The stub could send three tool calls in one turn without changes outside the three planned files, so I didn't need the pure-function-only fallback.
+
+Docs: I added a dated before/after entry to docs/architecture/src/prompt.rs.md. No user docs needed changing: the examples in docs/src/usage/ show single calls, which render the same as before.
+
+Limits:
+• Terminal tail: if two bash calls in one turn print output on a terminal, a mark can still sit right after the tail without naming its call. It's the same bytes as before, but still ambiguous with parallel calls. It doesn't affect piped output.
+• One case not run: if the last call to start also finishes first, its mark stays on its ▶ line and the others get named lines. The code takes that path, but no test runs it, because the stub can't control finish order.
+  watch: no files changed this turn — skipping

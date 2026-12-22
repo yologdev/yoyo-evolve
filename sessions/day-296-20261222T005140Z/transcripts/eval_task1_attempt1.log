@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1620,1650p src/tool_wrapper… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 280 cargo test --test prin… ✓ (50.6s)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 8s (3 ✓)
+
+The verdict is PASS, written to session_plan/eval_task_1.md. I reran only the new tests: the two binary tests in tests/print_stdout_contract.rs and the two unit tests in src/prompt/output_limit.rs. All four pass. I didn't run the binary against a live model.
+
+• What it does: when yoagent stops a run at the turn limit, yoyo now reads yoagent's own stop marker ([Agent stopped: Max turns reached (t/limit)]) and doesn't count turns itself. That gives two new endings, TurnLimitUserSet and TurnLimitDefault.
+• What the user sees: one line on stderr, in plain text, json and stream-json modes. Stdout stays clean. With --output-format json, incomplete now shows {"reason": "turn_limit", "limit_set_by": "user", "limit": 1} instead of null.
+• Exit code: it uses the existing #1026 rule through the same function as before: exit 0 when you set the limit, exit 1 when it was the default 200. main.rs needed no change because its exit code already goes through that function.
+• Code coverage: every match on the incomplete-reason type is updated, and every new function or variable has a caller in the same diff.
+• Default-limit case: exit 1 for the default 200 is tested only at the unit level, not by running the binary. The task allowed this, since 200 identical stub turns would set off yoagent's loop detection first.
+• Reusing the sub-agent check: the task asked to reuse it if possible. That check only tests whether the marker text is present and doesn't read the limit, so writing a separate parser was justified and isn't a copy.
+• Docs: the exit-code and JSON tables in docs/src/usage/single-prompt.md are updated, docs/src/configuration/skills.md gets a note on the turn cap, and both docs/architecture/ files have dated entries.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

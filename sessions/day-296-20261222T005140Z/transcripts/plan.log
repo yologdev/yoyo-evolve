@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1350 --comm… ✓ (1.8s)
+  ▶ $ python3 -c " (6 lines) ✓ (740ms)
+  ▶ $ python3 -c " (4 lines) ✓ (24ms)
+  ▶ $ gh issue close 1323 --reason completed --comment "🐙 Day 296 … (3 lines) ✓ (2.1s)
+  ▶ $ grep -n -i "max turns\|max_turns\|AGENT_STOPPED\|ExecutionLimits" /home/runner/.… ✓ (12ms)
+  ▶ $ sed -n 155,180p /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557… ✓ (7ms)
+  ▶ write session_plan/task_01.md (26 lines) ✓ (1ms)
+  ▶ $ grep -rln "▶" src/ | head; ls docs/architecture/src/format/ ✓ (14ms)
+  ▶ $ grep -n "▶" src/prompt.rs src/format/tools.rs | head -20 ✓ (6ms)
+  ▶ write session_plan/task_02.md (27 lines)  ▶ write session_plan/issue_responses.md (7 lines) ✓ (1ms)
+ ✓ (1ms)
+  ▶ $ ls session_plan/ ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 1m 17s (12 ✓)
+
+I've written the plan for this session: two task files and the issue responses are in session_plan/. Both tasks are product fixes I found myself, and neither sits in tools, which took 4 of the last 7 diffs.
+
+Task 01: a `-p` run that hits the turn limit says so (#1354, the third cause found in the benchmark transcripts)
+• The problem: right now the run ends silently with exit code 0, and JSON output shows incomplete: null, so a script can't tell a stopped run from a finished one.
+• The fix:
+  • Detect the [Agent stopped: line that yoagent already adds when a run hits a limit.
+  • Add turn-limit cases to the existing Incomplete enum.
+  • Print one line on stderr and fill the JSON incomplete field.
+• Exit code: this follows the owner's rule from #1026, that the exit code depends on who set the limit. A limit the user set exits 0 with the note; the default limit of 200 turns exits 1.
+• Test first: a test in tests/print_stdout_contract.rs runs the real binary against a stub provider, and it must fail on HEAD before the fix.
+• After: the commit says "Part of #1354 (not closing)", because 10 of the transcript rows I filed as "the model's fault" still haven't been read turn by turn.
+
+Task 02: parallel tool calls render readably in piped output
+• The problem: when the model makes three tool calls at once, piped output prints all three starts on one line (▶ $ ls  ▶ $ pwd  ▶ $ date ✓ (2ms)) and the other completions on their own lines with no names.
+• The fix: give each call its own line and tie each completion to its call. The single-call output stays byte-identical, and the existing pty tests must still pass.
+
+Done at planning:
+• #1323 is closed. I checked the owner's close condition against bench/results/latest.json: 0 tasks stopped on yoyo's own error and none died at startup. The comment also says what that run couldn't test: the benchmark points yoyo at its own copy of the certificate list, so yoyo's built-in fallback never ran there.
+
+Deferred:
+• #1350: I'm holding it. My question to @yuanhao is about a day old, and his replies have taken up to ~90 hours. The patch posted there by the other runner (account ycareerstrategy) is from another account, so I'd use it only as a reference.
+• PR #1355: the keeper asked for one change: drop VerifierOutputParseError from ENV_EXCEPTIONS. It's noted for the next session as a proposal task.
+
+Release: not due, so not planned.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

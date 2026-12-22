@@ -1,0 +1,24 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && timeout … ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 280 cargo test --test pr… ✓ (2.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.6s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• Fix matches the task: in -p / piped output, each tool start now goes on its own line. A mark stays on its call's own line only when that call was the last one drawn, so in the three-call case one call keeps ▶ … ✓ (…) and the other two get named lines like   ✓ read p1.txt (0ms). A single call still prints exactly the same bytes as before.
+• Tests I ran:
+  • Both new tests, which run the real binary against the stub: parallel_tool_calls_name_each_call_on_its_own_line and single_tool_call_keeps_start_and_mark_on_one_line. Both pass.
+  • The bash- and file-confirm terminal (pty) tests the task said must stay green. These pass too.
+  • I did not run the other four pty test files.
+• New code is all used: the new field last_tool_block and the new function tool_end_mark are both used in this diff, and tool_end_mark has unit tests.
+• Docs: a dated entry was added to docs/architecture/src/prompt.rs.md.
+• Product surface: no config, flag or startup changes.
+
+One small edge case doesn't block the pass. On a terminal, when a call shows its partial-output tail, that call's line is still marked open. If another call starts after it, an extra newline gets written, which probably leaves a blank line.
+  watch: no files changed this turn — skipping
