@@ -112,7 +112,10 @@ def cmd_run(args: dict) -> int:
               "settings": settings, "run_url": args.get("run_url"), **s,
               "tasks": sorted(rows, key=lambda r: (OUTCOMES.index(r["outcome"]), r["task"]))}
     RESULTS.mkdir(parents=True, exist_ok=True)
-    LATEST.write_text(json.dumps(result, indent=1) + "\n")
+    # latest.json is the weekly suite's (bench/config.toml): every session reads it as OUTSIDE TESTS. A run
+    # of another suite by hand keeps its own file beside it and does not replace that note.
+    latest = LATEST if suite == cfg["suite"] else RESULTS / f"latest-{suite}.json"
+    latest.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
         line = {k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}
         # Each task's outcome is kept per run: latest.json holds only the newest run, and a sampled run's
