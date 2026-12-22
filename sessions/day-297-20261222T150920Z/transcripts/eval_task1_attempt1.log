@@ -1,0 +1,27 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn from_config" -A1… ✓ (2.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3485,3500p src/agent_buil… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.4s (2 ✓)
+
+That remaining call site is in test code, so all production sites are wrapped. The commit uses "Part of #1365", which is correct because text mode still prints no retry line.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md, with all four checks passing.
+
+• Tests: I ran tests/provider_5xx_retry.rs and all 7 binary tests passed.
+  • In stream-json mode, a 502 or 504 on the first request now recovers: exit 0, 2 requests to the stub, a providerRetry event that names the status, and the answer "pong".
+  • Plain -p also recovers a 502 with 2 requests, without going through yoyo's whole-prompt retry.
+  • A 400 and a 500 each still fail after exactly 1 request.
+• Approach: The fix doesn't build its own retry loop. A wrapper relabels a 502/504 error that arrives before any output as a network error, and yoagent's existing per-call retry handles it from there.
+• Coverage: Every non-test place in src/agent_builder.rs that creates an agent's provider now goes through the wrapper. That covers the main agent, side agents, architect/editor, and both OpenAI arms. I compared the swapped OpenAI Responses arm against yoagent's own code, and the wrapper picks the provider the same way the old call did.
+• Not covered: Sub-agents build their provider in src/tools.rs and aren't wrapped. Text mode still prints no line when a retry happens, so it's only visible in stream-json output. Both gaps are written down in the architecture notes, and the commit correctly says "Part of #1365" rather than closing the issue.
+• Docs: The architecture notes and docs/src/usage/piped-mode.md were updated in the same commit.
+
+I didn't check whether the follow-up deletion issue or the #1365 comment were posted, since they would happen after the commit.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

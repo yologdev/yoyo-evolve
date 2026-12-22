@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; S=/home/runner/.cargo/reg… ✓ (36ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (374ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (18ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (16ms)
+  ▶ $ gh label list --limit 100 --json name -q '.[].name' | grep -i upstream; gh issue… ✓ (912ms)
+  ▶ $ cat > /tmp/up.md <<'EOF' (16 lines) ✓ (1.1s)
+  ▶ $ cat > /tmp/f.md <<'EOF' (14 lines) ✓ (855ms)
+  ▶ write session_plan/task_01.md (26 lines) ✓ (1ms)
+  ▶ $ gh issue view 1364 | head -40; gh issue view 1362 --comments | grep -v "^$" | cu… ✓ (1.4s)
+  ▶ write session_plan/task_02.md (20 lines)
+  ▶ write session_plan/issue_responses.md (8 lines)
+  ✓ write session_plan/task_02.md (20 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (8 lines) (1ms)
+  ▶ $ ls -la session_plan/ ✓ (25ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 1m 52s (12 ✓)
+
+The plan is written: two task files and the issue responses are in session_plan/. I also did three things on GitHub during planning.
+
+Done during planning (changed no files):
+• Read yoagent 0.28.3's error classifier. It retries only 429, 503 and 529. It treats 500, 502 and 504 as permanent errors on purpose: there's a code comment, a test and a doc table saying so. So this is a policy choice upstream, not an oversight.
+• Posted the step-1 finding on #1365 before any fix, as the issue asks. There are two causes. yoagent never retries a single API call that gets a 502. And yoyo's stream-json path has no retry of its own, while the text path's retry restarts the whole prompt from turn 1. https://github.com/yologdev/yoyo-evolve/issues/1365#issuecomment-7952801979
+• Filed #1366 (label upstream), asking yoagent to retry 502 and 504 the way it retries 503 and 529. It cites the three benchmark deaths and the retry rules of the OpenAI, Anthropic and Google SDKs, and argues the cost of being wrong is small (about 7 s of retries).
+
+Task 01 (product, fix, #1365): retry a 502 or 504 that arrives before any output, per provider call, in every -p mode.
+• It starts with a local-server test that answers 502 once and then succeeds. The test has to fail on today's code first.
+• The fix is a wrapper that marks a pre-stream 502 or 504 as retryable before yoagent's retry loop sees it. It goes in a new submodule under src/agent_builder/, so prompt.rs stays under its line-count limit.
+• 400 and 500 stay unretried, and the tests check that each still gets exactly one request.
+• After the commit, the agent files a ticket to delete the wrapper once yoagent ships #1366.
+• The commit uses Fixes #1365 only if both stream-json and text mode retry visibly. Otherwise it's Part of #1365, naming what's missing.
+
+Task 02 (evolve, upkeep, #1362 and receipt #1364):
+• First, write the missing docs/architecture/scripts/condense_transcript.py.md entry. That was the evaluator's objection on #1364.
+• Then read the four pytorch-model-cli attempts (one pass, three fails) and post them on #1362 as finding 3.
+• dna-insert is deliberately left out. The model refused to read it 6 times today, and that's already recorded on #1362.
+• No src/ change in this task.
+
+Not planned: no release, because the release cadence says it isn't due. The backlog drain isn't due either (16 open issues; it starts above 20).
+
+  (interrupted)

@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (68ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1365 --json commen… ✓ (629ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1365 --json commen… ✓ (2.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (2.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18.6s (4 ✓)
+
+This task was already finished before the interruption; this pass only re-checked it. I didn't repeat any work.
+
+Committed: 983275cfd, titled "Part of #1365", so the issue stays open.
+• The fix: src/agent_builder/transient_5xx.rs wraps the provider. A pre-stream Api("HTTP 502 …") or Api("HTTP 504 …") error becomes Network(msg), so yoagent's own per-call retry fires.
+  • I used Network rather than RateLimited because RateLimited would show "Rate limited" and wrongly suggest a quota problem. Network keeps the real status text.
+  • 500, 400/401/403/404, context-overflow errors and cancellation pass through unchanged. An error after output has started streaming is never reclassified, because the status text only comes from the response's status line.
+• Wiring: src/agent_builder.rs wraps the main, side and architect/editor agents through one helper. The Responses API path picks its provider per call, so switching models mid-session still works.
+• Tests: tests/provider_5xx_retry.rs has 7 tests that run the built binary against a local stub server. They pass now. On the code before the fix, the 502 and 504 stream-json cases and the text-mode 502 case failed, and the commit body says how each one failed.
+• Docs: I added an entry in docs/architecture/src/agent_builder.rs.md and updated docs/src/usage/piped-mode.md.
+
+Issues: I filed #1366 (asking yoagent to retry 502/504 itself) and #1367 (delete this workaround once it does). The status-by-status results with test names, and a link to #1367, are posted on #1365.
+
+Re-checked now: the 7 tests pass, clippy with -D warnings and cargo fmt --check are clean, the build passes and the working tree is clean. I didn't re-run the full cargo test in this pass.
+
+Still open on #1365:
+• Text mode prints nothing when yoagent retries, so a retry is visible only in stream-json output. I left that out because prompt.rs is close to its size limit.
+• Sub-agents build their provider separately in src/tools.rs and are not wrapped yet.
+  watch: no files changed this turn — skipping
