@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn with_terminal_pr… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "terminal_gate\|chrome_g… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 15.4s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• The fix: ask_on_terminal in src/outside_read.rs now prints the question and reads the answer inside with_terminal_prompt. That is the same one-wrapper change already made for the file confirm, ask_user and the bash confirm.
+• Behaviour kept: the early returns that ask nothing stay outside the gate. End of input still counts as "no", so the file is not read.
+• No deadlock risk: taking the gate isn't reentrant. Neither the question-printing helper nor the wait notification in src/format/notify_wait.rs takes it again, so it can't block on itself.
+• The test: tests/repl_outside_read_pty.rs uses the shared harness in tests/common/pty.rs. For both y and n it counts the question exactly once and checks that only the typed answer follows it. It also checks the stub's second request: it holds the file content after y, and the refusal without the content after n.
+• Docs: there is a new dated entry in docs/architecture/src/outside_read.rs.md. It records 3 red runs out of 30 before the change and 0 out of 30 after. Two of the reds were the screen race itself, so the race was actually seen, not just inferred from the code.
+
+I did not re-run the 30-run loop or check that both counts were posted on #1336; those claims come from the doc entry. The diff also includes an unrelated auto-generated line in .yoyo/risk_validations.jsonl. It's harmless and I didn't count it against the task.
+  watch: no files changed this turn — skipping

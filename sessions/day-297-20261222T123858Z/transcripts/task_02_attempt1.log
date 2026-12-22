@@ -1,0 +1,108 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && wc -l sr…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn with_terminal_pr… ✓ (3ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && wc -l sr… (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "stdin\|read_line\|termi… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p src/outside_read.r… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat tests/repl_bash_confirm_pty.… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,20p tests/repl_bash_con…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn\|pub const\|pub … ✓ (3ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,20p tests/repl_bash_con… (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 290,320p tests/repl_bash_… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2,14p tests/repl_bash_con… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 145,210p tests/common/pty… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 294,304p src/outside_read… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  11 tools completed in 33.8s (11 ✓)
+
+Now the test file, built from the bash-confirm test's stub pattern.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (35 lines) ✓ (20ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && { cat <<'EOF… (218 lines) ✓ (649ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test repl_outside_r… ✓ (222ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && rm -f /tmp/before.txt; for i in … ✓ (26.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in $(seq 40); do out=$(car… ✓ (8.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (12 lines) ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "outside_read::check\b\… ✓ (15ms)
+  ▶ edit src/outside_read.rs (10 → 17 lines)
+  - /// Ask on stderr, read one line from stdin.
+  + /// Ask on stderr, read one line from stdin. The question and its read hold
+  + /// the terminal gate (`with_terminal_prompt`, src/format/tools.rs), as the
+  + /// file confirm, `ask_user` and the bash confirm do, so the spinner and the
+  + /// event loop's `▶` tool line cannot draw between the question and the
+  + /// answer (#1336 row 9: 3/30 red before). End of input (`Ok(0)`, an empty
+  + /// line) and a read error are both "no": nothing came back, nothing is read.
+    fn ask_on_terminal(tool: &str, target: &Path, approval: &Approval) -> bool {
+  -     show_outside_prompt(tool, target, approval);
+  -     let mut response = String::new();
+  -     use std::io::BufRead;
+  -     if io::stdin().lock().read_line(&mut response).is_err() {
+  -         return false;
+  -     }
+  -     matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+  +     crate::format::with_terminal_prompt(|| {
+  +         show_outside_prompt(tool, target, approval);
+  +         let mut response = String::new();
+  +         use std::io::BufRead;
+  +         if io::stdin().lock().read_line(&mut response).is_err() {
+  ... (5 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub use\|with_terminal_…
+  ✓ edit src/outside_read.rs (10 → 17 lines) (7m 43s)
+  - /// Ask on stderr, read one line from stdin.
+  + /// Ask on stderr, read one line from stdin. The question and its read hold
+  + /// the terminal gate (`with_terminal_prompt`, src/format/tools.rs), as the
+  + /// file confirm, `ask_user` and the bash confirm do, so the spinner and the
+  + /// event loop's `▶` tool line cannot draw between the question and the
+  + /// answer (#1336 row 9: 3/30 red before). End of input (`Ok(0)`, an empty
+  + /// line) and a read error are both "no": nothing came back, nothing is read.
+    fn ask_on_terminal(tool: &str, target: &Path, approval: &Approval) -> bool {
+  ... (13 more lines)
+  ✗ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub use\|with_terminal_… (7m 43s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l /tmp/after.txt; sort /tmp/… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -o "finished in [0-9.]*s" /… ✓ (214ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1336 --json commen… ✓ (433ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "outside_read" docs/arc… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln "outside_read" docs/ A… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "repl_bash_confirm_pty\|… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  15 tools completed in 9m 56s (14 ✓, 1 ✗)
+
+Fine — no per-file index line needed. Writing the entry and tests' entry.
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p doc… (15 lines) ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (32 lines) ✓ (3.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && touch src/outside_read.rs && car… ✓ (21.9s)
+  ▶ $ sleep 240; tail -3 /tmp/fulltest.log; grep -E "^test result: FAILED|FAILED|panic… ✓ (4m 0s)
+  ▶ $ sleep 200; tail -2 /tmp/fulltest.log; grep -E "test result: FAILED|^failures:|pa… ✓ (3m 20s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c "test result: ok" /tmp/f… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (13 lines) ✓ (880ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 8m 21s (7 ✓)
+
+The outside-directory read question now waits for the terminal gate before it draws. Its new pty test went from 3/30 red to 30/30 green.
+
+What I changed:
+• Test first (tests/repl_outside_read_pty.rs). It uses the shared tests/common/pty.rs harness and a stub model that calls read_file on a file in a sibling of the launch directory. For a y answer it checks that the question is drawn exactly once, that only y follows (y/n), and that the stub's second request contains the file's content once. For n it checks that the question is drawn once and the refusal comes back, and that the content shows up neither in the request nor on screen.
+• Before the fix, at HEAD 9b404d81a: 3/30 red. Two failures were the race, seen and not just inferred from the code: the ▶ read … tool line was drawn onto the answer line. The third was a 20-second wait timeout. I didn't record which text it was waiting for, and 40 more runs at HEAD didn't reproduce it, so its cause is unknown. I posted this count on #1336 before touching src/ ([comment](https://github.com/yologdev/yoyo-evolve/issues/1336#issuecomment-7949844410)).
+• The fix (src/outside_read.rs). ask_on_terminal now runs the question, its wait notification and its read_line inside with_terminal_prompt, the same single wrapper the file confirm, ask_user and the bash confirm use. The early exits that ask nothing stay outside it. End of input still counts as "no", so the file is not read.
+• After the fix: 30/30 green. cargo fmt -- --check, cargo clippy --all-targets -- -D warnings and the full cargo test all pass. I posted the before/after on #1336 ([comment](https://github.com/yologdev/yoyo-evolve/issues/1336#issuecomment-7950371735)) with the headline "Row 9: 3/30 red before, 0/30 after; still uncovered: 14 of 23 (2, 11-23)". I took that count from the ticket's own list: 15 uncovered before, minus row 9.
+• Docs: this file had no architecture entry, so I created docs/architecture/src/outside_read.rs.md. It also marks as superseded the Day-296 note that this was "the one confirm question left outside" the gate.
+
+The commit is 080d4cd80, with "Part of #1336" in the body, because 14 rows are still uncovered. It's local; I haven't pushed it, so the harness pushes it.
+
+One cosmetic issue remains, which I left out of scope: even in passing runs, the ▶ read … line still lands right before the question on the same row, with no line break between them. The test only checks that nothing is drawn between the question and the answer.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
+  📊 Risk validation: 0/1 changed files were in top-10 predictions (0.0% accuracy)
+     📊 Emerging (anticipatory) accuracy: 0/1 (0.0%) — reactive was 0.0%
+     Surprises (not predicted): src/outside_read.rs
