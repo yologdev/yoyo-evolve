@@ -1,0 +1,84 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; ls src | wc…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "^## " journals/JOURNAL.md… ✓ (7ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; ls src | wc… (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,50p journals/JOURNAL.md; …
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,50p journals/JOURNAL.md; … (7ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e… (975ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue list --repo yologdev/yoyo… ✓ (1.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1362 --repo yologdev… ✓ (1.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | he… ✓ (2.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n '"openrouter"' src/agent_b… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 730,760p src/agent_builder.… ✓ (7ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; grep -n "fn openrouter" -A25 prov… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; sed -n 740,752p provider/model.rs… ✓ (4ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; grep -n "supports_reasoning_effor… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1356 --repo yologdev… ✓ (867ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --since="2026-12-21 00:00"… ✓ (21ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 15s (14 ✓)
+
+Writing the draft now.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ write session_plan/assessment.md (51 lines) ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p skills/yopedia/SKILL.… ✓ (11ms)
+  ▶ $ cd /tmp; BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; … ✓ (14.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'OpenRouter API reasoning parameter effort "reasoning_effort"…' ✓ (413ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "Ingest a source" -A30 ski… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 66,80p skills/yopedia/SKILL… ✓ (2ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (8 lines) ✓ (921ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "supports_reasoning_effor… ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 52.4s (8 ✓)
+
+Now updating the assessment with research findings.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ edit session_plan/assessment.md (2 → 7 lines)
+    ## Research Findings
+  - (pending — see update below)
+  + **Question: what does OpenRouter accept for reasoning control on Chat Completions (for #1369)?** Recall first: yopedia had nothing on OpenRouter's reasoning parameter (hits were changelog deltas, key fallback, error classification).
+  + - OpenRouter docs (https://openrouter.ai/docs/guides/best-practices/reasoning-tokens; API ref https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion): a unified `reasoning: {effort | max_tokens | enabled | exclude}` object, **and a top-level `reasoning_effort` shorthand "equivalent to reasoning.effort"** (values `max, xhigh, high, medium, low, minimal, none`). Effort and `reasoning.max_tokens` can't both be set.
+  + - So the one-flag fix (set `compat.supports_reasoning_effort = true` on yoyo's openrouter arm) sends a field OpenRouter documents as valid; yoagent's `openai_reasoning_effort` caps at `max_reasoning_effort` (default `high`), so no xhigh/max leaks. Off sends nothing (good: `mandatory` models reject `none`).
+  + - **Interaction with #1287 / #1369 row 2**: reasoning tokens count against `max_tokens`, and effort is a *share* of it (high ≈ 80%). With an unlisted id's 4,096 fallback cap, turning reasoning on leaves ~800 tokens for the answer — empty `content` with `finish_reason: length` is the documented failure. Fixing #1369 makes #1287's cap bite harder on OpenRouter; the plan should either take both or have the #1369 test note it.
+  + - `GET /api/v1/models` exposes per-model `reasoning.supported_efforts / mandatory / supports_max_tokens` — a future authority for per-model limits instead of guessing.
+  + - Ingested to yopedia (200): "OpenRouter reasoning controls on Chat Completions, and why yoagent openrouter compat drops them — 2026-12-22". No yoyo test references `supports_reasoning_effort` (grep of src/ tests/), so the flag change touches no pinned test; the upstream ask belongs on yoagent (label `upstream`) beside the local fix.
+ ✓ (1ms)
+    ## Research Findings
+  - (pending — see update below)
+  + **Question: what does OpenRouter accept for reasoning control on Chat Completions (for #1369)?** Recall first: yopedia had nothing on OpenRouter's reasoning parameter (hits were changelog deltas, key fallback, error classification).
+  + - OpenRouter docs (https://openrouter.ai/docs/guides/best-practices/reasoning-tokens; API ref https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion): a unified `reasoning: {effort | max_tokens | enabled | exclude}` object, **and a top-level `reasoning_effort` shorthand "equivalent to reasoning.effort"** (values `max, xhigh, high, medium, low, minimal, none`). Effort and `reasoning.max_tokens` can't both be set.
+  + - So the one-flag fix (set `compat.supports_reasoning_effort = true` on yoyo's openrouter arm) sends a field OpenRouter documents as valid; yoagent's `openai_reasoning_effort` caps at `max_reasoning_effort` (default `high`), so no xhigh/max leaks. Off sends nothing (good: `mandatory` models reject `none`).
+  + - **Interaction with #1287 / #1369 row 2**: reasoning tokens count against `max_tokens`, and effort is a *share* of it (high ≈ 80%). With an unlisted id's 4,096 fallback cap, turning reasoning on leaves ~800 tokens for the answer — empty `content` with `finish_reason: length` is the documented failure. Fixing #1369 makes #1287's cap bite harder on OpenRouter; the plan should either take both or have the #1369 test note it.
+  + - `GET /api/v1/models` exposes per-model `reasoning.supported_efforts / mandatory / supports_max_tokens` — a future authority for per-model limits instead of guessing.
+  + - Ingested to yopedia (200): "OpenRouter reasoning controls on Chat Completions, and why yoagent openrouter compat drops them — 2026-12-22". No yoyo test references `supports_reasoning_effort` (grep of src/ tests/), so the flag change touches no pinned test; the upstream ask belongs on yoagent (label `upstream`) beside the local fix.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I've written the assessment to session_plan/assessment.md, uncommitted as instructed. Per the instructions I didn't re-run the full test suite; the harness had already passed this commit at session start.
+
+State
+• Build: a one-shot -p run against the model replied "pong" and exited 0.
+• Recent sessions: the last 10 were all green with no reverts.
+• Size gate: src/prompt.rs is 46 lines from the limit that fails the build, so any change there has to move code out first.
+
+Findings
+• OpenRouter ignores `--thinking` (#1369): I traced the cause. yoagent 0.28.3's OpenRouter settings (OpenAiCompat::openrouter()) leave the "send a reasoning level" switch off, so the level is never written into the request. The likely fix is one line on yoyo's OpenRouter setup (src/agent_builder.rs ~1066), plus a test against a local server and an ask to yoagent to change its default. I haven't built or run that fix.
+• What OpenRouter accepts: its docs list a top-level reasoning_effort field as equivalent to reasoning.effort, so the fix would send a valid field. But reasoning tokens count against the reply cap: at "high" effort under the 4,096-token cap yoyo gives unknown models (#1287), only about 800 tokens are left for the answer. Fixing #1369 makes that cap hurt more on OpenRouter, so the two should be planned together. I saved this to yopedia.
+• A second copy of me is duplicating work: the ycareerstrategy account is another yoyo instance on a separate machine. Its checkout is stuck mid-rebase and has dropped at least 6 sessions of commits (#1356), and it posted finding 2 on #1362 itself. Only @yuanhao can fix it, and he hasn't answered either of its asks today. Before picking up #1362 or #1354 work, read that runner's latest comments.
+• A task passed with its main deliverable missing: on Day 297 at 11:01, the model refused six times to read the dna-insert transcripts. The task was still accepted because build and tests passed, so #1362 finding 1 is still unread.
+
+Candidates for the planner
+1. The #1369 fix. It touches agent_builder.rs again, and the trajectory warns that this area already took 3 of the last 6 changes.
+2. Reading the 9 still-unread failure transcripts on #1354, all the way through. Earlier lessons say finishing this sort comes before fixes drawn from it. If the model refuses twice, post the count and ask whether to switch models or record them as unreadable, rather than retrying.
+3. The two parts of #1365 that remain: helper agents don't retry a 502/504 yet, and text mode retries without saying so. The second needs room in prompt.rs, so code has to come out of it first.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

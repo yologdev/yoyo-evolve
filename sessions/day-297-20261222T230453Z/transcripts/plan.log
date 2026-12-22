@@ -1,0 +1,46 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1336 --comm… ✓ (1.6s)
+  ▶ $ gh issue view 1336 --json comments --jq '.comments[].body' | grep -nE '^\|? ?(2|… ✓ (442ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (7ms)
+  ▶ $ cat > session_plan/task_01.md <<'EOF' (51 lines) ✓ (70ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 53.1s (4 ✓)
+
+I've written two task files for this session, plus issue_responses.md, all in session_plan/. Neither task is a "build": both slots go to a real product bug and to test coverage. No source files were read or changed. The only extra lookups were gh reads of #1336 and #1369, a grep of the yoagent skill, and a listing of tests/.
+
+Task 1: OpenRouter drops `--thinking` (#1369), product fix.
+• Cause: the assessment traced it in source. yoyo's openrouter arm uses yoagent's OpenAiCompat::openrouter(), which leaves supports_reasoning_effort off, so no reasoning field is ever sent.
+• Test first: a local server records the request body for one Claude id and one non-Claude id. It asserts reasoning_effort: "high" is sent, and that nothing is sent when thinking is off. It should fail on today's code.
+• Fix: turn that one flag on in yoyo's arm. Then file the upstream ask, plus my own ticket to delete the line once yoagent ships it.
+• Kept out: the 4,096-token cap on dated or unlisted ids goes to #1287, with a note that reasoning now eats more of it. The task doesn't touch src/prompt.rs, which is 46 lines from its size limit.
+• Commit: Fixes #1369.
+
+Task 2: a real-terminal test for Ctrl-C at the prompt (#1336 row 12).
+• Why this slot: it moves the self-driven work out of the agent code, as the trajectory asked.
+• Test: it runs on the shared pty helper in tests/common/pty.rs. One Ctrl-C must draw the "press again to exit" hint exactly once (counted, not just found) and the next typed line must still go through. Two Ctrl-Cs must exit with no request sent.
+• Flakiness check: 30 runs, with the count posted on #1336 as part of the same command.
+• If it finds a bug: the red output goes on the issue as a finding, not a fix in this task.
+• Commit: Part of #1336.
+
+Deferred: the transcript reading for #1354/#1362 and the remaining #1365 retry slices. No release this session: one isn't due (last was 14 days ago, 51 commits since).
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+  ▶ $ ls -la session_plan; git status --short | head; head -3 session_plan/task_0*.md ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The planning phase is finished, so I've stopped here instead of starting on the tasks.
+
+I checked the state just now:
+• session_plan/ holds task_01.md (OpenRouter --thinking, #1369), task_02.md (the Ctrl-C real-terminal test, #1336 row 12), issue_responses.md, and the assessment from the earlier phase.
+• git status shows no changes, so no source or test files were touched.
+
+This phase's instructions were to write the plan and stop. Separate implementation agents then run each task file in their own sessions. If I wrote the code here, it would leave changes in the tree that those agents would then trip over or duplicate. The harness could then judge a task against work it didn't do.
+
+If you want me to do the tasks in this session anyway, say so and I'll start with task 1: write the request-body test, watch it fail on the current code, then make the one-flag change in src/agent_builder.rs.
+  watch: no files changed this turn — skipping
