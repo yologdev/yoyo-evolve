@@ -7,15 +7,22 @@ YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-1
 YOYO_SHA256="7213d807f1eebb924fd4fab0e8be595eea051725d3bf13745c78b86cbcaec5da"
 fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "HarnessInstallError: $1" > "$RUNTA_ERROR_PATH"; echo "$1" >&2; exit 1; }
 d=$(mktemp -d)
-# Four of the Arena's 25 task images (plain ubuntu:24.04) have no curl, wget or python3: the first full run
-# lost 16 of 100 trials here. Get curl from the image's own package manager, as Harbor's built-in agents do.
-if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+# Four of the Arena's 25 task images (plain ubuntu:24.04) have no curl, wget or python3. Two things need them:
+# this script, to download yoyo (the first full run lost 16 of 100 trials here), and Runta's own "Save contract
+# outputs" step, which exits 127 in an image without python3 (the second run: HarnessArtifactError on every such
+# trial where yoyo had not installed python3 itself). So make sure both curl and python3 exist, from the image's
+# own package manager, as Harbor's built-in agents do for their runtimes.
+need=""
+command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || need="curl ca-certificates"
+command -v python3 >/dev/null 2>&1 || need="$need python3"
+if [ -n "$need" ]; then
   if command -v apt-get >/dev/null 2>&1; then
-    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates; } >/dev/null 2>&1 || true
-  elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates >/dev/null 2>&1 || true
-  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q curl ca-certificates >/dev/null 2>&1 || true
-  elif command -v microdnf >/dev/null 2>&1; then microdnf install -y curl ca-certificates >/dev/null 2>&1 || true
-  elif command -v yum >/dev/null 2>&1; then yum install -y -q curl ca-certificates >/dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $need; } >/dev/null 2>&1 || true
+  elif command -v apk >/dev/null 2>&1; then apk add --no-cache $need >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q $need >/dev/null 2>&1 || true
+  elif command -v microdnf >/dev/null 2>&1; then microdnf install -y $need >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then yum install -y -q $need >/dev/null 2>&1 || true
   fi
 fi
 if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$YOYO_URL" -o "$d/y.tgz" || fail "download failed (curl): $YOYO_URL"
