@@ -555,6 +555,12 @@ struct PromptEventState {
     attempt_text_start: usize,
     /// #1026: how the final assistant message ended; set by `output_limit::end_turn`.
     incomplete: Option<Incomplete>,
+    /// Day 296: the tool call whose `▶` block was drawn last, and whether its
+    /// `  ▶ summary` line is still open (unterminated, waiting for ` ✓ (…)`;
+    /// false once a diff or verbose args ended it). Only that call's mark may
+    /// stay bare; any other start or end ends an open line first, so parallel
+    /// calls get one line each instead of `▶ a  ▶ b  ▶ c ✓` plus bare marks.
+    last_tool_block: Option<(String, bool)>,
 }
 
 impl PromptEventState {
@@ -586,6 +592,7 @@ impl PromptEventState {
             turn_number: 0,
             had_text: false,
             edit_params: HashMap::new(),
+            last_tool_block: None,
         }
     }
 
@@ -644,8 +651,16 @@ impl PromptEventState {
             // Distinctive header for sub-agent delegation
             eprintln!("\n{DIM}  🐙 Delegating to sub-agent...{RESET}");
         }
+        // An earlier call's `▶` line is still open (parallel calls): end it,
+        // so each start begins its own line.
+        if let Some((_, true)) = self.last_tool_block.take() {
+            write_chrome("\n");
+        }
         write_chrome(&format!("{YELLOW}  ▶ {summary}{RESET}"));
+        // Every branch below that writes more ends the `▶` line itself.
+        let mut line_open = true;
         if is_verbose() {
+            line_open = false;
             write_chrome("\n");
             let args_str = serde_json::to_string_pretty(&args).unwrap_or_default();
             for line in args_str.lines() {
@@ -657,6 +672,7 @@ impl PromptEventState {
             let new_text = args.get("new_text").and_then(|v| v.as_str()).unwrap_or("");
             let diff = format_edit_diff(old_text, new_text);
             if !diff.is_empty() {
+                line_open = false;
                 write_chrome("\n");
                 write_chrome(&format!("{diff}\n"));
             }
@@ -669,11 +685,13 @@ impl PromptEventState {
                 let diff = format_edit_diff(&old_content, new_content);
                 if !diff.is_empty() {
                     let diff = truncate_diff_preview(&diff, 30);
+                    line_open = false;
                     write_chrome("\n");
                     write_chrome(&format!("{diff}\n"));
                 }
             }
         }
+        self.last_tool_block = Some((tool_call_id.clone(), line_open));
         io::stdout().flush().ok();
         drop(chrome);
 
@@ -728,6 +746,20 @@ impl PromptEventState {
             .map(|d| format!(" {DIM}({}){RESET}", format_duration(d)))
             .unwrap_or_default();
 
+        // Day 296: the mark stays bare (pre-Day-296 bytes) when this call's
+        // own `▶` block was the last chrome drawn; otherwise it goes on a line
+        // of its own that names the call (`tool_end_mark`).
+        let last_block = self.last_tool_block.take();
+        let own_block = matches!(&last_block, Some((id, _)) if *id == tool_call_id);
+        if let (false, Some((_, true))) = (own_block, &last_block) {
+            // Another call's `▶` line is open: end it before this mark.
+            write_chrome("\n");
+        }
+        let end_summary = match self.audit_inflight.get(&tool_call_id) {
+            Some((name, args)) => format_tool_summary(name, args),
+            None => tool_name.clone(),
+        };
+
         // Audit log: record the completed tool call
         if let Some((audit_tool, audit_args)) = self.audit_inflight.remove(&tool_call_id) {
             let duration_ms = elapsed.map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -739,7 +771,8 @@ impl PromptEventState {
 
         if is_error {
             self.batch_failed += 1;
-            write_chrome(&format!(" {RED}✗{RESET}{dur_str}\n"));
+            let mark = format!("{RED}✗{RESET}");
+            write_chrome(&tool_end_mark(&mark, own_block, &end_summary, &dur_str));
             let preview = tool_result_preview(&result, 200);
             if !preview.is_empty() {
                 // Indent error output under the tool header
@@ -757,7 +790,8 @@ impl PromptEventState {
             self.batch_succeeded += 1;
             self.last_tool_error = None;
             self.last_tool_name = None;
-            write_chrome(&format!(" {GREEN}✓{RESET}{dur_str}\n"));
+            let mark = format!("{GREEN}✓{RESET}");
+            write_chrome(&tool_end_mark(&mark, own_block, &end_summary, &dur_str));
             // Warn when write_file writes 0 bytes (empty content)
             if tool_name == "write_file" {
                 let wrote_zero = result
@@ -830,6 +864,8 @@ impl PromptEventState {
             if !text.is_empty() {
                 let tail = format_partial_tail(&text, 6);
                 if !tail.is_empty() {
+                    // Leaves `last_tool_block` alone: the mark after a tail
+                    // keeps its pre-Day-296 bytes on a terminal.
                     write_chrome("\n");
                     write_chrome(&format!("{tail}\n"));
                     io::stdout().flush().ok();
