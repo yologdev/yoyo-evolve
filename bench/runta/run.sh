@@ -38,4 +38,6 @@ if isinstance(stats, dict):
                                  "total_cost_usd": stats.get("costUsd"), "total_steps": stats.get("turns")}},
               open("/logs/agent/trajectory.json", "w"))
 PY
-[ "$rc" -eq 0 ] || fail "HarnessExecutionError: yoyo exited $rc" "$rc"
+# 143 and 137 are yoyo being stopped from outside, which here means the task's own time limit. That is Runta's
+# AgentTimeoutError to report, not ours: writing an error for it made two timeouts read as execution errors.
+case "$rc" in 0) ;; 143|137) exit "$rc" ;; *) fail "HarnessExecutionError: yoyo exited $rc" "$rc" ;; esac
