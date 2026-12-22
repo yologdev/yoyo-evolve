@@ -605,10 +605,41 @@ impl ThinkBlockFilter {
     }
 }
 
+/// The completion mark of one tool call (Day 296). `own_block` says this
+/// call's `▶` block was the last chrome drawn: then the mark is bare
+/// (` ✓ (2ms)`), appended to its open `▶` line or under its own diff — the
+/// single-call shape, unchanged. Otherwise another call's start came in
+/// between (parallel calls in one turn), so the mark goes on its own line and
+/// names the call (`  ✓ read b.txt (6ms)`); a bare ` ✓ (6ms)` there tied to
+/// nothing. `mark` carries its own colour codes; `dur_str` its leading space.
+pub fn tool_end_mark(mark: &str, own_block: bool, summary: &str, dur_str: &str) -> String {
+    if own_block {
+        format!(" {mark}{dur_str}\n")
+    } else {
+        format!("  {mark} {summary}{dur_str}\n")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn tool_end_mark_appends_to_its_own_open_line() {
+        assert_eq!(
+            tool_end_mark("✓", true, "read a.txt", " (2ms)"),
+            " ✓ (2ms)\n"
+        );
+    }
+
+    #[test]
+    fn tool_end_mark_names_the_call_when_its_line_is_closed() {
+        assert_eq!(
+            tool_end_mark("✗", false, "$ pwd", " (6ms)"),
+            "  ✗ $ pwd (6ms)\n"
+        );
+    }
 
     #[test]
     fn test_spinner_frames_not_empty() {

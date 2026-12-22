@@ -2895,3 +2895,119 @@ fn run_finishing_inside_the_turn_limit_claims_no_stop() {
     assert!(!run.stderr.contains("turn limit"), "stderr={}", run.stderr);
     assert_eq!(run.code, Some(0));
 }
+
+/// An assistant turn that asks for `read_file` on each of `paths` in ONE
+/// message (parallel tool calls), then stops for the tools.
+fn sse_parallel_reads_body(paths: &[&str]) -> String {
+    let mut events = vec![(
+        "message_start",
+        r#"{"type":"message_start","message":{"id":"msg_par","type":"message","role":"assistant","model":"claude-stub","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":1}}}"#.to_string(),
+    )];
+    for (i, path) in paths.iter().enumerate() {
+        let partial = serde_json::to_string(&format!(r#"{{"path": "{path}"}}"#)).unwrap();
+        events.push((
+            "content_block_start",
+            format!(
+                r#"{{"type":"content_block_start","index":{i},"content_block":{{"type":"tool_use","id":"toolu_par_{i}","name":"read_file","input":{{}}}}}}"#
+            ),
+        ));
+        events.push((
+            "content_block_delta",
+            format!(
+                r#"{{"type":"content_block_delta","index":{i},"delta":{{"type":"input_json_delta","partial_json":{partial}}}}}"#
+            ),
+        ));
+        events.push((
+            "content_block_stop",
+            format!(r#"{{"type":"content_block_stop","index":{i}}}"#),
+        ));
+    }
+    events.push((
+        "message_delta",
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}}"#.to_string(),
+    ));
+    events.push(("message_stop", r#"{"type":"message_stop"}"#.to_string()));
+    sse_events(events)
+}
+
+/// Plain `-p` (chrome on stdout) with one turn reading each of `paths`.
+fn run_parallel_reads(paths: &[&str]) -> Run {
+    let files: Vec<(&str, &str)> = paths.iter().map(|p| (*p, "x\n")).collect();
+    run_yoyo_seeded(
+        &files,
+        &["--max-turns", "4"],
+        &["-p", "read them"],
+        None,
+        vec![sse_parallel_reads_body(paths), sse_body()],
+        Duration::from_secs(20),
+    )
+}
+
+/// The per-call chrome lines of `out`: every line holding a `▶` or a `✓`/`✗`,
+/// except the batch summary (`3 tools completed in 15ms (3 ✓)`).
+fn chrome_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| l.contains('\u{25b6}') || l.contains('\u{2713}') || l.contains('\u{2717}'))
+        .filter(|l| !l.contains("tools completed in"))
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// Day 296: three calls in one turn rendered as
+/// `▶ read p1.txt  ▶ read p2.txt  ▶ read p3.txt ✓ (2ms)` then two bare
+/// ` ✓ (…)` lines, so a log reader could not tell which call a mark belonged
+/// to. Each `▶` must start its own line, and every completion mark must sit on
+/// a line that names its call.
+#[test]
+fn parallel_tool_calls_name_each_call_on_its_own_line() {
+    let paths = ["p1.txt", "p2.txt", "p3.txt"];
+    let run = run_parallel_reads(&paths);
+    assert_reached_stub(&run);
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    let lines = chrome_lines(&stdout);
+    for path in paths {
+        let summary = format!("read {path}");
+        // Anti-vacuous: the call really ran and was drawn.
+        assert!(
+            stdout.contains(&format!("\u{25b6} {summary}")),
+            "missing start for {path}; stdout={stdout:?} stderr={}",
+            run.stderr
+        );
+        let marked = lines
+            .iter()
+            .filter(|l| l.contains(&summary) && (l.contains('\u{2713}') || l.contains('\u{2717}')))
+            .count();
+        assert_eq!(
+            marked, 1,
+            "{path}: exactly one completion line must name the call; lines={lines:#?}"
+        );
+    }
+    for line in &lines {
+        assert!(
+            occurrences(line, "\u{25b6}") <= 1,
+            "two starts glued on one line: {line:?}; lines={lines:#?}"
+        );
+        let marks = occurrences(line, "\u{2713}") + occurrences(line, "\u{2717}");
+        if marks > 0 {
+            assert!(
+                paths.iter().any(|p| line.contains(&format!("read {p}"))),
+                "a completion mark on a line naming no call: {line:?}; lines={lines:#?}"
+            );
+        }
+    }
+}
+
+/// Near-miss: ONE call keeps today's shape, `  ▶ read p1.txt ✓ (…)` on one line.
+#[test]
+fn single_tool_call_keeps_start_and_mark_on_one_line() {
+    let run = run_parallel_reads(&["p1.txt"]);
+    assert_reached_stub(&run);
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    let lines = chrome_lines(&stdout);
+    assert_eq!(lines.len(), 1, "lines={lines:#?} stderr={}", run.stderr);
+    let line = &lines[0];
+    assert!(
+        line.starts_with("  \u{25b6} read p1.txt \u{2713} ("),
+        "single call must stay `  ▶ read p1.txt ✓ (…)`: {line:?}"
+    );
+}
