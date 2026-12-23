@@ -272,6 +272,8 @@ The short built-in retries themselves (a gateway's 502 or 504, a silent stream r
 ⟳ provider error (HTTP 502), retrying in 1.1s (attempt 1 of 4)
 ```
 
+A `404` gets the same short retries only once the same model has already answered in this session (since Day 298). A 404 on the first call means a wrong model id or a wrong provider allow-list, so it ends the run at once with one request sent. A 404 after the model has answered (OpenRouter's "No allowed providers are available for the selected model" when the one host an account allows blinks) is retried, and if it persists the run ends with the same 404 after a few seconds. Switching models starts the count again, and a sub-agent counts its own answers.
+
 ## Error handling
 
 If the skills directory doesn't exist or can't be loaded, yoyo prints a warning and continues without skills:

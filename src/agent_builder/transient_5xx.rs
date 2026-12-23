@@ -193,6 +193,22 @@ fn reclassify_call(err: ProviderError, delivered: bool) -> ProviderError {
     }
 }
 
+/// #1374 shape 4: a leading-status 404 becomes retryable (`Network`, the
+/// same per-call retry as 502/504) only when `answered`: this wrapper has
+/// already had a successful call for the same model id. OpenRouter's "No
+/// allowed providers are available" 404 after successes is the one allowed
+/// host blinking; on the FIRST call it is a wrong id or a wrong allow-list,
+/// which must fail fast with one request on the wire, so a 404 before any
+/// answer stays final. Keyed on the answer, not on OpenRouter's wording.
+fn reclassify_404(err: ProviderError, answered: bool) -> ProviderError {
+    match err {
+        ProviderError::Api(message) if answered && leading_status(&message) == Some(404) => {
+            ProviderError::Network(message)
+        }
+        other => other,
+    }
+}
+
 /// Where the wrapped calls go.
 enum Inner {
     /// One provider for the agent's life (`Agent::from_provider`'s shape).
@@ -224,6 +240,10 @@ pub(crate) struct Transient5xxRetry {
     /// Reset by any call that delivers part of a reply or succeeds; 5xx,
     /// in-stream errors and 429 waits leave it alone.
     idle_cuts_in_a_row: std::sync::atomic::AtomicU32,
+    /// Model ids that have completed a call through this wrapper (#1374
+    /// shape 4): a later 404 for one of them is retried, see
+    /// [`reclassify_404`]. Per wrapper, so a rebuilt agent starts empty.
+    answered: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 /// The variable that sets the stream idle limit, in whole seconds.
@@ -543,6 +563,7 @@ impl Transient5xxRetry {
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -557,6 +578,7 @@ impl Transient5xxRetry {
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -689,6 +711,7 @@ impl StreamProvider for Transient5xxRetry {
                 Ok(message) => {
                     // A success ends the rate-limit episode.
                     *crate::sync_util::lock_or_recover(&self.episode) = None;
+                    crate::sync_util::lock_or_recover(&self.answered).insert(config.model.clone());
                     return Ok(message);
                 }
                 Err(e) => e,
@@ -699,7 +722,9 @@ impl StreamProvider for Transient5xxRetry {
             let (ProviderError::RateLimited { retry_after_ms }, false, Some(window)) =
                 (&err, delivered, self.rate_limit_window)
             else {
-                return Err(reclassify_call(err, delivered));
+                let answered =
+                    crate::sync_util::lock_or_recover(&self.answered).contains(&config.model);
+                return Err(reclassify_404(reclassify_call(err, delivered), answered));
             };
             let retry_after = retry_after_ms.map(Duration::from_millis);
             match self.next_rate_limit_wait(window, retry_after, backoff) {
@@ -755,7 +780,7 @@ mod tests {
             (400, "Bad Request", false),
             (401, "Unauthorized", false),
             (403, "Forbidden", false),
-            (404, "Not Found", false),
+            (404, "Not Found", false), // before an answer: reclassify_404 (#1374 shape 4)
             (429, "Too Many Requests", true),
             (500, "Internal Server Error", false),
             (502, "Bad Gateway", true),
@@ -767,6 +792,25 @@ mod tests {
             let e = classified(status, reason, "");
             assert_eq!(e.is_retryable(), retryable, "{status}: {e:?}");
         }
+    }
+
+    #[test]
+    fn a_404_is_retried_only_after_the_model_answered() {
+        let body = r#"{"error":{"message":"No allowed providers are available for the selected model.","code":404}}"#;
+        let retryable = |status: u16, reason: &str, answered: bool| {
+            reclassify_404(classified(status, reason, body), answered).is_retryable()
+        };
+        assert!(retryable(404, "Not Found", true), "404 after an answer");
+        assert!(
+            !retryable(404, "Not Found", false),
+            "first-call 404 is final"
+        );
+        // Near-misses: other permanent statuses stay final after an answer.
+        assert!(!retryable(400, "Bad Request", true));
+        assert!(!retryable(403, "Forbidden", true));
+        // A 404 only in the body is not a leading 404.
+        let in_body = ProviderError::Api(format!("HTTP 400 Bad Request: 404 {body}"));
+        assert!(!reclassify_404(in_body, true).is_retryable());
     }
 
     #[test]
@@ -1045,6 +1089,7 @@ mod tests {
             rate_limit_window: None,
             episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -1151,6 +1196,7 @@ mod tests {
             rate_limit_window: None,
             episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         };
         let mut out = Vec::new();
         for _ in 0..n {
@@ -1350,6 +1396,7 @@ mod tests {
             rate_limit_window: window,
             episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         };
         (p, calls)
     }

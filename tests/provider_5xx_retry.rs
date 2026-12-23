@@ -487,3 +487,108 @@ fn sub_agent_retries_a_pre_stream_502_per_call() {
     assert_eq!(r.posts, 4, "{d}");
     assert_eq!(r.code, Some(0), "{d}");
 }
+
+// ---- #1374 shape 4: a 404 after the same model answered is retried (Day 298) ----
+
+/// OpenRouter's answer when every endpoint its allow-list permits is
+/// filtered out (Runta job 0d4abb33, turn 62): the id is valid, the host blinked.
+const OPENROUTER_NO_PROVIDERS_404: &str = r#"{"error":{"message":"No allowed providers are available for the selected model.","code":404}}"#;
+
+/// A `404` carrying OpenRouter's JSON body.
+fn not_found_response() -> String {
+    format!(
+        "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        OPENROUTER_NO_PROVIDERS_404.len(),
+        OPENROUTER_NO_PROVIDERS_404
+    )
+}
+
+/// A reply that calls the read-only `list_files` tool once, so the model
+/// is asked again (a second call to the same wrapper).
+fn list_files_call_body() -> String {
+    format!(
+        "{}\n\n{}\n\ndata: [DONE]\n\n",
+        chunk(
+            r#"{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"list_files","arguments":"{\"path\":\".\"}"}}]}"#,
+            "null"
+        ),
+        chunk("{}", r#""tool_calls""#)
+    )
+}
+
+/// A 404 on the very first call is a wrong model id or a wrong allow-list:
+/// final, one request on the wire, no retry.
+#[test]
+fn a_first_call_404_stays_final() {
+    let r = run_stub(start_scripted_stub(|_, _| not_found_response()), true, None);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert_eq!(r.posts, 1, "a first-call 404 is not retried: {d}");
+    assert!(
+        !events(&r)
+            .iter()
+            .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry")),
+        "a first-call 404 announced a retry: {d}"
+    );
+}
+
+/// The same model already answered (call 1, a tool call), so a 404 on
+/// call 2 is the one allowed host blinking: retried per call, and call 3
+/// answers.
+fn a_404_after_an_answer(stream_json: bool) -> Run {
+    let stub = start_scripted_stub(|n, _| match n {
+        0 => sse_response(&list_files_call_body()),
+        1 => not_found_response(),
+        _ => sse_response(&pong_body()),
+    });
+    run_stub(stub, stream_json, None)
+}
+
+#[test]
+fn a_404_after_the_model_answered_is_retried() {
+    let r = a_404_after_an_answer(true);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 3, "answer, 404, retried answer: {d}");
+    let evs = events(&r);
+    let retry = evs
+        .iter()
+        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry"))
+        .unwrap_or_else(|| panic!("no providerRetry event on the wire: {d}"));
+    assert!(
+        retry["error"].as_str().unwrap_or_default().contains("404"),
+        "the retry event names the 404 it retried: {retry}"
+    );
+    assert!(r.stdout.contains("pong"), "{d}");
+}
+
+#[test]
+fn text_mode_retries_a_404_after_the_model_answered() {
+    let r = a_404_after_an_answer(false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 3, "{d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+    assert!(
+        r.stderr.contains('⟳'),
+        "the per-call retry is announced: {d}"
+    );
+}
+
+/// Cost of being wrong (the model really was removed mid-session): the
+/// retry budget is spent, then the same 404 ends the run as before.
+#[test]
+fn a_404_that_persists_after_an_answer_still_ends_the_run() {
+    let stub = start_scripted_stub(|n, _| match n {
+        0 => sse_response(&list_files_call_body()),
+        _ => not_found_response(),
+    });
+    let r = run_stub(stub, false, None);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert!(r.posts > 2 && r.posts <= 6, "a bounded per-call retry: {d}");
+    assert!(
+        r.stderr.contains("HTTP 404"),
+        "the 404 is what the user reads: {d}"
+    );
+}
