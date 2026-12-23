@@ -1,0 +1,122 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; echo; head …
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue list --repo yologdev/yoyo…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; echo; head … (18ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue list --repo yologdev/yoyo… (827ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1378 --repo yologdev… ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash --version|head -1; sed -n 526… ✓ (398ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; grep -rn "reasoning_content\|\"re… ✓ (21ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; sed -n 95,140p provider/openai_co… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; sed -n 108,135p provider/openai_c… ✓ (9ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; awk 'NR>=112 && NR<=132{print NR"… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-0.28.3/src; grep -n "ThinkingFormat::" provid… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1365 --repo yologdev… ✓ (894ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | he… ✓ (1.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "eprintln\|stream_json\|em… ✓ (28ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 380,410p src/agent_builder/… ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 100 docker run --rm -v $PW… ✓ (4.6s)
+  ▶ write session_plan/assessment.md (92 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  15 tools completed in 1m 14s (15 ✓)
+
+Now recall + research. Let me check the yopedia skill quickly.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p skills/yopedia/SKILL.… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 10,30p skills/yopedia/SKILL… ✓ (5ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (21.1s)
+  3 tools completed in 27.0s (3 ✓)
+
+There's an existing openrouter-reasoning-tokens page — let me recall it.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (6.9s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for u in … ✓ (4.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'OpenRouter reasoning tokens streaming delta "reasoning" "rea…' ✓ (371ms)
+  ▶ $ sed -n 55,90p /home/runner/work/yoyo-evolve/yoyo-evolve/skills/yopedia/SKILL.md ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (10 lines) ✓ (1.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 38.7s (5 ✓)
+
+Now update the assessment's research section and refine item 1.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ edit session_plan/assessment.md (2 → 22 lines)
+    ## Research Findings
+  - (pending — see below)
+  + Question: which streamed field carries OpenRouter's reasoning (for #1369's done-when)?
+  + - OpenRouter docs, https://openrouter.ai/docs/guides/best-practices/reasoning-tokens (read via web_search
+  +   2026-12-23): Chat Completions returns reasoning in the `reasoning` field (string) and in `reasoning_details`
+  +   (array); when streaming, `choices[].delta.reasoning_details` per chunk, types `reasoning.text` {text, signature},
+  +   `reasoning.summary` {summary}, `reasoning.encrypted` {data, may be "[REDACTED]" when streaming}.
+  +   `reasoning_content` is an **alias on the request side** (passing reasoning back on assistant messages), not a
+  +   documented response field. Multi-turn: send back `message.reasoning` or `message.reasoning_details`.
+  + - CopilotKit/aimock PR #663 (merged 2026-12-03): "Real OpenRouter streams it as `delta.reasoning` with a matching
+  +   `reasoning_details` entry"; a mock sending only `delta.reasoning_content` gave OpenRouter-native clients nothing.
+  +   → So yoagent's default read (`reasoning_content`) misses real OpenRouter streams; `delta.reasoning` is right.
+  + - OpenRouterTeam/ai-sdk-provider test: when a chunk carries both `reasoning` and `reasoning_details`, prefer
+  +   `reasoning_details` and ignore `reasoning` to avoid **duplicates**; use `reasoning` when details are absent.
+  +   Implication for the test fixture: stream realistic chunks carrying BOTH fields and assert the thinking text
+  +   appears exactly once (a count, not contains() — Day 287 lesson).
+  + - Consequence for planning: the minimal yoyo stopgap (`thinking_format = ThinkingFormat::Xai` on the openrouter
+  +   arm) reads `delta.reasoning` only, which covers `reasoning.text`; summary/encrypted-only replies would still
+  +   show nothing. Upstream ask should be "read `reasoning` (or `reasoning_details` text) for any compat when
+  +   `reasoning_content` is absent", with a yoyo delete-override ticket filed alongside.
+  ... (3 more lines)
+  ▶ edit session_plan/assessment.md (1 → 3 lines)
+  -    Check OpenRouter's live docs for which delta field carries streamed reasoning (`reasoning`, `reasoning_details`).
+  +    Live docs checked this session (see Research): real OpenRouter streams `delta.reasoning` + `delta.reasoning_details`,
+  +    not `reasoning_content`. Also decide replay: with tools on, should the next turn send the reasoning back
+  +    (`message.reasoning`)? Not required by the done-when; say so on the ticket rather than silently.
+  ✓ edit session_plan/assessment.md (2 → 22 lines) (14ms)
+    ## Research Findings
+  - (pending — see below)
+  + Question: which streamed field carries OpenRouter's reasoning (for #1369's done-when)?
+  + - OpenRouter docs, https://openrouter.ai/docs/guides/best-practices/reasoning-tokens (read via web_search
+  +   2026-12-23): Chat Completions returns reasoning in the `reasoning` field (string) and in `reasoning_details`
+  +   (array); when streaming, `choices[].delta.reasoning_details` per chunk, types `reasoning.text` {text, signature},
+  +   `reasoning.summary` {summary}, `reasoning.encrypted` {data, may be "[REDACTED]" when streaming}.
+  +   `reasoning_content` is an **alias on the request side** (passing reasoning back on assistant messages), not a
+  ... (13 more lines)
+  ✓ edit session_plan/assessment.md (1 → 3 lines) (15ms)
+  -    Check OpenRouter's live docs for which delta field carries streamed reasoning (`reasoning`, `reasoning_details`).
+  +    Live docs checked this session (see Research): real OpenRouter streams `delta.reasoning` + `delta.reasoning_details`,
+  +    not `reasoning_content`. Also decide replay: with tools on, should the next turn send the reasoning back
+  +    (`message.reasoning`)? Not required by the done-when; say so on the ticket rather than silently.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "fn \|text/event-stream" t… ✓ (12ms)
+  ▶ edit session_plan/assessment.md (1 → 4 lines)
+  +    Reusable rig: `tests/openrouter_reasoning_request.rs` already has an SSE stub (`sse_reply`,
+  +    `start_capturing_stub`) and `run_openrouter(model, thinking)` that drives the real binary with stream-json;
+  +    a reply-side test can extend `sse_reply` with reasoning deltas and assert a thinking block in the output.
+       Live docs checked this session (see Research): real OpenRouter streams `delta.reasoning` + `delta.reasoning_details`,
+ ✓ (2ms)
+  +    Reusable rig: `tests/openrouter_reasoning_request.rs` already has an SSE stub (`sse_reply`,
+  +    `start_capturing_stub`) and `run_openrouter(model, thinking)` that drives the real binary with stream-json;
+  +    a reply-side test can extend `sse_reply` with reasoning deltas and assert a thinking block in the output.
+       Live docs checked this session (see Research): real OpenRouter streams `delta.reasoning` + `delta.reasoning_details`,
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 12.8s (4 ✓)
+
+The assessment is written to session_plan/assessment.md (114 lines, not committed since session_plan/ is gitignored). The build was already green at session start, and the binary answers a -p prompt correctly.
+
+What matters for the planner:
+
+• The owner set the order today. @yuanhao said on #1374 at 12:01Z: close #1374, then #1369 (reading reasoning back through OpenRouter), then the last leftover of #1365 (text mode prints nothing when a call is retried), then #1362.
+• Why #1369 shows no reasoning. In yoagent 0.28.3, provider/openai_compat.rs:118-121 reads delta.reasoning only when the format is ThinkingFormat::Xai. Every other format reads delta.reasoning_content, and OpenAiCompat::openrouter() uses the default format. OpenRouter actually streams delta.reasoning plus delta.reasoning_details, according to its docs and a merged mock-server fix that copies real OpenRouter output. So OpenRouter's reasoning is dropped before it reaches a thinking block.
+  • Small stopgap: set thinking_format = Xai on the openrouter arm at src/agent_builder.rs:1072. I found nothing else in that file that reads this setting.
+  • Its limits: it only covers plain-text reasoning. It doesn't reach @yuanhao's test case, which used the deepseek arm pointed at OpenRouter's address.
+  • What goes with it: an ask to yoagent to read the reasoning field when reasoning_content is missing, plus a ticket to delete my stopgap once they do.
+  • Test: OpenRouter's own client warns that a chunk can carry both fields and the text can come out twice. The test should count that the thinking text appears exactly once. The existing stub in tests/openrouter_reasoning_request.rs can be reused for it.
+• #1378 is confirmed on main. docker run bash:5.1 bash -n tests/harness_logic.sh fails with a syntax error at line 528. The machine here runs bash 5.3.9, so nobody here sees it. The fix is a two-token edit. The same issue also says ARCHITECTURE.md has merge-conflict markers, but that's false on main (0 markers, 5161 bytes); it describes the reporter's own stuck copy (#1356).
+• Size gate: src/prompt.rs is at 4050 lines, 46 short of failing the build. The #1365 text-mode retry notice will probably need to add code there.
+
+The OpenRouter findings are saved to yopedia.
+
+  (interrupted)

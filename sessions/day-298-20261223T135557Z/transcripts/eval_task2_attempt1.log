@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check 2>&1 | head… ✓ (1.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 280 cargo test --test pr… ✓ (2.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.2s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md. The change does what the task asked: in plain -p (and the REPL), a provider call that yoagent retries now prints one line on stderr instead of looking hung.
+
+• What I ran: the new text-mode tests in tests/provider_5xx_retry.rs pass.
+  • A 502 followed by success prints exactly one line on stderr, naming HTTP 502, the wait and the attempt. Stdout is exactly pong.
+  • A 429 that the wrapper waits out prints only the wrapper's own line, with no duplicate.
+  • cargo fmt -- --check is clean, and src/prompt.rs is 4053 lines, which matches the updated entry in tests/module_size.rs.
+• The fix: it uses the fields of yoagent's own retry event rather than rebuilding retry logic. In src/prompt.rs it adds only 3 lines, on the branch that was silent before. The wording is in a new function in src/prompt_retry.rs, which cuts long error text on a character boundary and has its own unit test.
+• Nothing left unused: every new function and constant is used somewhere in this diff.
+• Docs: both were updated. There is a dated entry in docs/architecture/src/prompt.rs.md, and a user paragraph with the example line in docs/src/configuration/skills.md, next to the existing YOYO_RATE_LIMIT_WINDOW_SECS text.
+
+One choice differs from similar notices: the line still prints under --quiet. The commit explains why: a fully piped run turns quiet on by itself, and that's the run most likely to be watched for a hang. The rate-limit wait line already behaves the same way.
+
+The size-register update also takes in 54 lines of earlier growth that had never been recorded. The commit message says so.
+  watch: no files changed this turn — skipping

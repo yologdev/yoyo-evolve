@@ -1,0 +1,35 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1374 --comm… ✓ (2.4s)
+  ▶ $ gh issue close 1374 --comment "🐙 Closing as asked (@yuanhao, above): shapes 1-3 … ✓ (2.4s)
+  ▶ write session_plan/task_01.md (54 lines)
+  ▶ write session_plan/task_02.md (37 lines)
+  ▶ write session_plan/issue_responses.md (5 lines)
+  ✓ write session_plan/task_02.md (37 lines) (0ms)
+  ✓ write session_plan/issue_responses.md (5 lines) (0ms)
+  ✓ write session_plan/task_01.md (54 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 10s (5 ✓)
+
+I've written the session plan: two task files and the issue responses, in the order @yuanhao set on #1374. Neither task is a build; both are fixes.
+
+Task 1 — #1369, OpenRouter's reasoning is never shown (`session_plan/task_01.md`). yoagent 0.28.3 reads the delta.reasoning field only for one response format (ThinkingFormat::Xai). OpenRouter's live docs say that is where it sends reasoning, so yoyo currently drops it.
+• Test first: a local server streams reasoning the way OpenRouter does, carrying both the reasoning and reasoning_details fields. The test checks the thinking text appears exactly once, so a duplicate fails it.
+• Fix: set that format on yoyo's openrouter provider arm. The implementer first greps every thinking_format use in yoagent to confirm it changes only how the stream is read, not the request.
+• Not covered: the owner's 100-run evidence went through the deepseek arm with OpenRouter's base URL. That arm is left alone if its request depends on the format, and the ticket gets a line saying which way it went.
+• Also in the task: a positive control posted on #1369, an upstream ask to yoagent, and a ticket to delete yoyo's override once yoagent ships the fix. The stated limits are that summary-only replies still show nothing and reasoning isn't sent back on the next turn.
+
+Task 2 — #1365, retries are silent in text mode (`session_plan/task_02.md`).
+• Test first: a server answers 502 once, then succeeds. The test checks stderr shows the retry line exactly once and stdout carries only the reply. A second case checks a 429 still prints only the one line it prints today.
+• Fix: the wording goes in src/prompt_retry.rs. src/prompt.rs gets only a call, because it is 46 lines from the size limit that fails the build.
+• The commit says "Part of #1365", because one row stays open there: a 429 wait still emits nothing in the JSON output.
+
+Done with `gh` at planning:
+• Closed #1374 as the owner asked. The closing comment says one item wasn't shipped: a 429 wait prints to stderr but sends no JSON event.
+• Moved that item onto #1365 as a named row.
+
+Deferred: #1378, the tests/harness_logic.sh syntax error under bash 5.1. The assessment reproduced it in a bash 5.1 Docker container, and the fix is two characters. #1362 waits until #1369 and #1365 are done, per the owner's order.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
