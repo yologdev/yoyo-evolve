@@ -525,7 +525,7 @@ if require "task_landed_changes extracted" "$TL_FN"; then
                    task_landed_changes deadbeef; printf '/%s' "$?" ) 2>/dev/null )
     check "landed: no HEAD -> cannot answer (rev-parse arm)"   "$TL_NOHEAD" "/1"
     TL_DIFF128=$( ( set -uo pipefail; eval "$TL_FN"
-                    git() { case "$1" in diff) return 128;; *) return 0;; esac; }
+                    git() { case "$1" in (diff) return 128;; (*) return 0;; esac; }
                     task_landed_changes deadbeef; printf '/%s' "$?" ) 2>/dev/null )
     check "landed: diff exit 128 -> cannot answer (case arm)"  "$TL_DIFF128" "/1"
     # The harness runs under set -e. A BARE call (not inside an `if`, which
@@ -1506,7 +1506,8 @@ PROJ_BLOCK=$(awk '/^PROJECTS=""$/,/^fi$/' "$SCRIPT")
 if require "evolve.sh project fetch extracted" "$PROJ_BLOCK"; then
     proj_case() { # $1 = BOT_LOGIN ('' = unset) → the gh args seen, or "no call"
         ( set -uo pipefail; REPO=o/r; PROJECTS_LIMIT=3; BOUNDARY_BEGIN=B; BOUNDARY_END=E
-          [ -n "$1" ] && BOT_LOGIN="$1"
+          # else-unset: the loop exports BOT_LOGIN, so "unset" must be made true here (#1378).
+          if [ -n "$1" ]; then BOT_LOGIN="$1"; else unset BOT_LOGIN; fi
           gh() { printf '%s\n' "$*" > "$PROJ_SEEN"; }
           PROJ_SEEN=$(mktemp); eval "$PROJ_BLOCK" >/dev/null 2>&1
           [ -s "$PROJ_SEEN" ] && grep -o -- '--author [^ ]*' "$PROJ_SEEN" || echo "no call"; rm -f "$PROJ_SEEN" ) 2>&1
@@ -1844,7 +1845,9 @@ check "proposal lane: nothing in scripts/, skills/ or the workflows merges a pul
 pin_case() {
     ( set +e; d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$SCRIPT" "$d/scripts/evolve.sh"
       printf 'echo "sourced-from:$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"; echo "running:$0"; exit 0\n' > "$d/scripts/common.sh"
-      out=$(cd "$d" && bash scripts/evolve.sh 2>&1); real=$(cd "$d/scripts" && pwd -P)
+      # env -u: a running evolve.sh exports EVOLVE_PINNED_FROM, and the copy would
+      # take it as "already pinned" and print 0|0 (#1378).
+      out=$(cd "$d" && env -u EVOLVE_PINNED_FROM bash scripts/evolve.sh 2>&1); real=$(cd "$d/scripts" && pwd -P)
       echo "$(printf '%s\n' "$out" | grep -c "^sourced-from:$real$")|$(printf '%s\n' "$out" | grep '^running:' | grep -c 'scripts/evolve.sh$')"
       rm -rf "$d" ) 2>&1 | tail -1
 }
