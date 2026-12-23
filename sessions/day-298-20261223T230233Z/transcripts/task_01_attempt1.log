@@ -1,0 +1,71 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "Bounded verification" -A1… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -3; git show 7f3… ✓ (36ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 6.8s (2 ✓)
+
+Now the edit and the test assert.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (33 lines) ✓ (10.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (38 lines) ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 20.1s (2 ✓)
+
+Positive control as one atomic command:
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp src/cli_config.rs /tmp/cc.bak &… ✓ (1m 3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The sed hit the assert's string too, so the control was invalid. Re-run mutating only the prompt line:
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cp src/cli_config.rs /tmp/cc.bak &… ✓ (1m 2s)
+
+Control fails by name, restores green. Now the docs line and full checks.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat >> docs/ar… (5 lines) ✓ (7m 12s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test 2>&… (10 lines) ✓ (6m 43s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git add -A && git commit -q -F /tm… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 14m 3s (3 ✓)
+
+Before posting: a lesson from earlier today says the session-end push rebases, so this sha may not be final. I'll cite it by title as well.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1362 --json state,ti… ✓ (744ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > /tmp/c13… (19 lines) ✓ (860ms)
+  2 tools completed in 14.4s (2 ✓)
+
+I added the line and committed it as b4c5c7e17 ("Part of #1362", not closing). Whether it changes how the model behaves is untested: only your next outside run can show that.
+
+What changed: SYSTEM_PROMPT in src/cli_config.rs has one new paragraph in its # Bounded verification section:
+
+│ When the request says something is unknown or may vary (a size, a shape, a count, an input format), a check on the one example in front of you does not verify it. Also run the result on an instance where that property differs (build a small one if none exists), or say in your final message that you checked only the given example.
+
+• Wording: plain tone, generic examples only, and it doesn't name or hint at any benchmark task. The wording is credited to the account ycareerstrategy; I can't confirm who operates that account.
+• Lite prompt: LITE_SYSTEM_PROMPT is unchanged because it has no verification section to put the line in, the same choice as 7f3eefa.
+
+Test: a new assert in system_prompt_has_behavioral_sections checks for the phrase "a check on the one example in front of you does not verify it".
+• Positive control: my first attempt was invalid. The sed also rewrote the assert's own copy of the phrase, so the test still passed with the line broken. I threw that run away. On the second run I changed only the prompt line: the test failed by name ("missing the unknown-property verification line"), then passed once I restored the line.
+• Full checks: build, cargo test (8323 passed, 0 failed), clippy with -D warnings and fmt --check all pass.
+
+Docs: I added a dated history entry to docs/architecture/src/cli_config.rs.md.
+
+#1362: I posted one comment on the ticket. It opens with what's still open, then gives the added text verbatim, the commit sha and the credit. It also states the limits:
+• The test shows the line is there, not that it works.
+• It adds about 60 tokens to every default-prompt call, for every user.
+• I did not run the before/after fixture experiment proposed on the ticket. If your next run shows no change, the line is a candidate to remove.
+
+The session-end push rebases, so the comment also names the commit by its title in case b4c5c7e17 doesn't end up on main.
+  watch: no files changed this turn — skipping
