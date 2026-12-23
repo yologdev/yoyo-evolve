@@ -51,5 +51,23 @@ def error_messages(path) -> list[str]:
 
 def stderr_tail(text: str) -> str:
     """The last line yoyo printed to stderr, skipping the harness's own lines."""
-    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith(("yoyo exit", "bench:"))]
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith(("yoyo exit", "bench:", "arena rules:"))]
     return lines[-1] if lines else ""
+
+
+def work_rules() -> str:
+    """The Arena's rules of work, as the Runta launcher states them: one text, read from bench/runta/run.sh.
+
+    The Arena scores a trial zero when it looked the task up online, used a game engine, or had a second
+    model do part of the work, even when the checker passes (its README, "community trials"). The Runta
+    launcher puts those rules in front of every task; a suite with `work_rules = true` does the same here,
+    so its number and a listed number measure the same thing. Read from that file and not copied, because
+    the Gist holds run.sh alone and two copies would drift. Missing or unreadable is an error, not "no
+    rules": a run that silently dropped them would be scored against runs that had them.
+    """
+    from pathlib import Path
+    text = (Path(__file__).parent / "runta" / "run.sh").read_text(encoding="utf-8")
+    m = re.search(r'RULES="(Rules for how you work[^"]*The task:\n\n)"\n', text)
+    if not m or any(c in m.group(1) for c in "$`\\"):
+        raise ValueError("bench/runta/run.sh no longer holds the rules text in the form this reads")
+    return m.group(1)

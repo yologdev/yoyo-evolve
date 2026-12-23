@@ -118,6 +118,10 @@ def cmd_run(args: dict) -> int:
     latest.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
         line = {k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}
+        # Whether the rules of work were in front of each task (bench/yoyo_stats.py, work_rules). latest-*.json is
+        # replaced by the next run, so this line is the only lasting record of it; runs before 2026-12-24 have
+        # no key and ran without the rules.
+        line["work_rules"] = bool(settings.get("work_rules"))
         # Each task's outcome is kept per run: latest.json holds only the newest run, and a sampled run's
         # tasks differ by week, so the page of runs (scripts/build_site.py) needs every run's own list.
         line["tasks"] = {r["task"]: r["outcome"] for r in result["tasks"]}

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from yoyo_stats import error_messages, stderr_tail
+from yoyo_stats import error_messages, stderr_tail, work_rules
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
 # Harbor's failures that are the machinery's, not the agent's. NonZeroAgentExitCodeError is among them
@@ -28,6 +28,13 @@ PRUNE_SECS = 900    # a prune that hangs must not hold the job to its time limit
 
 def run(ctx: dict) -> list[dict]:
     s = ctx["settings"]
+    # The rules of work (bench/yoyo_stats.py, work_rules): a real boolean, and the text read here, once, before
+    # anything is downloaded or started. Inside a trial the same failure would be one "yoyo_error" per attempt
+    # and a recorded score of zero; here it ends the run with nothing recorded.
+    if not isinstance(s.get("work_rules", False), bool):
+        raise ValueError(f"work_rules must be true or false, got {s.get('work_rules')!r}")
+    if s.get("work_rules"):
+        work_rules()
     harbor = os.environ.get("HARBOR_BIN", "harbor")
     work = Path(ctx["work_dir"])
     tasks_dir = work / "tasks"
@@ -102,6 +109,11 @@ def run(ctx: dict) -> list[dict]:
             print(f"::warning::bench: unreadable trial result {res.relative_to(work)}: {e}", flush=True)
             continue
         row = classify(data, trial)
+        # A trial that ran yoyo says in its log whether the rules were in front of the task. It must say what
+        # this suite asked for: a run that mixes the two is not one measurement.
+        said = rules_said(trial)
+        if said is not None and said != bool(s.get("work_rules")):
+            raise RuntimeError(f"{trial.name}: the rules of work were {'on' if said else 'off'}, where the suite asked for {'on' if s.get('work_rules') else 'off'}")
         task = row["task"].split("/")[-1]
         if task not in names:
             raise RuntimeError(f"a trial for {row['task']!r}, which is not one of the tasks asked for")
@@ -145,6 +157,18 @@ def prune_docker() -> None:
             failed = f"{type(e).__name__}: {e}"
         if failed:
             print(f"::warning::bench: `{' '.join(cmd)}` {failed}", flush=True)
+
+
+def rules_said(trial: Path) -> bool | None:
+    """Whether this trial's log says the rules of work were on. None when yoyo never ran in it."""
+    err = trial / "agent" / "yoyo.err"
+    text = err.read_text(errors="replace") if err.exists() else ""
+    if not re.search(r"^yoyo exit \d+", text, re.M):
+        return None
+    said = re.findall(r"^arena rules: (on|off)$", text, re.M)
+    if not said:
+        raise RuntimeError(f"{trial.name}: yoyo ran, but its log does not say whether the rules of work were on")
+    return said[-1] == "on"
 
 
 def classify(r: dict, trial: Path) -> dict:

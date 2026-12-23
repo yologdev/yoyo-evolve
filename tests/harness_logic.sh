@@ -2765,6 +2765,26 @@ cases = [
 print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases), cases[0]["task"])
 PY
 )" 'solved: | failed:the task'"'"'s checks failed | yoyo_error:no CA "certificates" | yoyo_error:error: No API key found. | failed:yoyo exited 1: boom | failed:ran out of time | env_error:DockerException: is not running | yoyo_error:unclassified WeirdError: install failed task'
+# The rules of work (2026-12-23/24): one text, read out of bench/runta/run.sh by both launchers. A rewording of
+# run.sh that the reader can no longer parse must fail here, not hours into a run; the log line must not be
+# taken for yoyo's own last words; and a trial's log must say what the suite asked for.
+check "bench rules: the text parses from run.sh and equals what sh expands; the log line is skipped; a trial says on or off" \
+    "$(PYTHONPATH="$ROOT/bench" python3 - "$ROOT" <<'PY'
+import pathlib, subprocess, sys, tempfile
+from yoyo_stats import work_rules, stderr_tail
+from suites.terminal_bench import rules_said
+sh = (pathlib.Path(sys.argv[1]) / "bench/runta/run.sh").read_text()
+block = sh[sh.index('RULES=""'):sh.index('echo "arena rules')]
+expanded = subprocess.run(["sh", "-c", block + 'printf %s "$RULES"'], capture_output=True, text=True).stdout
+def said(text):
+    d = pathlib.Path(tempfile.mkdtemp()) / "t__x"; (d / "agent").mkdir(parents=True); (d / "agent" / "yoyo.err").write_text(text)
+    try: return rules_said(d)
+    except RuntimeError: return "raises"
+print(work_rules() == expanded and len(expanded) > 300, work_rules().endswith("The task:\n\n"),
+      repr(stderr_tail("arena rules: off\nyoyo exit 137\n")), repr(stderr_tail("arena rules: on\nboom\nyoyo exit 1\n")),
+      said("arena rules: on\nyoyo exit 0\n"), said("arena rules: off\nyoyo exit 1\n"), said(""), said("yoyo exit 0\n"))
+PY
+)" "True True '' 'boom' True False None raises"
 # The first full run (2026-12-20) filled the runner's disk: 14 tasks never started and 4 more were cut off,
 # because Harbor keeps every image a task pulled. So the suite runs Harbor in batches and clears Docker after
 # each, and only where BENCH_PRUNE_DOCKER=1 says the machine is the benchmark's own. A fake `harbor` and a

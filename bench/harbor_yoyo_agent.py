@@ -17,28 +17,9 @@ from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_templat
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-from yoyo_stats import agent_end_stats, key_var
+from yoyo_stats import agent_end_stats, key_var, work_rules
 
 CA_IN_IMAGE = "/usr/local/share/yoyo-cacert.pem"
-
-
-def work_rules() -> str:
-    """The Arena's rules of work, as the Runta launcher states them: one text, read from bench/runta/run.sh.
-
-    The Arena scores a trial zero when it looked the task up online, used a game engine, or had a second
-    model do part of the work, even when the checker passes (its README, "community trials"). The Runta
-    launcher puts those rules in front of every task; a suite with `work_rules = true` does the same here,
-    so its number and a listed number measure the same thing. Read from that file and not copied, because
-    the Gist holds run.sh alone and two copies would drift. Missing or unreadable is an error, not "no
-    rules": a run that silently dropped them would be scored against runs that had them.
-    """
-    import re
-    from pathlib import Path
-    text = (Path(__file__).parent / "runta" / "run.sh").read_text()
-    m = re.search(r'RULES="(Rules for how you work[^"]*)"\n', text)
-    if not m or any(c in m.group(1) for c in "$`\\"):
-        raise ValueError("bench/runta/run.sh no longer holds the rules text in the form this reads")
-    return m.group(1)
 
 
 class Yoyo(BaseInstalledAgent):
@@ -65,7 +46,13 @@ class Yoyo(BaseInstalledAgent):
         var = key_var(provider)
         if not os.environ.get(var):
             raise ValueError(f"{var} is not set: yoyo would stop on its first turn and the task would read as failed")
-        rules = work_rules() if os.environ.get("YOYO_WORK_RULES") == "1" else ""
+        # Exactly "1" or "0": an unset or misspelled switch must not read as "no rules" (a run without them is
+        # scored against runs with them). The suite sets it and has already read the text once, before any
+        # container started (bench/suites/terminal_bench.py), so this cannot be the first place it fails.
+        asked = os.environ.get("YOYO_WORK_RULES")
+        if asked not in ("0", "1"):
+            raise ValueError(f"YOYO_WORK_RULES must be 0 or 1, got {asked!r}")
+        rules = work_rules() if asked == "1" else ""
         ca = ""
         if os.environ.get("YOYO_CA_BUNDLE"):
             # A store counts if any one of these exists (`ls A B C` fails when any one is missing).
