@@ -34,9 +34,23 @@ fn pong_body() -> String {
     )
 }
 
-/// A stub whose first POST gets `first_status` (empty body) and every later
-/// POST gets the "pong" stream. Returns the port and the POST counter.
-fn start_stub(first_status: &'static str) -> (u16, Arc<AtomicUsize>) {
+/// A bare status with an empty body (the pre-stream shape, #1365).
+fn status_response(status: &str) -> String {
+    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+}
+
+/// A `200` SSE response carrying `body` (already `data:`-framed).
+fn sse_response(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+/// A stub whose first POST gets `first` (a whole HTTP response) and every
+/// later POST gets the "pong" stream. Returns the port and the POST counter.
+fn start_stub(first: String) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(AtomicUsize::new(0));
@@ -73,16 +87,9 @@ fn start_stub(first_status: &'static str) -> (u16, Arc<AtomicUsize>) {
             let resp = if request_line.starts_with("POST") {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 if n == 0 {
-                    format!(
-                        "HTTP/1.1 {first_status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-                    )
+                    first.clone()
                 } else {
-                    let b = pong_body();
-                    format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                        b.len(),
-                        b
-                    )
+                    sse_response(&pong_body())
                 }
             } else {
                 // GETs (a model-list probe for an unknown id) get a 404.
@@ -104,12 +111,16 @@ struct Run {
 }
 
 fn run(first_status: &'static str, stream_json: bool) -> Run {
+    run_with(status_response(first_status), stream_json)
+}
+
+fn run_with(first: String, stream_json: bool) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&proj).unwrap();
-    let (port, posts) = start_stub(first_status);
+    let (port, posts) = start_stub(first);
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
     for (name, _) in std::env::vars() {
@@ -266,4 +277,73 @@ fn stream_json_does_not_retry_a_500() {
     let d = describe(&r);
     assert_ne!(r.code, Some(0), "{d}");
     assert_eq!(r.posts, 1, "a 500 is not retried per call: {d}");
+}
+
+// ---- #1374 shape 1: a transient 5xx carried in the stream (Day 298) ----
+
+/// The exact first SSE chunk a flaky OpenRouter host sent (#1374): no
+/// choices, an `error` object with code 502 and `provider_unavailable`.
+const OPENROUTER_502_CHUNK: &str = r#"{"id":"gen-x","object":"chat.completion.chunk","created":1797985602,"model":"unknown","provider":"Cohere","choices":[],"error":{"code":502,"message":"internal server error, this has been reported to our developers.","metadata":{"error_type":"provider_unavailable","provider_code":"500"}}}"#;
+
+/// An in-stream 502 before anything of the reply arrived is retried per
+/// call: two POSTs, exit 0, a `providerRetry` event, "pong" on stdout.
+#[test]
+fn stream_json_retries_an_in_stream_502_chunk_before_any_content() {
+    let r = run_with(
+        sse_response(&format!("data: {OPENROUTER_502_CHUNK}\n\n")),
+        true,
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "one failed call, one retried call: {d}");
+    assert!(
+        events(&r)
+            .iter()
+            .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry")),
+        "no providerRetry event on the wire: {d}"
+    );
+    assert!(r.stdout.contains("pong"), "{d}");
+}
+
+/// Text `-p` takes the same per-call route (not the whole-prompt retry).
+#[test]
+fn text_mode_retries_an_in_stream_502_chunk_before_any_content() {
+    let r = run_with(
+        sse_response(&format!("data: {OPENROUTER_502_CHUNK}\n\n")),
+        false,
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+    assert!(
+        !r.stderr.contains("retrying (attempt 2/"),
+        "the in-stream 502 went through the whole-prompt retry: {d}"
+    );
+}
+
+/// Near-miss: part of the reply ("par") was already delivered when the
+/// 502 chunk arrived. Re-sending would show the text twice or lose it, so
+/// the call is NOT retried per call.
+#[test]
+fn stream_json_does_not_retry_an_in_stream_502_after_content() {
+    let body = format!(
+        "{}\n\ndata: {OPENROUTER_502_CHUNK}\n\n",
+        chunk(r#"{"role":"assistant","content":"par"}"#, "null")
+    );
+    let r = run_with(sse_response(&body), true);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert_eq!(r.posts, 1, "a 502 after delivered text is not retried: {d}");
+}
+
+/// Near-miss: an in-stream 400 (no provider_unavailable) is the server
+/// rejecting this request; it stays permanent.
+#[test]
+fn stream_json_does_not_retry_an_in_stream_400_chunk() {
+    let err = r#"{"id":"gen-x","object":"chat.completion.chunk","created":0,"model":"unknown","choices":[],"error":{"code":400,"message":"bad request"}}"#;
+    let r = run_with(sse_response(&format!("data: {err}\n\n")), true);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert_eq!(r.posts, 1, "an in-stream 400 is not retried: {d}");
 }

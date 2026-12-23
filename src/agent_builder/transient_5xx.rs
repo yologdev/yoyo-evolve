@@ -1,4 +1,5 @@
-//! Retry a provider's pre-stream HTTP 502/504 per call (Day 297, #1365).
+//! Retry a provider's transient 502/504 per call: pre-stream (Day 297, #1365)
+//! and in-stream before any content (Day 298, #1374).
 //!
 //! **Why this exists.** yoagent 0.28.3 classifies an HTTP error status in
 //! `ProviderError::classify_with_retry_after_redacted` (`provider/traits.rs`):
@@ -25,7 +26,17 @@
 //! (`classify_eventsource_error`'s `InvalidStatusCode` arm, `HTTP 502 Bad
 //! Gateway: <body>`; Google's and Bedrock's non-success-status arms), which
 //! fail before the first byte of the body is read. A mid-stream error never
-//! carries that prefix, so it is never reclassified here.
+//! carries that prefix, so the status rule never reclassifies one.
+//!
+//! **In-stream error chunks (Day 298, #1374 shape 1).** A flaky OpenRouter
+//! host can answer `200` and then send, as the first SSE chunk, `{"choices":
+//! [],"error":{"code":502,…,"metadata":{"error_type":"provider_unavailable"}}}`.
+//! yoagent's `classify_sse_error_event_redacted` makes that `Api(<chunk
+//! JSON>)`. [`in_stream_transient`] parses it and treats `error.code`
+//! 502/503/504 or `provider_unavailable` as transient, but only when the
+//! proxy in `stream` saw no content-bearing event go to the consumer
+//! ([`delivers_content`]): retrying after shown text would duplicate or lose
+//! it, so that case stays permanent, as before.
 //!
 //! **Which variant.** A 502/504 becomes `Network(msg)`, not `RateLimited`:
 //! `RateLimited` carries no message and prints a bare "Rate limited" (seen on
@@ -83,6 +94,59 @@ pub(crate) fn reclassify(err: ProviderError) -> ProviderError {
             ProviderError::Network(message)
         }
         other => other,
+    }
+}
+
+/// Is `message` (an `Api` error's text) an in-stream error chunk that
+/// reports a transient upstream failure? yoagent's
+/// `classify_sse_error_event_redacted` hands over the raw chunk JSON, e.g.
+/// OpenRouter's `{"choices":[],"error":{"code":502,…,"metadata":
+/// {"error_type":"provider_unavailable"}}}` (#1374 shape 1). Parsed, not
+/// substring-matched: prose that merely mentions "502" is not one. Text
+/// before the first `{` is tolerated in case a prefix is ever added.
+pub(crate) fn in_stream_transient(message: &str) -> bool {
+    let Some(start) = message.find('{') else {
+        return false;
+    };
+    // `find` returns a char boundary, so this slice cannot panic.
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&message[start..]) else {
+        return false;
+    };
+    let Some(error) = value.get("error") else {
+        return false;
+    };
+    let code = match error.get("code") {
+        Some(serde_json::Value::Number(n)) => n.as_u64(),
+        Some(serde_json::Value::String(s)) => s.parse::<u64>().ok(),
+        _ => None,
+    };
+    let unavailable = error
+        .get("metadata")
+        .and_then(|m| m.get("error_type"))
+        .and_then(|t| t.as_str())
+        == Some("provider_unavailable");
+    matches!(code, Some(502..=504)) || unavailable
+}
+
+/// Did this event put part of the reply in front of the consumer? Only
+/// `Start` (an empty placeholder) and `Error` (the failure itself) are
+/// pure markers. `TextDelta`, `ThinkingDelta`, `ToolCallStart`,
+/// `ToolCallDelta`, `ToolCallEnd` and `Done` all count, and so does any
+/// variant a later yoagent adds (`StreamEvent` is `#[non_exhaustive]`),
+/// because retrying after shown text would duplicate or lose it.
+fn delivers_content(event: &StreamEvent) -> bool {
+    !matches!(event, StreamEvent::Start | StreamEvent::Error { .. })
+}
+
+/// [`reclassify`], plus the in-stream rule: an error chunk reporting a
+/// 502/503/504 or `provider_unavailable` becomes retryable, but only when
+/// nothing of this call's reply was `delivered` (#1374 shape 1).
+fn reclassify_call(err: ProviderError, delivered: bool) -> ProviderError {
+    match err {
+        ProviderError::Api(message) if !delivered && in_stream_transient(&message) => {
+            ProviderError::Network(message)
+        }
+        other => reclassify(other),
     }
 }
 
@@ -145,10 +209,28 @@ impl StreamProvider for Transient5xxRetry {
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<Message, ProviderError> {
         let provider = self.resolve(&config)?;
-        provider
-            .stream(config, tx, cancel)
-            .await
-            .map_err(reclassify)
+        // Forward every event through a proxy so we know whether any of
+        // this call's reply reached the consumer before it failed (#1374).
+        let (proxy_tx, mut proxy_rx) = mpsc::unbounded_channel();
+        let call = provider.stream(config, proxy_tx, cancel);
+        tokio::pin!(call);
+        let mut delivered = false;
+        let result = loop {
+            tokio::select! {
+                biased;
+                Some(event) = proxy_rx.recv() => {
+                    delivered |= delivers_content(&event);
+                    let _ = tx.send(event);
+                }
+                result = &mut call => break result,
+            }
+        };
+        // Events sent just before the call returned.
+        while let Ok(event) = proxy_rx.try_recv() {
+            delivered |= delivers_content(&event);
+            let _ = tx.send(event);
+        }
+        result.map_err(|e| reclassify_call(e, delivered))
     }
 
     fn protocol(&self) -> Option<ApiProtocol> {
@@ -297,6 +379,116 @@ mod tests {
         }));
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(!e.is_retryable(), "{e:?}");
+    }
+
+    /// The exact chunk from #1374.
+    const OPENROUTER_502_CHUNK: &str = r#"{"id":"gen-x","object":"chat.completion.chunk","created":1797985602,"model":"unknown","provider":"Cohere","choices":[],"error":{"code":502,"message":"internal server error, this has been reported to our developers.","metadata":{"error_type":"provider_unavailable","provider_code":"500"}}}"#;
+
+    #[test]
+    fn in_stream_classifier_reads_parsed_fields() {
+        assert!(in_stream_transient(OPENROUTER_502_CHUNK));
+        assert!(in_stream_transient(&format!(
+            "prefix: {OPENROUTER_502_CHUNK}"
+        )));
+        for code in ["503", "504", "\"502\""] {
+            let m = format!(r#"{{"error":{{"code":{code},"message":"x"}}}}"#);
+            assert!(in_stream_transient(&m), "{m}");
+        }
+        // provider_unavailable alone (code 500) still counts.
+        assert!(in_stream_transient(
+            r#"{"error":{"code":500,"metadata":{"error_type":"provider_unavailable"}}}"#
+        ));
+        for m in [
+            r#"{"error":{"code":400,"message":"bad request"}}"#,
+            r#"{"error":{"code":500,"message":"internal"}}"#,
+            r#"{"error":{"code":5020}}"#,
+            r#"{"code":502}"#,
+            r#"{"error":{"message":"upstream said 502 provider_unavailable"}}"#,
+            "upstream returned 502 Bad Gateway",
+            "HTTP 400 Bad Request: {\"error\":{\"message\":\"502\"}}",
+            "{not json 502",
+            "",
+        ] {
+            assert!(!in_stream_transient(m), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn in_stream_chunk_retries_only_before_content() {
+        let e = reclassify_call(ProviderError::Api(OPENROUTER_502_CHUNK.into()), false);
+        assert!(matches!(e, ProviderError::Network(_)), "{e:?}");
+        let e = reclassify_call(ProviderError::Api(OPENROUTER_502_CHUNK.into()), true);
+        assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
+        // The plain reclassify (status rule) does not read chunks.
+        let e = reclassify(ProviderError::Api(OPENROUTER_502_CHUNK.into()));
+        assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
+        // The status rule is unchanged whether or not content was delivered.
+        let e = reclassify_call(ProviderError::Api("HTTP 502 Bad Gateway: ".into()), true);
+        assert!(e.is_retryable(), "{e:?}");
+    }
+
+    #[test]
+    fn which_events_count_as_delivered() {
+        assert!(!delivers_content(&StreamEvent::Start));
+        assert!(delivers_content(&StreamEvent::TextDelta {
+            content_index: 0,
+            delta: "par".into(),
+        }));
+        assert!(delivers_content(&StreamEvent::ThinkingDelta {
+            content_index: 0,
+            delta: "hm".into(),
+        }));
+        assert!(delivers_content(&StreamEvent::ToolCallStart {
+            content_index: 0,
+            id: "c".into(),
+            name: "bash".into(),
+        }));
+    }
+
+    /// A provider that streams `events`, then fails with the #1374 chunk.
+    struct StreamsThenFails(Vec<StreamEvent>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for StreamsThenFails {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            for e in &self.0 {
+                let _ = tx.send(e.clone());
+            }
+            Err(ProviderError::Api(OPENROUTER_502_CHUNK.into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn wrapper_forwards_events_and_gates_on_delivery() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = Transient5xxRetry::new(StreamsThenFails(vec![StreamEvent::Start]));
+        let e = p
+            .stream(stream_config(), tx, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(e.is_retryable(), "{e:?}");
+        assert!(matches!(rx.try_recv(), Ok(StreamEvent::Start)));
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = Transient5xxRetry::new(StreamsThenFails(vec![
+            StreamEvent::Start,
+            StreamEvent::TextDelta {
+                content_index: 0,
+                delta: "par".into(),
+            },
+        ]));
+        let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(matches!(rx.try_recv(), Ok(StreamEvent::Start)));
+        assert!(
+            matches!(rx.try_recv(), Ok(StreamEvent::TextDelta { ref delta, .. }) if delta == "par")
+        );
     }
 
     #[test]
