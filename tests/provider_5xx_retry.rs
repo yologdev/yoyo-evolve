@@ -153,6 +153,12 @@ fn run_with(first: String, stream_json: bool) -> Run {
         .env_remove("MODEL")
         .env_remove("PROVIDER")
         .env_remove("YOYO_MODEL")
+        // The 429/503 control rows check yoagent's own per-call retry (two
+        // POSTs and a `providerRetry` event). Since Day 298 (#1374 shape 2)
+        // yoyo waits out 429/503/529 itself first by default; `0` keeps these
+        // rows on the route they name (tests/provider_429_retry.rs covers
+        // the window).
+        .env("YOYO_RATE_LIMIT_WINDOW_SECS", "0")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

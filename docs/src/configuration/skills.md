@@ -242,6 +242,23 @@ YOYO_STREAM_IDLE_TIMEOUT_SECS=0 yoyo     # never cut a silent stream
 
 An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents don't apply this limit yet ([#1374](https://github.com/yologdev/yoyo-evolve/issues/1374)).
 
+### `YOYO_RATE_LIMIT_WINDOW_SECS`
+
+How long yoyo keeps waiting out a provider's rate limit (HTTP 429, and the 503/529 "overloaded" answers, which are treated the same way), in seconds. Default `300`; `0` turns the window off, so a rate limit gets only the short built-in retries (about 7 seconds in total). Each wait uses the provider's `Retry-After` header when it sends one, otherwise a backoff from 2 seconds doubling up to 60, and never runs past the window. Every wait prints one line on stderr:
+
+```
+rate limited by the provider (HTTP 429/503/529): waiting 12s (Retry-After); 48s of 300s window used — YOYO_RATE_LIMIT_WINDOW_SECS changes it
+```
+
+When the window is spent, yoyo says so once and the error takes its normal path (the short built-in retries, then the run ends with the rate-limit error). The window covers one stretch of back-to-back rate limits: a successful reply, or a minute with no rate limit, starts a fresh one. Ctrl-C ends a wait at once.
+
+```bash
+YOYO_RATE_LIMIT_WINDOW_SECS=1800 yoyo -p "..."   # wait up to 30 minutes for a quota to refill
+YOYO_RATE_LIMIT_WINDOW_SECS=0 yoyo -p "..."      # fail fast, as before
+```
+
+An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents don't apply this window yet ([#1374](https://github.com/yologdev/yoyo-evolve/issues/1374)), and with `--output-format stream-json` a wait inside the window appears on stderr only, not as a `providerRetry` event.
+
 ## Error handling
 
 If the skills directory doesn't exist or can't be loaded, yoyo prints a warning and continues without skills:
