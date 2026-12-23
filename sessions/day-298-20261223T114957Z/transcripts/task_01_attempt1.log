@@ -1,0 +1,116 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "idle\|IDLE\|fn stream\|… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,80p src/agent_builder/…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "localhost\|is_loopback…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 40,80p src/agent_builder/… (14ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "localhost\|is_loopback… (42ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,40p src/providers.rs; s… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 55,72p src/agent_builder/… ✓ (36ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 60,72p src/agent_builder/… ✓ (15ms)
+  ▶ read src/agent_builder/transient_5xx.rs:56..76
+  ▶ read src/agent_builder/transient_5xx.rs:196..208
+  ✓ read src/agent_builder/transient_5xx.rs:56..76 (1ms)
+  ✓ read src/agent_builder/transient_5xx.rs:196..208 (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 42.4s (8 ✓)
+
+Now the code. Module doc first, then the type and helper.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder/transient_5xx.rs (1 → 13 lines)
+    //! cut and re-sent; that user raises the limit or sets `0`.
+  + //!
+  + //! **Not by default on a local server (Day 298, #1374 step 4).** A local
+  + //! server (Ollama, llama.cpp, LM Studio, vLLM on the user's own machine or
+  + //! LAN) sends no bytes while it evaluates the prompt, which on a CPU with a
+  + //! long context can take minutes; the 300 s default cut exactly that healthy
+  + //! reply and then re-sent the same long prompt. So when [`IDLE_ENV_VAR`] is
+  + //! unset or blank, a call whose provider is `ollama` or whose `base_url`
+  + //! host is local ([`is_local_endpoint`]: `localhost`, `*.local`, a loopback,
+  + //! private, link-local or unspecified address) has no idle limit, and every
+  + //! other call keeps the 300 s. A value the user sets wins everywhere, local
+  + //! included. The trade: a hung local server waits as it did before #1374,
+  + //! until the user stops it or sets the variable.
+  ▶ edit src/agent_builder/transient_5xx.rs (5 → 97 lines)
+  - fn idle_limit_from_env() -> Option<Duration> {
+  + /// The idle limit as the user left it: set (wins for every call) or not set
+  + /// (the default depends on where the call goes, [`default_idle_limit`]).
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum IdleLimit {
+  +     /// [`IDLE_ENV_VAR`] held a value; `None` = `0`, no limit. An unreadable
+  +     /// value lands here as the 300 s its warning names.
+  +     Set(Option<Duration>),
+  +     /// [`IDLE_ENV_VAR`] unset or blank.
+  +     Default,
+  + }
+  + 
+  + impl IdleLimit {
+  +     /// The limit for one call to `model` (`None` model config → hosted).
+  +     fn for_call(self, model: Option<&yoagent::provider::ModelConfig>) -> Option<Duration> {
+  +         match self {
+  +             IdleLimit::Set(limit) => limit,
+  +             IdleLimit::Default => match model {
+  +                 Some(m) => default_idle_limit(&m.provider, &m.base_url),
+  +                 None => Some(Duration::from_secs(DEFAULT_IDLE_SECS)),
+  ... (79 more lines)
+  ✓ edit src/agent_builder/transient_5xx.rs (1 → 13 lines) (9m 17s)
+    //! cut and re-sent; that user raises the limit or sets `0`.
+  + //!
+  + //! **Not by default on a local server (Day 298, #1374 step 4).** A local
+  + //! server (Ollama, llama.cpp, LM Studio, vLLM on the user's own machine or
+  + //! LAN) sends no bytes while it evaluates the prompt, which on a CPU with a
+  + //! long context can take minutes; the 300 s default cut exactly that healthy
+  + //! reply and then re-sent the same long prompt. So when [`IDLE_ENV_VAR`] is
+  + //! unset or blank, a call whose provider is `ollama` or whose `base_url`
+  ... (5 more lines)
+  ✓ edit src/agent_builder/transient_5xx.rs (5 → 97 lines) (9m 44s)
+  - fn idle_limit_from_env() -> Option<Duration> {
+  + /// The idle limit as the user left it: set (wins for every call) or not set
+  + /// (the default depends on where the call goes, [`default_idle_limit`]).
+  + #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+  + pub(crate) enum IdleLimit {
+  +     /// [`IDLE_ENV_VAR`] held a value; `None` = `0`, no limit. An unreadable
+  +     /// value lands here as the 300 s its warning names.
+  +     Set(Option<Duration>),
+  ... (13 more lines)
+  2 tools completed in 9m 50s (2 ✓)
+
+Now the field and call_once.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (31 lines) ✓ (27ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (65 lines) ✓ (46.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 9s (2 ✓)
+
+Green. Writing the commit message now, then docs.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (39 lines) ✓ (29ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 225,260p docs/src/configu… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (32 lines) ✓ (33ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (8 lines) ✓ (382ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 26.7s (4 ✓)
+
+Now the positive control as one atomic, serial command (mutate → run → restore → run → post).
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && F=src/agent_… (14 lines) ✓ (1m 33s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control failed by name when neutered, passed restored, marker gone. Now the full check suite.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo bu… ✓ (8m 34s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test…
+  (interrupted)
+

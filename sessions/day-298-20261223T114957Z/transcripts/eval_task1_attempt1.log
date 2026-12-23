@@ -1,0 +1,19 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "IDLE_TIMEOUT\|env(" tests… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 120 cargo test --bin yoyo … ✓ (46.1s)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 1s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+• What changed: when YOYO_STREAM_IDLE_TIMEOUT_SECS is unset or blank, a call to a local server now has no idle limit. "Local" means provider ollama, or a base URL whose host is localhost, ends in .local, or is a loopback, private, link-local or 0.0.0.0 address. Hosted providers keep the 300 s default, and a value the user sets wins everywhere, local servers included.
+• Code checks: every new definition (IdleLimit, for_call, default_idle_limit, is_local_endpoint) has a caller in this diff. Both test constructors that build the wrapper by hand were updated for the new field type. Hosts are parsed with the url crate, which yoyo already uses; src/project_base_url.rs has no local-host helper to reuse.
+• Tests: the four idle_limit unit tests pass, including the 25-row table with near-misses like localhost.example.com, 10.example.com and 172.32.0.1. tests/provider_stream_idle.rs already sets the variable to 2 against a 127.0.0.1 stub, so it needed no change and now covers the "set value wins on a local host" case.
+• Docs: the variable's section in docs/src/configuration/skills.md now explains the local default, that a hung local server waits until you stop it, and how to set a limit anyway. The module doc and a dated history entry in docs/architecture/src/agent_builder.rs.md are also updated.
+• Not run: I didn't run the binary against a local server with the variable unset. Without a limit, that run hangs by design, so the unit tests are the evidence for that path.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

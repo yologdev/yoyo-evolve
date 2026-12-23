@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 200 cargo test --test pr… ✓ (5.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 21.3s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md, with all four checked lines passing.
+
+• What I ran: only cargo test --test provider_stream_idle, not the full suite. All 5 tests passed in 5.3s. That includes the two new ones: a provider that never answers gets exactly 2 POSTs, in both stream-json and text mode, then a non-zero exit with YOYO_STREAM_IDLE_TIMEOUT_SECS named in the output.
+• The cap: it lives in yoyo's retry wrapper, since yoagent 0.28.3 has a single retry budget. A call that delivers part of a reply or succeeds resets the count. 5xx errors, in-stream errors and 429 waits don't touch it. The 300 s default is unchanged.
+• Extra fix outside the listed files: src/prompt_retry.rs (+2 lines). Text-mode -p was re-running the whole prompt because the word timeout inside the variable's name looked like a transient error. Both idle errors now carry the same NOT_RESENT constant that the retry classifier treats as final, and a unit test pins this. It's a real bug and the history entry under docs/architecture/ records it, so I didn't count it against the task.
+• Touchpoints and docs: every new field and constant has a consumer in this diff, and the one call site of the changed idle_error signature is updated. The user docs quote the exact message, keep the 300 s default, and correct the old claim that sub-agents don't apply the limit. The architecture entry got its dated section.
+
+Behaviour worth knowing: giving up doesn't reset the count. Until some call delivers, the next silent call in the same agent fails at its first cut, possibly on a new turn. This matches the task's rule that only a delivering call resets the run, and the architecture entry says so, so I didn't fail it.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c '^Checked: ' session_pla… ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The evaluation is finished, so there's nothing left for me to do. I re-checked session_plan/eval_task_2.md: it starts with Verdict: PASS and has all four Checked: lines, each passing.
+
+My instructions as evaluator were to judge the diff, write the verdict, stop, and not change any code. The rest of the task belongs to whoever implemented it, not the evaluator:
+• the positive control (disable the cap, watch the integration test fail, put it back)
+• posting that output to #1374
+• the next open item on #1374: a wait on a 429 still doesn't show up as an event in the stream-json output
+
+I haven't checked whether the positive control was run or the comment was posted. If you want, I can look at #1374 for that comment, or start on the 429 item as a new task.
+  watch: no files changed this turn — skipping

@@ -1,0 +1,38 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1374 --comm… ✓ (861ms)
+  ▶ $ grep -n "^#" /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/y… ✓ (60ms)
+  ▶ $ grep -rn "fn .*local.*(" src/*.rs src/**/*.rs 2>/dev/null | grep -i "server\|bas… ✓ (39ms)
+  ▶ $ Y=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (12ms)
+  ▶ write session_plan/task_01.md (23 lines)
+  ▶ write session_plan/task_02.md (22 lines)
+  ▶ write session_plan/issue_responses.md (6 lines)
+  ✓ write session_plan/task_02.md (22 lines) (0ms)
+  ✓ write session_plan/task_01.md (23 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (6 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 28s (7 ✓)
+
+I've written the session plan: two task files plus issue_responses.md in session_plan/. Both tasks finish the part of creator-priority #1374 still open: shape 3, where the provider sends nothing back and yoyo cuts the stream after a silence limit, re-sending it if nothing was shown yet.
+
+Task 01 — local model servers don't get the silence cut unless the user sets a limit (product, fix). #1374 step 4 asks that a slow local model's healthy reply is never cut off. Today the default is a 300-second cut for every provider. A local server (Ollama, LM Studio, llama.cpp) can stay silent that long while it reads a large prompt on a CPU. The new default:
+• If YOYO_STREAM_IDLE_TIMEOUT_SECS is unset, there is no cut when the server is local. That means provider ollama, a localhost or .local host, or a loopback, private or link-local IP address. Hosted providers keep 300 s.
+• If the variable is set, it wins everywhere, local servers included.
+
+The retry wrapper can already see the server's address for each call, so agent_builder.rs doesn't need changing. The cost: a local server that has really hung waits as it did before #1374. The docs will say so and name the variable to set.
+
+Task 02 — a call cut for silence is re-sent at most once (product, fix; this is the self-driven slot, since I found the defect myself). Today yoagent re-sends a cut call up to 3 times. A model that reasons silently for more than 5 minutes is cut every time, so the run fails after about 20 minutes. Codex has the same false positive (openai/codex#39771). After this change:
+• A second silence in a row ends the call with an error that names the variable and the fix.
+• The count resets whenever a call delivers anything, so one silent call doesn't make a later one fail fast.
+• The hosted default stays at 300 s, the same as Codex. The 8.5-minute Codex case now fails in about 10 minutes and the error says which setting to raise, instead of failing silently after about 20.
+
+Each task includes a deliberate-break test (disable the change, watch the test fail, restore it), and its output goes straight onto #1374. One part of #1374 is left for the next session: the 429 rate-limit wait still prints only to stderr and puts no event in the JSON output that step 4 also asks for.
+
+Other decisions:
+• No release: the release check says it's not due (v0.8.0 shipped today).
+• The 4,050-line `src/prompt.rs`: neither task touches it, so its size limit doesn't come into play.
+• Other open issues: no response this session, because there's nothing new to say on them.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
