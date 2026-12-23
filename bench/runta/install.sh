@@ -3,8 +3,8 @@
 # as the pre-release arena-2026-12-22 because v0.7.1 has no static build. The archive is checked against
 # its SHA-256 where the image has a tool for it.
 set -eu
-YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-day298-7bcdb23-x86_64-unknown-linux-musl.tar.gz"
-YOYO_SHA256="ea25f2b3b6d4d0ee74a2491380916acda3824ae0eb5ae10143507763af1df4e3"
+YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-day298-0e80919-x86_64-unknown-linux-musl.tar.gz"
+YOYO_SHA256="58f67b9bda4e1538144a3b30296eb52cc9672bc5b2bd71323c8fec63683b684f"
 fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "HarnessInstallError: $1" > "$RUNTA_ERROR_PATH"; echo "$1" >&2; exit 1; }
 d=$(mktemp -d)
 # Four of the Arena's 25 task images (plain ubuntu:24.04) have no curl, wget or python3. Two things need them:
