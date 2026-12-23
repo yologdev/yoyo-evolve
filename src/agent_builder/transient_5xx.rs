@@ -71,6 +71,20 @@
 //! that thinks silently for longer than the limit before its first token is
 //! cut and re-sent; that user raises the limit or sets `0`.
 //!
+//! **Re-sent at most once (Day 298, #1374).** Silence that repeats is not
+//! transient: hidden reasoning on a hard prompt is silent for the same reason
+//! on every attempt, so yoagent's 3 re-sends cost 4 idle windows (~20 min at
+//! 300 s) and then failed with no remedy. The wrapper counts idle cuts before
+//! content in a row (`idle_cuts_in_a_row`, one count per wrapper, so per
+//! agent); the second ends the call as a non-retried `Other(..)` saying it
+//! was cut twice and naming [`IDLE_ENV_VAR`]. A call that delivers any of a
+//! reply, or succeeds, resets the count; 5xx, in-stream errors and 429 waits
+//! leave it alone. yoagent has one retry budget for every retryable kind
+//! (`RetryConfig::max_retries`), so the per-kind cap lives here. Both
+//! unretried idle errors carry [`NOT_RESENT`], which yoyo's whole-prompt
+//! retry reads as terminal: before that, `timeout` inside the variable's
+//! own name made text `-p` re-run the prompt up to 5 more times.
+//!
 //! **Not by default on a local server (Day 298, #1374 step 4).** A local
 //! server (Ollama, llama.cpp, LM Studio, vLLM on the user's own machine or
 //! LAN) sends no bytes while it evaluates the prompt, which on a CPU with a
@@ -83,6 +97,7 @@
 //! included. The trade: a hung local server waits as it did before #1374,
 //! until the user stops it or sets the variable.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
@@ -204,6 +219,11 @@ pub(crate) struct Transient5xxRetry {
     rate_limit_window: Option<Duration>,
     /// The current rate-limit episode, shared by yoagent's re-calls.
     episode: std::sync::Mutex<Option<RateLimitEpisode>>,
+    /// Idle cuts before any content in a row, across calls (#1374): the
+    /// second ends the call unretried ([`IDLE_CUTS_BEFORE_GIVING_UP`]).
+    /// Reset by any call that delivers part of a reply or succeeds; 5xx,
+    /// in-stream errors and 429 waits leave it alone.
+    idle_cuts_in_a_row: std::sync::atomic::AtomicU32,
 }
 
 /// The variable that sets the stream idle limit, in whole seconds.
@@ -467,14 +487,38 @@ struct RateLimitEpisode {
     announced_spent: bool,
 }
 
+/// The words both unretried idle errors carry. yoyo's whole-prompt retry
+/// (`prompt_retry::is_retriable_error`) reads them as terminal; without
+/// them it matched `timeout` inside [`IDLE_ENV_VAR`] and re-ran the prompt
+/// up to 5 more times, repeating shown text or another idle window.
+pub(crate) const NOT_RESENT: &str = "not re-sent";
+
+/// How many idle cuts before any content in a row end the call unretried
+/// (#1374). Silence that repeats is not transient (hidden reasoning on a
+/// hard prompt is silent for the same reason each time), so the first cut
+/// is re-sent once and the second stops, instead of yoagent's 3 re-sends
+/// costing a whole idle window each.
+const IDLE_CUTS_BEFORE_GIVING_UP: u32 = 2;
+
 /// The error that ends a call whose stream stayed silent for `limit`:
-/// retryable (`Network`) only if nothing of the reply was `delivered`.
-fn idle_error(limit: Duration, delivered: bool) -> ProviderError {
+/// retryable (`Network`) only if nothing of the reply was `delivered` and
+/// this is not the `cuts_in_a_row`-th silent call in a row that gives up.
+fn idle_error(limit: Duration, delivered: bool, cuts_in_a_row: u32) -> ProviderError {
     let secs = limit.as_secs();
-    if delivered {
+    if !delivered && cuts_in_a_row >= IDLE_CUTS_BEFORE_GIVING_UP {
+        let times = match cuts_in_a_row {
+            2 => "twice".to_string(),
+            n => format!("{n} times"),
+        };
+        ProviderError::Other(format!(
+            "stream idle for {secs}s with no reply, {times} in a row; {NOT_RESENT} again. \
+             The model may be reasoning silently: raise {IDLE_ENV_VAR} or set it to 0 \
+             (no limit)"
+        ))
+    } else if delivered {
         ProviderError::Other(format!(
             "stream went silent for {secs}s after part of the reply arrived \
-             ({IDLE_ENV_VAR}); not re-sent, since that would repeat what was shown"
+             ({IDLE_ENV_VAR}); {NOT_RESENT}, since that would repeat what was shown"
         ))
     } else {
         ProviderError::Network(format!(
@@ -498,6 +542,7 @@ impl Transient5xxRetry {
             idle_limit: idle_limit_from_env(),
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -511,6 +556,7 @@ impl Transient5xxRetry {
             idle_limit: idle_limit_from_env(),
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -554,7 +600,12 @@ impl Transient5xxRetry {
                 () = idle_wait(idle_limit) => {
                     // Dropping `call` on return closes the silent request.
                     let limit = idle_limit.unwrap_or_default();
-                    break Err(idle_error(limit, delivered));
+                    let cuts = if delivered {
+                        0
+                    } else {
+                        self.idle_cuts_in_a_row.fetch_add(1, Ordering::SeqCst) + 1
+                    };
+                    break Err(idle_error(limit, delivered, cuts));
                 }
             }
         };
@@ -562,6 +613,12 @@ impl Transient5xxRetry {
         while let Ok(event) = proxy_rx.try_recv() {
             delivered |= delivers_content(&event);
             let _ = tx.send(event);
+        }
+        // A call that delivered or succeeded breaks the run of silences, so
+        // one silent call in a long session does not make a later one give
+        // up at its first cut.
+        if delivered || result.is_ok() {
+            self.idle_cuts_in_a_row.store(0, Ordering::SeqCst);
         }
         (result, delivered)
     }
@@ -951,13 +1008,13 @@ mod tests {
 
     #[test]
     fn idle_error_retries_only_before_content() {
-        let e = idle_error(Duration::from_secs(7), false);
+        let e = idle_error(Duration::from_secs(7), false, 1);
         assert!(e.is_retryable(), "{e:?}");
         assert_eq!(
             e.to_string(),
             "Network error: stream idle for 7s with no reply (YOYO_STREAM_IDLE_TIMEOUT_SECS)"
         );
-        let e = idle_error(Duration::from_secs(7), true);
+        let e = idle_error(Duration::from_secs(7), true, 0);
         assert!(!e.is_retryable(), "{e:?}");
         assert!(e.to_string().contains("silent for 7s"), "{e}");
         assert!(e.to_string().contains(IDLE_ENV_VAR), "{e}");
@@ -987,6 +1044,7 @@ mod tests {
             idle_limit: IdleLimit::Set(limit),
             rate_limit_window: None,
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -1016,6 +1074,119 @@ mod tests {
         );
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+    }
+
+    #[test]
+    fn a_second_idle_cut_in_a_row_is_not_retried_and_names_the_variable() {
+        let e = idle_error(Duration::from_secs(300), false, 2);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert_eq!(
+            e.to_string(),
+            "stream idle for 300s with no reply, twice in a row; not re-sent again. \
+             The model may be reasoning silently: raise YOYO_STREAM_IDLE_TIMEOUT_SECS \
+             or set it to 0 (no limit)"
+        );
+        let e = idle_error(Duration::from_secs(300), false, 3);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(e.to_string().contains("3 times in a row"), "{e}");
+        // After content the count plays no part: the old message, unretried.
+        let e = idle_error(Duration::from_secs(300), true, 0);
+        assert!(e.to_string().contains("after part of the reply"), "{e}");
+    }
+
+    /// Both unretried idle errors stay unretried at yoyo's whole-prompt
+    /// retry too; the retried one is still transient there.
+    #[test]
+    fn whole_prompt_retry_agrees_with_the_idle_errors() {
+        use crate::prompt_retry::is_retriable_error;
+        let s = Duration::from_secs(300);
+        assert!(!is_retriable_error(&idle_error(s, false, 2).to_string()));
+        assert!(!is_retriable_error(&idle_error(s, true, 0).to_string()));
+        assert!(is_retriable_error(&idle_error(s, false, 1).to_string()));
+    }
+
+    /// What one scripted call does.
+    enum Step {
+        /// Sends nothing and never returns.
+        Silent,
+        /// Sends part of a reply, then never returns.
+        PartThenSilent,
+        /// Answers at once.
+        Answers,
+    }
+
+    /// Plays `Step`s in order, one per call.
+    struct Scripted(std::sync::Mutex<std::collections::VecDeque<Step>>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for Scripted {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            let step = crate::sync_util::lock_or_recover(&self.0).pop_front();
+            match step.expect("more calls than the script has steps") {
+                Step::Answers => Ok(Message::user("ok")),
+                Step::PartThenSilent => {
+                    let _ = tx.send(StreamEvent::TextDelta {
+                        content_index: 0,
+                        delta: "par".into(),
+                    });
+                    std::future::pending().await
+                }
+                Step::Silent => std::future::pending().await,
+            }
+        }
+    }
+
+    /// One wrapper (one agent's), a 50 ms limit; each call's outcome as
+    /// `Ok(())`, or `Err(retryable)`.
+    async fn play(steps: Vec<Step>) -> Vec<Result<(), bool>> {
+        let n = steps.len();
+        let p = Transient5xxRetry {
+            inner: Inner::Fixed(Arc::new(Scripted(std::sync::Mutex::new(steps.into())))),
+            idle_limit: IdleLimit::Set(Some(Duration::from_millis(50))),
+            rate_limit_window: None,
+            episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+        };
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let r = p.stream(stream_config(), tx, cancel).await;
+            out.push(r.map(|_| ()).map_err(|e| e.is_retryable()));
+        }
+        out
+    }
+
+    /// #1374: silent twice in a row, the second is not retried; a call that
+    /// answers or delivers in between resets the run.
+    #[tokio::test]
+    async fn idle_cuts_in_a_row_table() {
+        use Step::*;
+        assert_eq!(play(vec![Silent, Silent]).await, [Err(true), Err(false)]);
+        assert_eq!(
+            play(vec![Silent, Silent, Silent]).await,
+            [Err(true), Err(false), Err(false)]
+        );
+        assert_eq!(
+            play(vec![Silent, Answers, Silent]).await,
+            [Err(true), Ok(()), Err(true)],
+            "a call that answered resets the run"
+        );
+        assert_eq!(
+            play(vec![Silent, PartThenSilent, Silent]).await,
+            [Err(true), Err(false), Err(true)],
+            "a call that delivered part of a reply resets the run"
+        );
+        assert_eq!(
+            play(vec![PartThenSilent, PartThenSilent]).await,
+            [Err(false), Err(false)],
+            "after content: unretried as before, whatever the count"
+        );
     }
 
     /// #1374 step 4: which endpoints get no idle limit by default.
@@ -1178,6 +1349,7 @@ mod tests {
             idle_limit: IdleLimit::Set(None),
             rate_limit_window: window,
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
         };
         (p, calls)
     }

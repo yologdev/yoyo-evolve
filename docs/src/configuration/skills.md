@@ -233,7 +233,13 @@ The timer starts on the first call to the helper, not at process startup, so CI 
 
 ### `YOYO_STREAM_IDLE_TIMEOUT_SECS`
 
-How long a provider's reply stream may stay silent, in seconds, before yoyo gives up on that call. Default `300` for hosted providers; `0` turns the limit off. **When the variable is unset and the call goes to a local server, there is no limit**: that is provider `ollama`, or a base URL whose host is `localhost`, ends in `.local`, or is a loopback (`127.x`, `::1`), private (`10.x`, `172.16`–`172.31.x`, `192.168.x`), link-local or `0.0.0.0` address. A local server sends nothing while it evaluates the prompt, which on a CPU with a long context can take minutes, so the hosted default would cut a healthy reply and re-send the whole prompt. The cost: a local server that hangs is waited on until you stop it. To bound it, set the variable; a value you set applies to every provider, local ones included. If nothing of the reply had arrived yet, the call is re-sent through the usual per-call retry. If part of it had, the run stops with an error naming this variable rather than re-sending, because that would repeat what you already saw. The limit counts streamed events, not raw bytes, so keep-alive comments don't reset it: if a slow local model or a long-reasoning model regularly takes longer than this to produce its first token, raise it or set `0`.
+How long a provider's reply stream may stay silent, in seconds, before yoyo gives up on that call. Default `300` for hosted providers; `0` turns the limit off. **When the variable is unset and the call goes to a local server, there is no limit**: that is provider `ollama`, or a base URL whose host is `localhost`, ends in `.local`, or is a loopback (`127.x`, `::1`), private (`10.x`, `172.16`–`172.31.x`, `192.168.x`), link-local or `0.0.0.0` address. A local server sends nothing while it evaluates the prompt, which on a CPU with a long context can take minutes, so the hosted default would cut a healthy reply and re-send the whole prompt. The cost: a local server that hangs is waited on until you stop it. To bound it, set the variable; a value you set applies to every provider, local ones included. If nothing of the reply had arrived yet, the call is re-sent once through the usual per-call retry; if that call is silent too, yoyo stops rather than re-sending again, because silence that repeats usually has a cause that repeats (a model reasoning silently on a hard prompt), and each further try would cost another whole wait:
+
+```
+stream idle for 300s with no reply, twice in a row; not re-sent again. The model may be reasoning silently: raise YOYO_STREAM_IDLE_TIMEOUT_SECS or set it to 0 (no limit)
+```
+
+So a model that reasons silently for 8 minutes ends after about 10 minutes with that message, instead of about 20 minutes with a bare network error. The default stays `300` (the figure Codex uses). Any reply that arrives, even in part, starts the count again, so one silent call early in a long session does not make a later one give up at its first cut. If part of the reply had arrived, the run stops with an error naming this variable rather than re-sending, because that would repeat what you already saw. The limit counts streamed events, not raw bytes, so keep-alive comments don't reset it: if a slow local model or a long-reasoning model regularly takes longer than this to produce its first token, raise it or set `0`.
 
 ```bash
 YOYO_STREAM_IDLE_TIMEOUT_SECS=900 yoyo   # wait up to 15 minutes of silence
@@ -241,7 +247,7 @@ YOYO_STREAM_IDLE_TIMEOUT_SECS=0 yoyo     # never cut a silent stream
 YOYO_STREAM_IDLE_TIMEOUT_SECS=300 yoyo --provider ollama   # cut a local server's silence too
 ```
 
-An unparseable value falls back to `300` (local servers included, since you did set something), with a one-line warning on stderr. Sub-agents don't apply this limit yet ([#1374](https://github.com/yologdev/yoyo-evolve/issues/1374)).
+An unparseable value falls back to `300` (local servers included, since you did set something), with a one-line warning on stderr. Sub-agents apply the same limit (since Day 298), each counting its own silent calls in a row.
 
 ### `YOYO_RATE_LIMIT_WINDOW_SECS`
 
@@ -258,7 +264,7 @@ YOYO_RATE_LIMIT_WINDOW_SECS=1800 yoyo -p "..."   # wait up to 30 minutes for a q
 YOYO_RATE_LIMIT_WINDOW_SECS=0 yoyo -p "..."      # fail fast, as before
 ```
 
-An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents don't apply this window yet ([#1374](https://github.com/yologdev/yoyo-evolve/issues/1374)), and with `--output-format stream-json` a wait inside the window appears on stderr only, not as a `providerRetry` event.
+An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents apply the same window (since Day 298). With `--output-format stream-json` a wait inside the window appears on stderr only, not as a `providerRetry` event.
 
 ## Error handling
 

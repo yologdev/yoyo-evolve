@@ -80,7 +80,7 @@ fn read_request(stream: &TcpStream) -> bool {
 /// a minute (far past the 2 s limit, and past the test's own bound); later
 /// POSTs get "pong". Each connection is served on its own thread, so the
 /// held one does not block the retry.
-fn start_stub(first_body: &'static str) -> (u16, Arc<AtomicUsize>) {
+fn start_stub(first_body: &'static str, silent_posts: usize) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(AtomicUsize::new(0));
@@ -96,7 +96,7 @@ fn start_stub(first_body: &'static str) -> (u16, Arc<AtomicUsize>) {
                     );
                     return;
                 }
-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                if counter.fetch_add(1, Ordering::SeqCst) < silent_posts {
                     let _ = stream.write_all(SILENT_HEADERS.as_bytes());
                     let _ = stream.write_all(first_body.as_bytes());
                     let _ = stream.flush();
@@ -126,12 +126,23 @@ struct Run {
 const RUN_BOUND: Duration = Duration::from_secs(30);
 
 fn run(first_body: &'static str, stream_json: bool) -> Run {
+    run_with(first_body, stream_json, 1, "2")
+}
+
+/// [`run`], with the first `silent_posts` POSTs held silent and the idle
+/// limit set to `idle_secs`.
+fn run_with(
+    first_body: &'static str,
+    stream_json: bool,
+    silent_posts: usize,
+    idle_secs: &str,
+) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&proj).unwrap();
-    let (port, posts) = start_stub(first_body);
+    let (port, posts) = start_stub(first_body, silent_posts);
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
     for (name, _) in std::env::vars() {
@@ -157,7 +168,7 @@ fn run(first_body: &'static str, stream_json: bool) -> Run {
         .args(["-p", "x"])
         .current_dir(&proj)
         .env("OPENAI_API_KEY", "sk-dummy-test-key")
-        .env("YOYO_STREAM_IDLE_TIMEOUT_SECS", "2")
+        .env("YOYO_STREAM_IDLE_TIMEOUT_SECS", idle_secs)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -266,4 +277,42 @@ fn stream_json_does_not_resend_a_stream_silent_after_content() {
         all.contains("silent for 2s") && all.contains("YOYO_STREAM_IDLE_TIMEOUT_SECS"),
         "the failure names the idle limit: {d}"
     );
+}
+
+/// #1374: a provider that stays silent on EVERY call (hidden reasoning on a
+/// hard prompt is silent for the same reason each time). The first cut is
+/// re-sent; the second in a row ends the call, not retried, with an error
+/// that names the variable. Before Day 298 yoagent re-sent it 3 times: 4
+/// POSTs, each costing a whole idle window.
+#[test]
+fn stream_json_gives_up_after_a_second_silent_call_in_a_row() {
+    let r = run_with("", true, usize::MAX, "1");
+    let d = describe(&r);
+    assert_eq!(
+        r.posts, 2,
+        "one silent call, re-sent once, then given up: {d}"
+    );
+    assert_ne!(r.code, Some(0), "{d}");
+    let all = format!("{}{}", r.stdout, r.stderr);
+    assert!(
+        all.contains("YOYO_STREAM_IDLE_TIMEOUT_SECS") && all.contains("twice in a row"),
+        "the failure names the variable and says it was cut twice: {d}"
+    );
+    assert!(
+        r.elapsed >= Duration::from_secs(2),
+        "finished before two 1 s limits could have fired: {d}"
+    );
+}
+
+/// Text `-p` gives up at the same place: yoyo's whole-prompt retry used to
+/// read `timeout` inside the variable's name as transient and re-run the
+/// prompt (`retrying (attempt 2/6`), one more idle window each.
+#[test]
+fn text_mode_gives_up_after_a_second_silent_call_in_a_row() {
+    let r = run_with("", false, usize::MAX, "1");
+    let d = describe(&r);
+    assert_eq!(r.posts, 2, "{d}");
+    assert_ne!(r.code, Some(0), "{d}");
+    assert!(!r.stderr.contains("retrying (attempt 2/"), "{d}");
+    assert!(r.stderr.contains("YOYO_STREAM_IDLE_TIMEOUT_SECS"), "{d}");
 }

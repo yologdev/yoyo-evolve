@@ -412,6 +412,8 @@ pub fn is_retriable_error(error_msg: &str) -> bool {
         "budget exceeded",
         "quota exceeded",
         "payment required",
+        // The idle cut's own "do not re-send" (its text names a *_TIMEOUT_* var)
+        crate::agent_builder::transient_5xx::NOT_RESENT,
     ];
     for keyword in &non_retriable {
         if lower.contains(keyword) {
