@@ -131,6 +131,17 @@ fn run_with(first: String, stream_json: bool) -> Run {
 /// Run `yoyo -p x` against an already-started stub. `max_turns` of `None`
 /// leaves yoyo's default (a sub-agent round trip needs more than one turn).
 fn run_stub(stub: (u16, Arc<AtomicUsize>), stream_json: bool, max_turns: Option<&str>) -> Run {
+    run_stub_window(stub, stream_json, max_turns, "0")
+}
+
+/// [`run_stub`] with `YOYO_RATE_LIMIT_WINDOW_SECS` set to `window` (the
+/// other rows pin `0`; the 429 notice row needs yoyo's wait switched on).
+fn run_stub_window(
+    stub: (u16, Arc<AtomicUsize>),
+    stream_json: bool,
+    max_turns: Option<&str>,
+    window: &str,
+) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
@@ -175,7 +186,7 @@ fn run_stub(stub: (u16, Arc<AtomicUsize>), stream_json: bool, max_turns: Option<
         // yoyo waits out 429/503/529 itself first by default; `0` keeps these
         // rows on the route they name (tests/provider_429_retry.rs covers
         // the window).
-        .env("YOYO_RATE_LIMIT_WINDOW_SECS", "0")
+        .env("YOYO_RATE_LIMIT_WINDOW_SECS", window)
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -281,6 +292,60 @@ fn text_mode_retries_a_pre_stream_502_per_call() {
         !r.stderr.contains("retrying (attempt 2/"),
         "the 502 went through the whole-prompt retry, not the per-call one: {d}"
     );
+}
+
+// ---- #1365: text mode says on stderr that a call is being retried (Day 298) ----
+
+/// The stderr lines that announce a wait before re-sending: yoyo's per-call
+/// retry notice and the rate-limit wrapper's own wait line.
+fn wait_lines(r: &Run) -> Vec<&str> {
+    r.stderr
+        .lines()
+        .filter(|l| l.contains("retrying in ") || l.contains("rate limited by the provider"))
+        .collect()
+}
+
+/// Text `-p`: yoagent's per-call retry of a 502 prints ONE stderr line that
+/// names the status, the wait and the attempt, so a slow run does not look
+/// hung. Before the fix that wait was silent (stream-json had its event,
+/// text mode nothing). The notice must not reach stdout, which scripts read.
+#[test]
+fn text_mode_says_on_stderr_that_a_502_is_being_retried() {
+    let r = run("502 Bad Gateway", false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    let lines = wait_lines(&r);
+    assert_eq!(lines.len(), 1, "exactly one retry line on stderr: {d}");
+    let line = lines[0];
+    assert!(line.contains("HTTP 502"), "names the status: {d}");
+    assert!(
+        line.contains("retrying in ") && line.contains("s (attempt 1 of "),
+        "names the wait and the attempt: {d}"
+    );
+    assert_eq!(
+        r.stdout.trim(),
+        "pong",
+        "stdout carries only the reply: {d}"
+    );
+}
+
+/// Near-miss: a 429 with yoyo's rate-limit wait on (the default) is waited
+/// out by the wrapper, which already prints its own line. The new notice
+/// must not add a second one for the same wait.
+#[test]
+fn text_mode_prints_one_wait_line_for_a_429() {
+    let r = run_stub_window(
+        start_stub(status_response("429 Too Many Requests")),
+        false,
+        Some("1"),
+        "30",
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    assert_eq!(wait_lines(&r).len(), 1, "one wait line, not two: {d}");
+    assert_eq!(r.stdout.trim(), "pong", "{d}");
 }
 
 /// Near-miss: a 400 is the server rejecting this request, every time. It

@@ -1226,9 +1226,12 @@ async fn handle_prompt_events(
                     // #991: behind the retry-safe gate the retried attempt never
                     // reached stdout (nor `collected_text`), so there is nothing
                     // to abort for and nothing to truncate.
-                    AgentEvent::ProviderRetry { error, .. } => {
+                    AgentEvent::ProviderRetry { error, attempt, max_attempts, delay_ms, .. } => {
                         if !gate.is_filtering() && state.handle_provider_retry(&error) {
                             agent.abort();
+                        } else { // #1365: say the wait on stderr (even quiet, as the 429 wait does)
+                            if let Some(s) = state.spinner.take() { s.stop(); }
+                            eprintln!("{DIM}  {}{RESET}", crate::prompt_retry::provider_retry_notice(&error, attempt, max_attempts, delay_ms, is_plain_output()));
                         }
                     }
                     AgentEvent::MessageEnd { .. }
