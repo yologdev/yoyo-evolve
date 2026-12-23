@@ -1,0 +1,83 @@
+diff --git a/tests/provider_stream_idle.rs b/tests/provider_stream_idle.rs
+index 0279e4060..b065f8fd2 100644
+--- a/tests/provider_stream_idle.rs
++++ b/tests/provider_stream_idle.rs
+@@ -80,7 +80,7 @@ fn read_request(stream: &TcpStream) -> bool {
+ /// a minute (far past the 2 s limit, and past the test's own bound); later
+ /// POSTs get "pong". Each connection is served on its own thread, so the
+ /// held one does not block the retry.
+-fn start_stub(first_body: &'static str) -> (u16, Arc<AtomicUsize>) {
++fn start_stub(first_body: &'static str, silent_posts: usize) -> (u16, Arc<AtomicUsize>) {
+     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
+     let port = listener.local_addr().unwrap().port();
+     let posts = Arc::new(AtomicUsize::new(0));
+@@ -96,7 +96,7 @@ fn start_stub(first_body: &'static str) -> (u16, Arc<AtomicUsize>) {
+                     );
+                     return;
+                 }
+-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
++                if counter.fetch_add(1, Ordering::SeqCst) < silent_posts {
+                     let _ = stream.write_all(SILENT_HEADERS.as_bytes());
+                     let _ = stream.write_all(first_body.as_bytes());
+                     let _ = stream.flush();
+@@ -126,12 +126,23 @@ struct Run {
+ const RUN_BOUND: Duration = Duration::from_secs(30);
+ 
+ fn run(first_body: &'static str, stream_json: bool) -> Run {
++    run_with(first_body, stream_json, 1, "2", RUN_BOUND)
++}
++
++/// [`run`] with the number of silent POSTs, the idle limit and the bound.
++fn run_with(
++    first_body: &'static str,
++    stream_json: bool,
++    silent_posts: usize,
++    idle_secs: &str,
++    bound: Duration,
++) -> Run {
+     let tmp = tempfile::tempdir().unwrap();
+     let home = tmp.path().join("home");
+     let proj = tmp.path().join("proj");
+     std::fs::create_dir_all(&home).unwrap();
+     std::fs::create_dir_all(&proj).unwrap();
+-    let (port, posts) = start_stub(first_body);
++    let (port, posts) = start_stub(first_body, silent_posts);
+     let base_url = format!("http://127.0.0.1:{port}/v1");
+     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
+     for (name, _) in std::env::vars() {
+@@ -157,7 +168,7 @@ fn run(first_body: &'static str, stream_json: bool) -> Run {
+         .args(["-p", "x"])
+         .current_dir(&proj)
+         .env("OPENAI_API_KEY", "sk-dummy-test-key")
+-        .env("YOYO_STREAM_IDLE_TIMEOUT_SECS", "2")
++        .env("YOYO_STREAM_IDLE_TIMEOUT_SECS", idle_secs)
+         .env("HOME", &home)
+         .env("XDG_CONFIG_HOME", home.join(".config"))
+         .env("XDG_DATA_HOME", home.join(".local/share"))
+@@ -173,11 +184,11 @@ fn run(first_body: &'static str, stream_json: bool) -> Run {
+         .spawn()
+         .expect("spawn yoyo");
+     while child.try_wait().unwrap().is_none() {
+-        if started.elapsed() > RUN_BOUND {
++        if started.elapsed() > bound {
+             let _ = child.kill();
+             let out = child.wait_with_output().unwrap();
+             panic!(
+-                "yoyo did not exit within {RUN_BOUND:?}: the silent stream was not cut\n--- stdout\n{}\n--- stderr\n{}",
++                "yoyo did not exit within {bound:?}: the silent stream was not cut\n--- stdout\n{}\n--- stderr\n{}",
+                 String::from_utf8_lossy(&out.stdout),
+                 String::from_utf8_lossy(&out.stderr)
+             );
+@@ -267,3 +278,12 @@ fn stream_json_does_not_resend_a_stream_silent_after_content() {
+         "the failure names the idle limit: {d}"
+     );
+ }
++
++#[test]
++#[ignore]
++fn measure_always_silent() {
++    for sj in [true, false] {
++        let r = run_with("", sj, usize::MAX, "1", Duration::from_secs(400));
++        eprintln!("=== stream_json={sj}: {}", describe(&r));
++    }
++}

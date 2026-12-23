@@ -1,0 +1,44 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --stat -3 | head -50 && … ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short; gh issue vie… ✓ (37ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1374 --json commen… ✓ (438ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 5.8s (3 ✓)
+
+Everything is committed and both comments are on #1374. I'll run the gate checks once to confirm the tree is green.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (5.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bins transient_5xx … ✓ (622ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (6m 26s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (6m 43s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 13m 28s (4 ✓)
+
+Task 1 (#1374 shape 3) was already committed as 8048b94bb before the interruption. I re-ran the checks on that commit and they pass, so nothing new needed committing.
+
+What shipped: if a provider sends the 200 and headers and then goes silent, the call no longer waits forever. The check lives in Transient5xxRetry (src/agent_builder/transient_5xx.rs), the wrapper the shape‑1 fix put around every main-agent provider.
+• Setting: YOYO_STREAM_IDLE_TIMEOUT_SECS. The default is 300 seconds (5 minutes), the same limit Codex and Claude Code use. 0 turns it off. A value that can't be read falls back to 300 with one warning on stderr.
+• Silent before any reply text: the call ends as a Network error, so yoagent's existing per-call retry sends it again. The providerRetry event names the limit.
+• Silent after some text arrived: the call ends with an error that names the limit and is not retried, because sending it again would repeat or lose text already shown.
+
+Checks run now:
+• cargo fmt --check and clippy -D warnings are clean.
+• Full cargo test: 73 test binaries, 8292 passed, 0 failed. That includes tests/provider_stream_idle.rs (3 of 3, about 3 seconds) and the 15 unit tests in transient_5xx.
+• tests/neutered_guards.rs passes, so no sabotage marker is left in the tree.
+
+Positive control (from the commit body; I did not re-run it this session): with the idle check disabled, stream_json_retries_a_silent_stream_before_any_content failed by name at the 30-second limit. Restored, all 3 tests passed.
+
+#1374: the layer-finding comment (04:09Z) and the landed-and-control comment (04:35Z) are both posted. The commit says "Part of #1374 (not closing)".
+
+Known limits, written in the commit and on the ticket:
+• The timer counts silence between yoagent events, not between bytes. SSE keep-alive comments don't reset it, so a model that thinks silently for longer than the limit before its first token gets cut off and re-sent. Raising the limit or setting it to 0 avoids that.
+• Shape 2 (the 429 retry window) is still open.
+• Sub-agents (src/tools.rs) still have no retry wrapper, for either shape 1 or shape 3.
+  watch: no files changed this turn — skipping

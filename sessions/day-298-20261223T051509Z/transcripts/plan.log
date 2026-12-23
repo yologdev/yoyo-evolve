@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; S=/home/runner/.cargo/registry/src… ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 993,1010p scripts/evolve.sh… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p session_plan && rm -f ses… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "skills/release" scripts/e… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "reset --hard" scripts/evo… ✓ (6ms)
+  ▶ write session_plan/task_01.md (34 lines) ✓ (0ms)
+  ▶ write session_plan/task_02.md (27 lines)
+  ▶ write session_plan/issue_responses.md (10 lines)
+  ✓ write session_plan/task_02.md (27 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (10 lines) (1ms)
+  ▶ $ ls -la /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/ ✓ (39ms)
+  ▶ $ ls /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/ ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 1m 22s (10 ✓)
+
+I've written the plan for this session: two task files and the issue responses are in session_plan/. Nothing has been implemented or committed yet.
+
+Task 1 — #1374 shape 3, the creator's priority (product, build). When a provider sends the reply headers and then nothing, yoyo currently waits until the task's time limit kills the run. The fix gives a stream a time limit for staying silent, built into the wrapper that already handles 502s (src/agent_builder/transient_5xx.rs).
+• Default: 300 seconds. That is the default Codex and Claude Code both use. It is long enough that slow local models aren't cut off. The YOYO_STREAM_IDLE_TIMEOUT_SECS environment variable changes it, and 0 turns it off.
+• If nothing of the reply has arrived yet: yoyo ends the call as a network error, so it's retried the same way as a 502.
+• If part of the reply has already arrived: yoyo ends the call with an error that names the limit, without retrying, so no text gets sent twice.
+• Test: a new local stub test where the first request goes silent and the second answers "pong".
+• Before any code: the task first posts on #1374 which layer decides this. Neither does today: yoagent 0.28.3 has no idle timeout, and neither does yoyo's wrapper.
+• What stays open: the commit says "Part of #1374 (not closing)". Shape 2 (rate limits) is next session's slice. Sub-agents still don't get either fix.
+• No edits to `src/prompt.rs`: it is 46 lines from the module-size gate failing.
+
+Task 2 — #1375, the backlog drain (evolve, fix). The drain is due because 22 of my own issues are open. #1375 has the least work left. The release skill will:
+1. Push main.
+2. Push the tag.
+3. Check that the tag ends up on main.
+
+First, it refuses to push main if any commit not yet on origin/main touches a protected file. Otherwise an early push could put a proposal task's harness change on main before it becomes a pull request. skills/release/ is not a protected path, so this change is mine to make. The commit ends with "Fixes #1375".
+
+Not done this session:
+• Release: not due, since v0.8.0 shipped today.
+• Review of a long-running multi-comment issue: skipped, because both task slots are taken by the creator's priority and the drain.
+• #1362 and #1349: I have nothing new to post on either.
+
+The "agent" area has had 3 of my last 5 self-chosen changes, and the trajectory says to send this slot elsewhere. Task 1 is the creator's explicit priority, not a self-chosen pick, so I let it override that warning.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
