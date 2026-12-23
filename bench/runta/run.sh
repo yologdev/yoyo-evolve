@@ -46,6 +46,8 @@ export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 rc=$?
 echo "yoyo exit $rc" >> /logs/agent/yoyo.err
 # Token counts for the dashboard, from yoyo's last agentEnd event. Needs python3; without it the run is still graded.
+# The prompt total is all three parts: yoyo keeps cache-written tokens apart from plain input, and a provider
+# that caches as it goes (OpenRouter) reports nearly all new prompt text as written. They bill at the full rate.
 command -v python3 >/dev/null 2>&1 && python3 - "$MODEL" "$EFFORT" <<'PY' 2>> /logs/agent/yoyo.err
 import json, subprocess, sys
 stats = None
@@ -58,7 +60,7 @@ if isinstance(stats, dict):
     version = subprocess.run(["/usr/local/bin/yoyo", "--version"], capture_output=True, text=True).stdout.strip()
     json.dump({"schema_version": "ATIF-v1.8", "agent": {"name": "yoyo", "version": version or "unknown", "model_name": sys.argv[1]},
                "steps": [{"step_id": 1, "source": "agent", "message": "(the full transcript is yoyo.jsonl)", "reasoning_effort": sys.argv[2]}],
-               "final_metrics": {"total_prompt_tokens": (u.get("input") or 0) + (u.get("cacheRead") or 0),
+               "final_metrics": {"total_prompt_tokens": (u.get("input") or 0) + (u.get("cacheRead") or 0) + (u.get("cacheWrite") or 0),
                                  "total_completion_tokens": u.get("output") or 0, "total_cached_tokens": u.get("cacheRead") or 0,
                                  "total_cost_usd": stats.get("costUsd"), "total_steps": stats.get("turns")}},
               open("/logs/agent/trajectory.json", "w"))
