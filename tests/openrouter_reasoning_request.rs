@@ -1,0 +1,266 @@
+//! #1369 at the wire: `--thinking` through `--provider openrouter`.
+//!
+//! yoagent 0.28.3's `OpenAiCompat::openrouter()` leaves
+//! `supports_reasoning_effort` false, so before this fix `--thinking high` on
+//! OpenRouter sent no reasoning field at all, silently. OpenRouter's chat
+//! completions API takes a top-level `reasoning_effort` (shorthand for
+//! `reasoning.effort`), so yoyo now sends it.
+//!
+//! Rows, each for a Claude id and a non-Claude id:
+//! (a) `--thinking high` -> `"reasoning_effort": "high"` goes out.
+//! (b) `--thinking medium` / `low` -> the same level goes out (not a constant).
+//! (c) `--thinking off` -> NO reasoning field at all: some routed models make
+//!     reasoning mandatory and reject `none`, so off means "say nothing".
+//! (d) `--thinking max` -> `high`: yoyo folds max to High, and yoagent's
+//!     default ceiling keeps `xhigh`/`max` off the wire.
+//!
+//! Row (c) is the control for (a): the stub parses the same body, so a field
+//! that is never sent shows up as a missing key, not as a parse miss.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A minimal Chat Completions SSE reply ending with `finish_reason`.
+fn sse_reply(finish_reason: &str) -> String {
+    format!(
+        "data: {{\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":\"ok\"}},\"finish_reason\":null}}]}}\n\n\
+data: {{\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"{finish_reason}\"}}],\"usage\":{{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}}}\n\n\
+data: [DONE]\n\n"
+    )
+}
+
+/// A stub on 127.0.0.1:0 that records every POST body and answers each with
+/// [`sse_reply`] ending in `finish_reason`.
+fn start_capturing_stub(finish_reason: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
+    let port = listener.local_addr().unwrap().port();
+    let posts = Arc::new(Mutex::new(Vec::new()));
+    let store = Arc::clone(&posts);
+    let reply = sse_reply(finish_reason);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let Ok(clone) = stream.try_clone() else {
+                continue;
+            };
+            let mut reader = BufReader::new(clone);
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                continue;
+            }
+            let mut content_length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let trimmed = line.trim_end();
+                if trimmed.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = trimmed.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut body = vec![0u8; content_length];
+            let _ = reader.read_exact(&mut body);
+            if request_line.starts_with("POST") {
+                store
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&body).into_owned());
+            }
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                reply.len(),
+                reply
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (port, posts)
+}
+
+/// A request body with `messages` and `tools` dropped, so a failure shows the
+/// fields under test and not the whole system prompt.
+fn without_prompt(body: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(mut map)) => {
+            map.remove("messages");
+            map.remove("tools");
+            serde_json::Value::Object(map).to_string()
+        }
+        _ => body.to_string(),
+    }
+}
+
+struct Run {
+    posts: Vec<String>,
+    stderr: String,
+    exit: Option<i32>,
+}
+
+impl Run {
+    fn ctx(&self) -> String {
+        format!(
+            "posts={} exit={:?}\nstderr:\n{}\nrequests:\n{}",
+            self.posts.len(),
+            self.exit,
+            self.stderr,
+            self.posts
+                .iter()
+                .map(|b| without_prompt(b))
+                .collect::<Vec<_>>()
+                .join("\n---\n")
+        )
+    }
+
+    /// The first request body, parsed, checked to be Chat Completions.
+    fn body(&self) -> serde_json::Value {
+        let ctx = self.ctx();
+        let body = self
+            .posts
+            .first()
+            .unwrap_or_else(|| panic!("yoyo never reached the stub\n{ctx}"));
+        let req: serde_json::Value = serde_json::from_str(body)
+            .unwrap_or_else(|e| panic!("request body is not JSON ({e})\n{ctx}"));
+        assert!(
+            req["messages"].is_array(),
+            "request body has no `messages`; not a Chat Completions body\n{ctx}"
+        );
+        req
+    }
+}
+
+/// A Claude id (takes the anthropic preset) and a non-Claude id (takes the
+/// routed DeepSeek preset): two different branches of the openrouter arm.
+const MODELS: [&str; 2] = [
+    "anthropic/claude-sonnet-4.6",
+    "deepseek/deepseek-v4.1-flash",
+];
+
+fn run_openrouter(model: &str, thinking: &str) -> Run {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let (port, posts) = start_capturing_stub("stop");
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+    let args = [
+        "--provider",
+        "openrouter",
+        "--model",
+        model,
+        "--base-url",
+        &base_url,
+        "--thinking",
+        thinking,
+        "--max-turns",
+        "1",
+        "-p",
+        "hi",
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yoyo"))
+        .args(args)
+        .current_dir(&proj)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("OPENROUTER_API_KEY", "dummy-test-key")
+        .env_remove("API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("DEEPSEEK_API_KEY")
+        .env_remove("MODEL")
+        .env_remove("PROVIDER")
+        .env_remove("YOYO_AUDIT")
+        .env_remove("YOYO_RESTRICTED")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn yoyo");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().unwrap();
+    let posts = posts.lock().unwrap().clone();
+    Run {
+        posts,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        exit: out.status.code(),
+    }
+}
+
+fn assert_effort(model: &str, thinking: &str, expected: &str) {
+    let run = run_openrouter(model, thinking);
+    let body = run.body();
+    assert_eq!(
+        body.get("reasoning_effort"),
+        Some(&serde_json::json!(expected)),
+        "{model} --thinking {thinking} did not send reasoning_effort={expected}\n{}",
+        run.ctx()
+    );
+    assert!(
+        body.get("reasoning").is_none(),
+        "{model}: both `reasoning` and `reasoning_effort` went out\n{}",
+        run.ctx()
+    );
+}
+
+/// Row (a).
+#[test]
+fn thinking_high_reaches_openrouter_as_reasoning_effort() {
+    for model in MODELS {
+        assert_effort(model, "high", "high");
+    }
+}
+
+/// Row (b): the level is carried, not a constant.
+#[test]
+fn thinking_medium_and_low_reach_openrouter_as_themselves() {
+    for model in MODELS {
+        assert_effort(model, "medium", "medium");
+        assert_effort(model, "low", "low");
+    }
+}
+
+/// Row (c): off sends no reasoning field of either spelling.
+#[test]
+fn thinking_off_sends_no_reasoning_field_to_openrouter() {
+    for model in MODELS {
+        let run = run_openrouter(model, "off");
+        let body = run.body();
+        for key in ["reasoning_effort", "reasoning", "thinking"] {
+            assert!(
+                body.get(key).is_none(),
+                "{model} --thinking off sent `{key}`\n{}",
+                run.ctx()
+            );
+        }
+    }
+}
+
+/// Row (d): max folds to high; xhigh/max never reach the wire.
+#[test]
+fn thinking_max_reaches_openrouter_as_high() {
+    for model in MODELS {
+        assert_effort(model, "max", "high");
+    }
+}

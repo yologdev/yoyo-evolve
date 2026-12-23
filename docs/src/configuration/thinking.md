@@ -26,6 +26,8 @@ Levels are case-insensitive: `HIGH`, `High`, and `high` all work.
 
 If you provide an unrecognized level, yoyo defaults to `medium` with a warning.
 
+On OpenRouter (`--provider openrouter`), the level goes out as OpenRouter's `reasoning_effort` field (`low`, `medium` or `high`) for every routed model; `off` sends no reasoning field at all, leaving the choice to OpenRouter and the model. Before #1369 OpenRouter received no level at all.
+
 ## When to use it
 
 - **Complex debugging** — use `high` when the bug is subtle

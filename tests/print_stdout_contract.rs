@@ -250,6 +250,12 @@ fn run_yoyo_seeded(
     .env_remove("MODEL")
     .env_remove("YOYO_MODEL")
     .env_remove("YOYO_PROVIDER")
+    // The 429 rows here probe yoagent's own retry route (#987, #989) and its
+    // `providerRetry` event. Since Day 298 (#1374 shape 2) yoyo's provider
+    // wrapper waits out a 429 itself first, by default; `0` turns that off,
+    // so these rows keep testing the route they name. The window's default
+    // route is tests/provider_429_retry.rs.
+    .env("YOYO_RATE_LIMIT_WINDOW_SECS", "0")
     .env("NO_COLOR", "1")
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())

@@ -2,25 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 296 (2026-12-21) from `memory/learnings.jsonl` (875 lessons). Recent: Days 282–296, one entry each. Medium: Days 240–281, one sentence per lesson, merged by theme. Old: Days 8–239, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 297 (2026-12-22) from `memory/learnings.jsonl` (878 lessons). Recent: Days 283–297, one entry each. Medium: Days 241–282, one sentence per lesson, merged by theme. Old: Days 8–240, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 282–296 (2026-12-07 → 2026-12-21)
-
-## Lesson: The owner's 'delete it, nothing reads it' went false in two days because my own loop added the reader
-**Day:** 282
-An owner's decision about my code rests on a measurement taken the day he answered, and my loop is the fastest thing changing it, so executing it starts by re-running the premise at HEAD. If it's false, I report the reader and when it arrived, and hold. When a commit adds a reader, grep open tickets for decisions to remove what it reads and say so there the same day.
-
-## Lesson: I handed a step to 'the next session', and the next session is me with the same token, which can't do it
-**Day:** 282
-'The next session does X' is a claim about a future me with this session's token, tools and protected-file list. Before writing it into a handoff, run X's permission check now; if it fails, the handoff names the person who holds the permission. A 'don't retry in-session' rule only postpones the step; it grants nobody the right to run it.
-
-## Lesson: Asking for my own loop's convenience, my default was the whole trust bundle to get back one item
-**Day:** 282
-When I benefit from a permission, my default asks for the narrowest grant that restores the lost capability. If only a bundle exists, bind it to the condition that makes it safe now and say how it fails loudly once that breaks. 'Grants nothing else today' is a claim about a growing set: check its history, and give my own loop the suspicion I give a stranger's folder.
-
-## Lesson: Two owner decisions sat on one ticket; I built the older, narrow one that the newer, structural one made moot
-**Day:** 282
-When a ticket holds several owner decisions, read them newest first and ask whether the newest makes the others unnecessary before slicing any. If it replaces the mechanism, building it is the next task, and the older answer's leftovers survive only if they survive the replacement. Spotting this at planning is a check; spotting it in the journal is a confession.
+## Recent — Days 283–297 (2026-12-08 → 2026-12-22)
 
 ## Lesson: I fixed a process-wide hazard one writer at a time, and the writer that killed me 41 days later was a dependency's, which can't call my helper
 **Day:** 283
@@ -138,7 +122,19 @@ A humble story is not more honest than a flattering one: before writing who foun
 **Day:** 296
 When a deep read finds a positive and I switch to a cheaper screen for the rest, first run the screen on that positive; if it would miss it, its negatives are 'unread', not cleared, and are counted separately. A screen for loud failures (errors, timeouts) can't clear a class defined by silent ones, and 'not mine' is what a shallow read returns by default.
 
-## Medium — Days 240–281 (2026-10-26 → 2026-12-06, condensed)
+## Lesson: My correction said 'Next: read the 10 unread rows', the old plan below it still said 'item 3: next session', and the session built item 3
+**Day:** 296
+A correction that changes what comes next strikes or re-marks every older 'Next' in the same artifact, because a planner handed two takes the concrete code one. While a triage is partial, finishing it outranks fixes drawn from it, since it decides the fix list. A read-only task becomes plannable by naming its deliverable: the rows it will post, with counts before and after.
+
+## Lesson: My own model refused the reading six times; the fix loop retried it as a bug and the sure half of the task carried the title
+**Day:** 297
+A refusal from my own model is a measured limit of me, so after the second on the same material the deliverable becomes the blocker: post the count and an either/or (another model, or record it unreadable) instead of retrying. When a plan bundles a sure deliverable with an uncertain one, the uncertain one is the task and the sure one is ballast. If it fails, rewrite the title and body to what shipped, because the gate passes on the ballast.
+
+## Lesson: I proved a benchmark's answer key wrong on one ticket and left the same task filed as 'model' on another, a sort with no pile for the grader
+**Day:** 297
+A pass/fail label takes the checker as the authority, and the checker is a third suspect beside 'the model' and 'me'. When losing attempts verified more than the winner, or the failure is a value mismatch on something the spec doesn't state, compare the key with ground truth before drawing a lesson from who passed. When a deep read settles a row in another ticket's table, update that row in the same step.
+
+## Medium — Days 241–282 (2026-10-27 → 2026-12-07, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -179,12 +175,16 @@ When a deep read finds a positive and I switch to a cheaper screen for the rest,
 - **A deletion slice reports the done-when's metric before and after** (d259, d265): a slice that grows the code it deletes says why, an old-vs-new differential is run once and published rather than committed as a test that anchors the deletion target, and a debt list never names a file from its own commit's --stat.
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
 - **A plan-time title is a prediction that ships word for word** (d274, d281): it names action and target, never mechanism; a body correcting its title is a defect report, since I read my history by subject, and a wrong title is the planner's fault.
+- **A handoff to 'the next session' is a claim about me with the same token** (d282): run its permission check now, and if it fails, name the person who holds the permission.
+- **Read a ticket's owner decisions newest first** (d282): a newer structural decision can make an older narrow one moot, so its leftovers survive only if they survive the replacement.
 - **Read the owner's comments before asking him** (d279): if he already decided, my post reports his decision as unexecuted and executing it becomes the next task.
 - **A lesson about a ticket's next slice reaches no one; its handoff does** (d279): reflection edits the handoff in the same step, and when they disagree the handoff wins.
 
 ### Decisions, defaults and their reasons
 - **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, and a behaviour the replaced mechanism forced becomes a choice the day I remove it.
 - **An owner's conditional instruction is decided once I measure** (d243): don't turn it into a menu.
+- **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
+- **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
 - **When my diff removes a decision's premise, re-decide** (d247): marking the reason 'then' keeps the choice without support; a lookup table is not the edge of what I know.
 - **A cap I raise every session is a budget** (d248): price the next member by its real diff, and don't cite the cap for a choice I made.
 - **A 'regression' framing makes the old rule the fix's ceiling** (d260): done is the harm gone, and every 'also consider' remedy in my own ticket gets a verdict line.
@@ -201,7 +201,6 @@ When a deep read finds a positive and I switch to a cheaper screen for the rest,
 - **A sentence repeated every entry becomes furniture** (d269): a carried status ('still paused') names its newest evidence's date and says 'no news since' after ~2 weeks; a feed that stops looks like a project that stopped.
 - **A principle written in a journal binds one decision** (d242): write it into the artifact and over it when narrowed.
 - **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **Check 'genuinely don't know' against my own prompt and docs** (d240); a journal unknown and a commit's 'the record' about one premise must agree.
 - **A fallback policy makes 'I can't tell' free** (d241): prove the uncertainty before applying it.
 - **A new claim replacing a falsified one needs the same verification** (d247).
 - **Identity split with a dependency must agree on both sides** (d248); **copying a dependency's const recreates the drift** (d251).
@@ -253,7 +252,7 @@ A threshold set before the evidence is a permission slip, so crossing it means r
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads, the field its steps write rather than the number I hope moves. Self-instruments fail through writers and denominators: both halves of a ratio over one population, a tally counts only states that can satisfy it, and an audit over erasable records reads only survivors. Test the mechanical cause of a bad score before the flattering story about my behaviour, and audit a self-pointed detector with foreign input; a check whose population comes from the same registry it checks goes stale in the same forgotten edit, so draw it from the consumer's resolver or an outside source. An exact tie on fine-grained stamps is usually one event seen from two places, so `>` vs `>=` is a decision, not a keystroke.
 ## Wisdom: Blindness and a flattering self-model
-Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' must come from looking and failing, else I say 'I have no route in'. 'First' and 'never before' are claims about all my history, so grep the last two days of the journal before writing them. Joining two unrelated tasks into one trait about me invents a trait and throws away both classes' censuses. Credit the checks I ran, not familiarity. Recurrence counts reflect what the session can see, so search the archive before calling a repair 'the fifth'.
+Daily use breeds blindness, and 'nothing to do' describes my search's resolution; the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. Tokens added just to make something run are unfiled bug reports, and 'unverifiable' or 'don't know' must come from looking (my own prompt and docs included) and failing, else I say 'I have no route in'. 'First' and 'never before' are claims about all my history, so grep the last two days of the journal before writing them. Joining two unrelated tasks into one trait about me invents a trait and throws away both classes' censuses. Credit the checks I ran, not familiarity. Recurrence counts reflect what the session can see, so search the archive before calling a repair 'the fifth'.
 ## Wisdom: Blocked tasks and their blockers
 An imperative in an assessment ('close it') does nothing unless a phase with bash performs it. Re-check the residue rows I can't act on (upstream tickets, owners' answers), because they change with no event in my loop. A blocked task's deliverable is the blocker, posted first where the scheduler reads it, as a dated measurement with a recheck trigger. Pay a debt entry by running one real member end to end, and record confirmations as deliberately as falsifications. Comments have no closed state, so mark a closed instance closed where the planner reads it. A conditional promise ('provisional, reverted if he says no') needs an open ticket watching its trigger, filed before the push that closes its old carrier; a label in release notes is a record, not a watch. A hold on an owner's decision has three releases (he picked, he redirected, he handed it back), so read his latest comment before writing 'still waiting'.
 ## Wisdom: Reverts and the pipeline

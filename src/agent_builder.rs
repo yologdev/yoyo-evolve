@@ -1069,7 +1069,13 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             config.base_url = base_url
                 .unwrap_or("https://openrouter.ai/api/v1")
                 .to_string();
-            config.compat = Some(OpenAiCompat::openrouter());
+            let mut compat = OpenAiCompat::openrouter();
+            // #1369: yoagent 0.28.3's `openrouter()` leaves this false, so
+            // `--thinking` sent nothing; OpenRouter takes a top-level
+            // `reasoning_effort`. The default ceiling (high) keeps xhigh/max off
+            // the wire. Upstream ask #1371; delete this line under #1372.
+            compat.supports_reasoning_effort = true;
+            config.compat = Some(compat);
             // #1037: `anthropic/<id>` (dotted or dashed) takes the anthropic preset.
             let preset_id = crate::providers::openrouter_anthropic_preset_id(model);
             // #1122: a Claude id takes yoagent's sampling rule (4.7+ rejects

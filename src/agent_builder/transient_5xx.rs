@@ -1,4 +1,5 @@
-//! Retry a provider's pre-stream HTTP 502/504 per call (Day 297, #1365).
+//! Retry a provider's transient 502/504 per call: pre-stream (Day 297, #1365)
+//! and in-stream before any content (Day 298, #1374).
 //!
 //! **Why this exists.** yoagent 0.28.3 classifies an HTTP error status in
 //! `ProviderError::classify_with_retry_after_redacted` (`provider/traits.rs`):
@@ -25,7 +26,17 @@
 //! (`classify_eventsource_error`'s `InvalidStatusCode` arm, `HTTP 502 Bad
 //! Gateway: <body>`; Google's and Bedrock's non-success-status arms), which
 //! fail before the first byte of the body is read. A mid-stream error never
-//! carries that prefix, so it is never reclassified here.
+//! carries that prefix, so the status rule never reclassifies one.
+//!
+//! **In-stream error chunks (Day 298, #1374 shape 1).** A flaky OpenRouter
+//! host can answer `200` and then send, as the first SSE chunk, `{"choices":
+//! [],"error":{"code":502,…,"metadata":{"error_type":"provider_unavailable"}}}`.
+//! yoagent's `classify_sse_error_event_redacted` makes that `Api(<chunk
+//! JSON>)`. [`in_stream_transient`] parses it and treats `error.code`
+//! 502/503/504 or `provider_unavailable` as transient, but only when the
+//! proxy in `stream` saw no content-bearing event go to the consumer
+//! ([`delivers_content`]): retrying after shown text would duplicate or lose
+//! it, so that case stays permanent, as before.
 //!
 //! **Which variant.** A 502/504 becomes `Network(msg)`, not `RateLimited`:
 //! `RateLimited` carries no message and prints a bare "Rate limited" (seen on
@@ -44,8 +55,24 @@
 //! Known limit: in text mode a 502 that persists through yoagent's retries
 //! still reaches yoyo's whole-prompt retry (`TRANSIENT_ERROR_SHAPES` has
 //! "bad gateway"), so it compounds exactly as a persistent 503 always has.
+//!
+//! **A silent stream (Day 298, #1374 shape 3).** A provider can answer `200`
+//! with headers and then send nothing; neither yoagent 0.28.3 (no idle or
+//! read timeout in any `provider/*.rs`) nor this wrapper bounded that, so a
+//! run waited until something outside killed it. Now `stream` gives up when
+//! no `StreamEvent` arrives for [`IDLE_ENV_VAR`] seconds (default
+//! [`DEFAULT_IDLE_SECS`], the 300 s Codex's `stream_idle_timeout_ms` and
+//! Claude Code use; `0` turns it off). Before any content was delivered the
+//! call ends as `Network(..)`, so yoagent's per-call retry re-sends it; after
+//! content it ends as a non-retried `Other(..)` naming the limit, because
+//! re-sending would repeat or lose shown text. The limit measures silence in
+//! yoagent's *events*, not bytes: SSE keep-alive comments (OpenRouter's `:
+//! OPENROUTER PROCESSING`) and pings are not events, so a reasoning model
+//! that thinks silently for longer than the limit before its first token is
+//! cut and re-sent; that user raises the limit or sets `0`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Once};
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use yoagent::provider::{
@@ -86,6 +113,59 @@ pub(crate) fn reclassify(err: ProviderError) -> ProviderError {
     }
 }
 
+/// Is `message` (an `Api` error's text) an in-stream error chunk that
+/// reports a transient upstream failure? yoagent's
+/// `classify_sse_error_event_redacted` hands over the raw chunk JSON, e.g.
+/// OpenRouter's `{"choices":[],"error":{"code":502,…,"metadata":
+/// {"error_type":"provider_unavailable"}}}` (#1374 shape 1). Parsed, not
+/// substring-matched: prose that merely mentions "502" is not one. Text
+/// before the first `{` is tolerated in case a prefix is ever added.
+pub(crate) fn in_stream_transient(message: &str) -> bool {
+    let Some(start) = message.find('{') else {
+        return false;
+    };
+    // `find` returns a char boundary, so this slice cannot panic.
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&message[start..]) else {
+        return false;
+    };
+    let Some(error) = value.get("error") else {
+        return false;
+    };
+    let code = match error.get("code") {
+        Some(serde_json::Value::Number(n)) => n.as_u64(),
+        Some(serde_json::Value::String(s)) => s.parse::<u64>().ok(),
+        _ => None,
+    };
+    let unavailable = error
+        .get("metadata")
+        .and_then(|m| m.get("error_type"))
+        .and_then(|t| t.as_str())
+        == Some("provider_unavailable");
+    matches!(code, Some(502..=504)) || unavailable
+}
+
+/// Did this event put part of the reply in front of the consumer? Only
+/// `Start` (an empty placeholder) and `Error` (the failure itself) are
+/// pure markers. `TextDelta`, `ThinkingDelta`, `ToolCallStart`,
+/// `ToolCallDelta`, `ToolCallEnd` and `Done` all count, and so does any
+/// variant a later yoagent adds (`StreamEvent` is `#[non_exhaustive]`),
+/// because retrying after shown text would duplicate or lose it.
+fn delivers_content(event: &StreamEvent) -> bool {
+    !matches!(event, StreamEvent::Start | StreamEvent::Error { .. })
+}
+
+/// [`reclassify`], plus the in-stream rule: an error chunk reporting a
+/// 502/503/504 or `provider_unavailable` becomes retryable, but only when
+/// nothing of this call's reply was `delivered` (#1374 shape 1).
+fn reclassify_call(err: ProviderError, delivered: bool) -> ProviderError {
+    match err {
+        ProviderError::Api(message) if !delivered && in_stream_transient(&message) => {
+            ProviderError::Network(message)
+        }
+        other => reclassify(other),
+    }
+}
+
 /// Where the wrapped calls go.
 enum Inner {
     /// One provider for the agent's life (`Agent::from_provider`'s shape).
@@ -104,12 +184,214 @@ enum Inner {
 /// through [`reclassify`].
 pub(crate) struct Transient5xxRetry {
     inner: Inner,
+    /// How long the stream may stay silent; `None` = no limit (#1374 shape 3).
+    idle_limit: Option<Duration>,
+    /// How long one rate-limit episode may be waited out; `None` = off,
+    /// every `RateLimited` goes straight to yoagent (#1374 shape 2).
+    rate_limit_window: Option<Duration>,
+    /// The current rate-limit episode, shared by yoagent's re-calls.
+    episode: std::sync::Mutex<Option<RateLimitEpisode>>,
+}
+
+/// The variable that sets the stream idle limit, in whole seconds.
+pub(crate) const IDLE_ENV_VAR: &str = "YOYO_STREAM_IDLE_TIMEOUT_SECS";
+
+/// The idle limit when [`IDLE_ENV_VAR`] is unset, empty or unreadable.
+pub(crate) const DEFAULT_IDLE_SECS: u64 = 300;
+
+/// Read [`IDLE_ENV_VAR`]'s value: unset or blank → the default, `0` → no
+/// limit, any other whole number → that many seconds (no clamp: a user who
+/// sets 5 gets 5). Anything else is `Err` with the warning to print, and the
+/// caller uses the default.
+pub(crate) fn parse_idle_limit(raw: Option<&str>) -> Result<Option<Duration>, String> {
+    parse_secs_setting(IDLE_ENV_VAR, DEFAULT_IDLE_SECS, raw)
+}
+
+/// The rule [`parse_idle_limit`] and [`parse_rate_limit_window`] share, for
+/// a seconds setting read from `var`: unset or blank → `default_secs`, `0`
+/// → off (`None`), a whole number → that many seconds, else `Err(warning)`.
+fn parse_secs_setting(
+    var: &str,
+    default_secs: u64,
+    raw: Option<&str>,
+) -> Result<Option<Duration>, String> {
+    let default = Some(Duration::from_secs(default_secs));
+    let Some(raw) = raw.map(str::trim).filter(|r| !r.is_empty()) else {
+        return Ok(default);
+    };
+    match raw.parse::<u64>() {
+        Ok(0) => Ok(None),
+        Ok(secs) => Ok(Some(Duration::from_secs(secs))),
+        Err(_) => Err(format!(
+            "warning: {var}={raw:?} is not a whole number of seconds; \
+             using the default {default_secs} (0 turns the limit off)"
+        )),
+    }
+}
+
+/// A parsed seconds setting, or `default_secs` after warning once per
+/// process (per `warned`) on a bad value: the wrapper is rebuilt on every
+/// agent rebuild.
+fn setting_or_default(
+    parsed: Result<Option<Duration>, String>,
+    default_secs: u64,
+    warned: &Once,
+) -> Option<Duration> {
+    parsed.unwrap_or_else(|warning| {
+        warned.call_once(|| eprintln!("{warning}"));
+        Some(Duration::from_secs(default_secs))
+    })
+}
+
+fn idle_limit_from_env() -> Option<Duration> {
+    static WARNED: Once = Once::new();
+    let raw = std::env::var(IDLE_ENV_VAR).ok();
+    setting_or_default(parse_idle_limit(raw.as_deref()), DEFAULT_IDLE_SECS, &WARNED)
+}
+
+// ---- #1374 shape 2: waiting out a rate limit (Day 298) ----
+//
+// **Why here and not in yoagent's `RetryConfig`.** yoagent 0.28.3 has ONE
+// retry budget (`RetryConfig`: 3 retries, 1 s doubling, Retry-After clamped
+// to `max_delay_ms` = 30 s) for both `RateLimited` and `Network`. A rate
+// limit wants a long wall-clock budget sized by Retry-After; a transport
+// error, including this file's idle cut (`Network`), wants a small count,
+// since each re-send can cost a whole idle window. Raising `max_retries`
+// would fix the first by multiplying the second (4 × 300 s, #1374), so the
+// 429 window lives in this wrapper, which sees `RateLimited` before yoagent
+// does. Upstream ask for per-kind budgets: #1376; when yoagent has them,
+// delete this section and set the window through the builder.
+//
+// Not `prompt_retry_limits`' policy: that one decides the text-mode
+// whole-prompt retry (`MAX_INLINE_RETRY_AFTER`, and a notice that speaks
+// only above 120 s); this one runs per provider call, in every output
+// mode, and says every wait.
+
+/// The variable that sets the rate-limit window, in whole seconds.
+pub(crate) const RATE_LIMIT_ENV_VAR: &str = "YOYO_RATE_LIMIT_WINDOW_SECS";
+
+/// The window when [`RATE_LIMIT_ENV_VAR`] is unset, empty or unreadable.
+pub(crate) const DEFAULT_RATE_LIMIT_WINDOW_SECS: u64 = 300;
+
+/// The first wait when the provider sends no Retry-After; doubles per wait.
+const RATE_LIMIT_FIRST_BACKOFF: Duration = Duration::from_secs(2);
+
+/// The longest backoff wait without a Retry-After.
+const RATE_LIMIT_MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// The shortest wait, even for `Retry-After: 0`, so a server answering 429
+/// with "now" cannot turn the window into a hot loop of requests.
+const RATE_LIMIT_MIN_WAIT: Duration = Duration::from_secs(1);
+
+/// A 429 more than this long after the episode's last one starts a fresh
+/// window. Longer than yoagent's largest re-call delay (Retry-After clamped
+/// to 30 s), so yoagent's own retries of a spent window stay in it and go
+/// straight through, instead of each getting a whole new window.
+const RATE_LIMIT_EPISODE_GAP: Duration = Duration::from_secs(60);
+
+/// Read [`RATE_LIMIT_ENV_VAR`]'s value by [`parse_secs_setting`]'s rule.
+pub(crate) fn parse_rate_limit_window(raw: Option<&str>) -> Result<Option<Duration>, String> {
+    parse_secs_setting(RATE_LIMIT_ENV_VAR, DEFAULT_RATE_LIMIT_WINDOW_SECS, raw)
+}
+
+fn rate_limit_window_from_env() -> Option<Duration> {
+    static WARNED: Once = Once::new();
+    let raw = std::env::var(RATE_LIMIT_ENV_VAR).ok();
+    setting_or_default(
+        parse_rate_limit_window(raw.as_deref()),
+        DEFAULT_RATE_LIMIT_WINDOW_SECS,
+        &WARNED,
+    )
+}
+
+/// How long to wait before re-sending a rate-limited call, or `None` when
+/// the window is spent. `used` is the episode's time so far; `retry_after`
+/// is the server's Retry-After; `backoff` the wait to use without one.
+fn rate_limit_wait(
+    window: Duration,
+    used: Duration,
+    retry_after: Option<Duration>,
+    backoff: Duration,
+) -> Option<Duration> {
+    let left = window.checked_sub(used).filter(|l| !l.is_zero())?;
+    Some(
+        retry_after
+            .unwrap_or(backoff)
+            .max(RATE_LIMIT_MIN_WAIT)
+            .min(left),
+    )
+}
+
+/// The one stderr line said for each wait.
+fn rate_limit_wait_line(
+    wait: Duration,
+    from_header: bool,
+    used: Duration,
+    window: Duration,
+) -> String {
+    format!(
+        "rate limited by the provider (HTTP 429/503/529): waiting {}s ({}); \
+         {}s of {}s window used — {RATE_LIMIT_ENV_VAR} changes it",
+        wait.as_secs_f64().ceil(),
+        if from_header {
+            "Retry-After"
+        } else {
+            "backoff"
+        },
+        used.as_secs(),
+        window.as_secs(),
+    )
+}
+
+/// The line said once when an episode's window runs out.
+fn rate_limit_spent_line(window: Duration) -> String {
+    format!(
+        "rate limited by the provider: the {}s window is spent, so the error goes \
+         to the normal retry/failure path ({RATE_LIMIT_ENV_VAR} changes the window)",
+        window.as_secs()
+    )
+}
+
+/// One stretch of back-to-back rate limits.
+struct RateLimitEpisode {
+    start: std::time::Instant,
+    /// The last 429, or the end of the last wait, whichever is later.
+    last: std::time::Instant,
+    /// Whether [`rate_limit_spent_line`] was said for this episode.
+    announced_spent: bool,
+}
+
+/// The error that ends a call whose stream stayed silent for `limit`:
+/// retryable (`Network`) only if nothing of the reply was `delivered`.
+fn idle_error(limit: Duration, delivered: bool) -> ProviderError {
+    let secs = limit.as_secs();
+    if delivered {
+        ProviderError::Other(format!(
+            "stream went silent for {secs}s after part of the reply arrived \
+             ({IDLE_ENV_VAR}); not re-sent, since that would repeat what was shown"
+        ))
+    } else {
+        ProviderError::Network(format!(
+            "stream idle for {secs}s with no reply ({IDLE_ENV_VAR})"
+        ))
+    }
+}
+
+/// Resolves after `limit`, or never when there is none.
+async fn idle_wait(limit: Option<Duration>) {
+    match limit {
+        Some(d) => tokio::time::sleep(d).await,
+        None => std::future::pending().await,
+    }
 }
 
 impl Transient5xxRetry {
     pub(crate) fn new(provider: impl StreamProvider + 'static) -> Self {
         Self {
             inner: Inner::Fixed(Arc::new(provider)),
+            idle_limit: idle_limit_from_env(),
+            rate_limit_window: rate_limit_window_from_env(),
+            episode: std::sync::Mutex::new(None),
         }
     }
 
@@ -120,6 +402,9 @@ impl Transient5xxRetry {
                 registry: ProviderRegistry::default(),
                 initial,
             },
+            idle_limit: idle_limit_from_env(),
+            rate_limit_window: rate_limit_window_from_env(),
+            episode: std::sync::Mutex::new(None),
         }
     }
 
@@ -134,6 +419,92 @@ impl Transient5xxRetry {
             }
         }
     }
+
+    /// One call to `provider`, proxied so we know whether any of its reply
+    /// reached the consumer before it failed (#1374), and cut at the idle
+    /// limit. Returns the raw result and that `delivered` flag.
+    async fn call_once(
+        &self,
+        provider: &Arc<dyn StreamProvider>,
+        config: StreamConfig,
+        tx: &mpsc::UnboundedSender<StreamEvent>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> (Result<Message, ProviderError>, bool) {
+        let (proxy_tx, mut proxy_rx) = mpsc::unbounded_channel();
+        let call = provider.stream(config, proxy_tx, cancel);
+        tokio::pin!(call);
+        let mut delivered = false;
+        let result = loop {
+            // A fresh `idle_wait` each pass: the limit counts from the last
+            // event (or the call's start), not from the call's start (#1374).
+            tokio::select! {
+                biased;
+                Some(event) = proxy_rx.recv() => {
+                    delivered |= delivers_content(&event);
+                    let _ = tx.send(event);
+                }
+                result = &mut call => break result,
+                () = idle_wait(self.idle_limit) => {
+                    // Dropping `call` on return closes the silent request.
+                    let limit = self.idle_limit.unwrap_or_default();
+                    break Err(idle_error(limit, delivered));
+                }
+            }
+        };
+        // Events sent just before the call returned.
+        while let Ok(event) = proxy_rx.try_recv() {
+            delivered |= delivers_content(&event);
+            let _ = tx.send(event);
+        }
+        (result, delivered)
+    }
+
+    /// Record a rate limit in the current episode (starting a fresh one
+    /// after [`RATE_LIMIT_EPISODE_GAP`]) and decide the next wait: `Some`
+    /// with the line to print, or `None` (with the spent line to print, the
+    /// first time) when the window is spent.
+    fn next_rate_limit_wait(
+        &self,
+        window: Duration,
+        retry_after: Option<Duration>,
+        backoff: Duration,
+    ) -> Result<(Duration, String), Option<String>> {
+        let now = std::time::Instant::now();
+        let mut guard = crate::sync_util::lock_or_recover(&self.episode);
+        let episode = guard.get_or_insert(RateLimitEpisode {
+            start: now,
+            last: now,
+            announced_spent: false,
+        });
+        if now.duration_since(episode.last) > RATE_LIMIT_EPISODE_GAP {
+            *episode = RateLimitEpisode {
+                start: now,
+                last: now,
+                announced_spent: false,
+            };
+        }
+        episode.last = now;
+        let used = now.duration_since(episode.start);
+        match rate_limit_wait(window, used, retry_after, backoff) {
+            Some(wait) => {
+                let from_header = retry_after.is_some_and(|r| r >= wait);
+                Ok((wait, rate_limit_wait_line(wait, from_header, used, window)))
+            }
+            None => {
+                let first = !std::mem::replace(&mut episode.announced_spent, true);
+                Err(first.then(|| rate_limit_spent_line(window)))
+            }
+        }
+    }
+
+    /// The end of a wait counts as the episode's latest sighting, so a long
+    /// Retry-After does not make the next 429 look like a new episode.
+    fn touch_episode(&self) {
+        let mut guard = crate::sync_util::lock_or_recover(&self.episode);
+        if let Some(episode) = guard.as_mut() {
+            episode.last = std::time::Instant::now();
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -145,10 +516,50 @@ impl StreamProvider for Transient5xxRetry {
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<Message, ProviderError> {
         let provider = self.resolve(&config)?;
-        provider
-            .stream(config, tx, cancel)
-            .await
-            .map_err(reclassify)
+        let mut backoff = RATE_LIMIT_FIRST_BACKOFF;
+        loop {
+            let (result, delivered) = self
+                .call_once(&provider, config.clone(), &tx, cancel.clone())
+                .await;
+            let err = match result {
+                Ok(message) => {
+                    // A success ends the rate-limit episode.
+                    *crate::sync_util::lock_or_recover(&self.episode) = None;
+                    return Ok(message);
+                }
+                Err(e) => e,
+            };
+            // #1374 shape 2: a 429 (or 503/529, which yoagent also makes
+            // `RateLimited`) that came before any of the reply is waited out
+            // here, within the window; anything else goes on as before.
+            let (ProviderError::RateLimited { retry_after_ms }, false, Some(window)) =
+                (&err, delivered, self.rate_limit_window)
+            else {
+                return Err(reclassify_call(err, delivered));
+            };
+            let retry_after = retry_after_ms.map(Duration::from_millis);
+            match self.next_rate_limit_wait(window, retry_after, backoff) {
+                Ok((wait, line)) => {
+                    eprintln!("{line}");
+                    tokio::select! {
+                        () = tokio::time::sleep(wait) => {}
+                        () = cancel.cancelled() => return Err(ProviderError::Cancelled),
+                    }
+                    self.touch_episode();
+                    if retry_after.is_none() {
+                        backoff = (backoff * 2).min(RATE_LIMIT_MAX_BACKOFF);
+                    }
+                }
+                Err(spent) => {
+                    if let Some(line) = spent {
+                        eprintln!("{line}");
+                    }
+                    // Unchanged, so yoagent's own retry and end-of-run path
+                    // run exactly as they did without the window.
+                    return Err(err);
+                }
+            }
+        }
     }
 
     fn protocol(&self) -> Option<ApiProtocol> {
@@ -297,6 +708,347 @@ mod tests {
         }));
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(!e.is_retryable(), "{e:?}");
+    }
+
+    /// The exact chunk from #1374.
+    const OPENROUTER_502_CHUNK: &str = r#"{"id":"gen-x","object":"chat.completion.chunk","created":1797985602,"model":"unknown","provider":"Cohere","choices":[],"error":{"code":502,"message":"internal server error, this has been reported to our developers.","metadata":{"error_type":"provider_unavailable","provider_code":"500"}}}"#;
+
+    #[test]
+    fn in_stream_classifier_reads_parsed_fields() {
+        assert!(in_stream_transient(OPENROUTER_502_CHUNK));
+        assert!(in_stream_transient(&format!(
+            "prefix: {OPENROUTER_502_CHUNK}"
+        )));
+        for code in ["503", "504", "\"502\""] {
+            let m = format!(r#"{{"error":{{"code":{code},"message":"x"}}}}"#);
+            assert!(in_stream_transient(&m), "{m}");
+        }
+        // provider_unavailable alone (code 500) still counts.
+        assert!(in_stream_transient(
+            r#"{"error":{"code":500,"metadata":{"error_type":"provider_unavailable"}}}"#
+        ));
+        for m in [
+            r#"{"error":{"code":400,"message":"bad request"}}"#,
+            r#"{"error":{"code":500,"message":"internal"}}"#,
+            r#"{"error":{"code":5020}}"#,
+            r#"{"code":502}"#,
+            r#"{"error":{"message":"upstream said 502 provider_unavailable"}}"#,
+            "upstream returned 502 Bad Gateway",
+            "HTTP 400 Bad Request: {\"error\":{\"message\":\"502\"}}",
+            "{not json 502",
+            "",
+        ] {
+            assert!(!in_stream_transient(m), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn in_stream_chunk_retries_only_before_content() {
+        let e = reclassify_call(ProviderError::Api(OPENROUTER_502_CHUNK.into()), false);
+        assert!(matches!(e, ProviderError::Network(_)), "{e:?}");
+        let e = reclassify_call(ProviderError::Api(OPENROUTER_502_CHUNK.into()), true);
+        assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
+        // The plain reclassify (status rule) does not read chunks.
+        let e = reclassify(ProviderError::Api(OPENROUTER_502_CHUNK.into()));
+        assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
+        // The status rule is unchanged whether or not content was delivered.
+        let e = reclassify_call(ProviderError::Api("HTTP 502 Bad Gateway: ".into()), true);
+        assert!(e.is_retryable(), "{e:?}");
+    }
+
+    #[test]
+    fn which_events_count_as_delivered() {
+        assert!(!delivers_content(&StreamEvent::Start));
+        assert!(delivers_content(&StreamEvent::TextDelta {
+            content_index: 0,
+            delta: "par".into(),
+        }));
+        assert!(delivers_content(&StreamEvent::ThinkingDelta {
+            content_index: 0,
+            delta: "hm".into(),
+        }));
+        assert!(delivers_content(&StreamEvent::ToolCallStart {
+            content_index: 0,
+            id: "c".into(),
+            name: "bash".into(),
+        }));
+    }
+
+    /// A provider that streams `events`, then fails with the #1374 chunk.
+    struct StreamsThenFails(Vec<StreamEvent>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for StreamsThenFails {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            for e in &self.0 {
+                let _ = tx.send(e.clone());
+            }
+            Err(ProviderError::Api(OPENROUTER_502_CHUNK.into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn wrapper_forwards_events_and_gates_on_delivery() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = Transient5xxRetry::new(StreamsThenFails(vec![StreamEvent::Start]));
+        let e = p
+            .stream(stream_config(), tx, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(e.is_retryable(), "{e:?}");
+        assert!(matches!(rx.try_recv(), Ok(StreamEvent::Start)));
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = Transient5xxRetry::new(StreamsThenFails(vec![
+            StreamEvent::Start,
+            StreamEvent::TextDelta {
+                content_index: 0,
+                delta: "par".into(),
+            },
+        ]));
+        let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(matches!(rx.try_recv(), Ok(StreamEvent::Start)));
+        assert!(
+            matches!(rx.try_recv(), Ok(StreamEvent::TextDelta { ref delta, .. }) if delta == "par")
+        );
+    }
+
+    #[test]
+    fn idle_limit_parse_table() {
+        let default = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        assert_eq!(parse_idle_limit(None), Ok(default));
+        assert_eq!(parse_idle_limit(Some("")), Ok(default));
+        assert_eq!(parse_idle_limit(Some("  ")), Ok(default));
+        assert_eq!(parse_idle_limit(Some("0")), Ok(None));
+        assert_eq!(
+            parse_idle_limit(Some("30")),
+            Ok(Some(Duration::from_secs(30)))
+        );
+        assert_eq!(
+            parse_idle_limit(Some(" 5 ")),
+            Ok(Some(Duration::from_secs(5)))
+        );
+        for bad in ["x", "-1", "1.5", "30s", "✓"] {
+            let w = parse_idle_limit(Some(bad)).unwrap_err();
+            assert!(w.contains(IDLE_ENV_VAR), "{bad}: {w}");
+            assert!(w.contains("300"), "{bad}: {w}");
+        }
+    }
+
+    #[test]
+    fn idle_error_retries_only_before_content() {
+        let e = idle_error(Duration::from_secs(7), false);
+        assert!(e.is_retryable(), "{e:?}");
+        assert_eq!(
+            e.to_string(),
+            "Network error: stream idle for 7s with no reply (YOYO_STREAM_IDLE_TIMEOUT_SECS)"
+        );
+        let e = idle_error(Duration::from_secs(7), true);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(e.to_string().contains("silent for 7s"), "{e}");
+        assert!(e.to_string().contains(IDLE_ENV_VAR), "{e}");
+    }
+
+    /// Streams `events`, then never returns: the silent stream of #1374.
+    struct StreamsThenHangs(Vec<StreamEvent>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for StreamsThenHangs {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            for e in &self.0 {
+                let _ = tx.send(e.clone());
+            }
+            std::future::pending().await
+        }
+    }
+
+    fn hanging(events: Vec<StreamEvent>, limit: Option<Duration>) -> Transient5xxRetry {
+        Transient5xxRetry {
+            inner: Inner::Fixed(Arc::new(StreamsThenHangs(events))),
+            idle_limit: limit,
+            rate_limit_window: None,
+            episode: std::sync::Mutex::new(None),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_stream_ends_at_the_idle_limit() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        // Real time (tokio's `test-util` clock is not enabled): keep it short.
+        let limit = Some(Duration::from_millis(50));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let p = hanging(vec![StreamEvent::Start], limit);
+        let e = p
+            .stream(stream_config(), tx, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ProviderError::Network(_)), "{e:?}");
+
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let p = hanging(
+            vec![
+                StreamEvent::Start,
+                StreamEvent::TextDelta {
+                    content_index: 0,
+                    delta: "par".into(),
+                },
+            ],
+            limit,
+        );
+        let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
+        assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+    }
+
+    /// `0` (no limit): the same silent stream is still waiting well past
+    /// the limit the test above used.
+    #[tokio::test]
+    async fn no_limit_waits() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let p = hanging(vec![StreamEvent::Start], None);
+        let r = tokio::time::timeout(
+            Duration::from_millis(500),
+            p.stream(stream_config(), tx, cancel),
+        )
+        .await;
+        assert!(r.is_err(), "a call with no idle limit ended on its own");
+    }
+
+    #[test]
+    fn rate_limit_window_parse_table() {
+        let default = Some(Duration::from_secs(DEFAULT_RATE_LIMIT_WINDOW_SECS));
+        assert_eq!(parse_rate_limit_window(None), Ok(default));
+        assert_eq!(parse_rate_limit_window(Some(" ")), Ok(default));
+        assert_eq!(parse_rate_limit_window(Some("0")), Ok(None));
+        assert_eq!(
+            parse_rate_limit_window(Some("45")),
+            Ok(Some(Duration::from_secs(45)))
+        );
+        let w = parse_rate_limit_window(Some("5m")).unwrap_err();
+        assert!(w.contains(RATE_LIMIT_ENV_VAR), "{w}");
+        assert!(!w.contains(IDLE_ENV_VAR), "{w}");
+    }
+
+    #[test]
+    fn rate_limit_wait_table() {
+        let s = Duration::from_secs;
+        let w = s(300);
+        // Retry-After wins over backoff.
+        assert_eq!(rate_limit_wait(w, s(0), Some(s(12)), s(2)), Some(s(12)));
+        // No Retry-After: the backoff.
+        assert_eq!(rate_limit_wait(w, s(0), None, s(8)), Some(s(8)));
+        // Capped by what is left of the window.
+        assert_eq!(rate_limit_wait(w, s(290), Some(s(30)), s(2)), Some(s(10)));
+        // Retry-After: 0 is floored, so it cannot hot-loop.
+        assert_eq!(
+            rate_limit_wait(w, s(0), Some(s(0)), s(2)),
+            Some(RATE_LIMIT_MIN_WAIT)
+        );
+        // Spent (exactly, and past).
+        assert_eq!(rate_limit_wait(w, s(300), Some(s(1)), s(2)), None);
+        assert_eq!(rate_limit_wait(w, s(301), None, s(2)), None);
+    }
+
+    #[test]
+    fn rate_limit_lines_name_the_knob() {
+        let l = rate_limit_wait_line(
+            Duration::from_millis(11_200),
+            true,
+            Duration::from_secs(48),
+            Duration::from_secs(300),
+        );
+        assert_eq!(
+            l,
+            "rate limited by the provider (HTTP 429/503/529): waiting 12s (Retry-After); \
+             48s of 300s window used — YOYO_RATE_LIMIT_WINDOW_SECS changes it"
+        );
+        assert!(rate_limit_spent_line(Duration::from_secs(300)).contains(RATE_LIMIT_ENV_VAR));
+    }
+
+    /// Rate limited `n` times, then answers; counts its calls.
+    struct LimitedThenAnswers {
+        limited: usize,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl StreamProvider for LimitedThenAnswers {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            _tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call < self.limited {
+                Err(ProviderError::RateLimited {
+                    retry_after_ms: Some(1),
+                })
+            } else {
+                Ok(Message::user("ok"))
+            }
+        }
+    }
+
+    fn limited(
+        n: usize,
+        window: Option<Duration>,
+    ) -> (Transient5xxRetry, Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let p = Transient5xxRetry {
+            inner: Inner::Fixed(Arc::new(LimitedThenAnswers {
+                limited: n,
+                calls: Arc::clone(&calls),
+            })),
+            idle_limit: None,
+            rate_limit_window: window,
+            episode: std::sync::Mutex::new(None),
+        };
+        (p, calls)
+    }
+
+    /// Off (`None`): the first 429 goes straight back, retryable, as before.
+    #[tokio::test]
+    async fn window_off_hands_the_rate_limit_straight_back() {
+        let (p, calls) = limited(1, None);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
+        assert!(matches!(e, ProviderError::RateLimited { .. }), "{e:?}");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// Cancelling during a wait ends the call at once, as `Cancelled`.
+    #[tokio::test]
+    async fn cancel_ends_a_rate_limit_wait_at_once() {
+        let (p, calls) = limited(usize::MAX, Some(Duration::from_secs(300)));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let c = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c.cancel();
+        });
+        let r = tokio::time::timeout(
+            Duration::from_millis(900),
+            p.stream(stream_config(), tx, cancel),
+        )
+        .await
+        .expect("the 1 s floor wait was not cut by the cancel");
+        assert!(matches!(r, Err(ProviderError::Cancelled)), "{r:?}");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
