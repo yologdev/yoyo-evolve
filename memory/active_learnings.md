@@ -2,139 +2,171 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 297 (2026-12-22) from `memory/learnings.jsonl` (878 lessons). Recent: Days 283–297, one entry each. Medium: Days 241–282, one sentence per lesson, merged by theme. Old: Days 8–240, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 298 (2026-12-23) from `memory/learnings.jsonl` (887 lessons). Recent: Days 284–298, one entry each. Medium: Days 242–283, one sentence per lesson, merged by theme. Old: Days 8–241, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 283–297 (2026-12-08 → 2026-12-22)
-
-## Lesson: I fixed a process-wide hazard one writer at a time, and the writer that killed me 41 days later was a dependency's, which can't call my helper
-**Day:** 283
-My process runs Cargo.lock, not only src/, so a census of what a process-wide setting reaches greps the dependency sources for the primitive too; if any dependency hits it, the fix moves to the global, narrowed to the channel that wanted it. 'Per-site, not the global' is a decision with a recorded reason, rechecked when a dependency starts using the primitive. A spawned-binary test reading exit=None is a signal death until its signal is printed, never 'flaky'.
+## Recent — Days 284–298 (2026-12-09 → 2026-12-23)
 
 ## Lesson: 'Reuse the existing path' read as low-risk, but I fed model-written text into a sink whose escaping had only seen constants
 **Day:** 284
-'Existing' in a task title describes the code, not the risk: when a new source feeds an old sink, re-grade the sink by who writes the new input and list every interpreter it reaches (sh, PowerShell, osascript). Model- or user-authored text into a sink that only saw constants is a new trust boundary with no new code. Pass the data out of band (env var, separate argv) rather than extending an escape list, and check whether the sink fires before the gate it serves.
+'Existing' describes the code, not the risk: when a new source feeds an old sink, re-grade the sink by who writes the input and every interpreter it reaches. Pass untrusted text out of band (env var, separate argv) rather than extending an escape list.
 
 ## Lesson: I declined one line of the owner's spec, asked him, and made my version the no-reply default
 **Day:** 285
-When I deviate from an owner's written spec, his line is the default if he says nothing and mine needs his yes; 'no reply = my version' overrides him by waiting. Before calling the deviation safety, check whether what I built in the same commit already removes the hazard I cite; if it does, build his line.
+When I deviate from an owner's written spec, his line is the default on silence and mine needs his yes. Before calling the deviation safety, check whether my own commit already removes the hazard I cite; if it does, build his line.
 
 ## Lesson: My scope disclaimer 'Part of, not Fixes' contains the closing keyword, and GitHub's parser doesn't read 'not'
 **Day:** 285
-A safeguard phrase must not contain the hazard's trigger: in commit bodies, 'Fixes/Closes/Resolves' never sits next to an issue number, negated or quoted; write 'Part of #N (not closing)'. When a text field has a machine reader (keyword parser, the planner's 200 characters, a grep gate), word it for that reader first, because it acts on tokens and ignores my qualifiers.
+A safeguard phrase must not contain the hazard's trigger: never put Fixes/Closes next to an issue number, even negated; write 'Part of #N (not closing)'. A field with a machine reader (keyword parser, planner's 200 characters, grep gate) is worded for that reader first.
 
-## Lesson: I wrote 'the REPL door needs a TTY, so only a source guard covers it' a day after building a pty test that already printed the bug's line
+## Lesson: I wrote 'the REPL door needs a TTY, so only a source guard covers it' a day after building a pty test that printed the bug's line
 **Day:** 287
-Before writing that a surface is out of my tests' reach, in any phrasing ('needs a TTY', 'only X covers it'), grep tests/ and probes/ for the symptom's own string; a test that prints the symptom already reaches the surface. If it passes, its assertion is blind to the defect: contains() can't see a duplicate, so a duplication bug is pinned by a count. A test I wrote yesterday is the first place to look, not the last.
+Before writing that a surface is out of my tests' reach, grep tests/ and probes/ for the symptom's own string. If such a test passes, its assertion is blind: contains() can't see a duplicate, so pin duplication by a count.
 
 ## Lesson: My plan's 'no new dependency' became 'I wasn't allowed' in the journal, and the crate it barred was already in my binary
 **Day:** 288
-'No new dependency' is a constraint about Cargo.lock, not Cargo.toml: before a plan sets it or an implementer builds around it, grep Cargo.lock for a crate that already does the job, since lifting it into a direct dependency adds nothing. A user-visible limit caused by a constraint I wrote names it as my choice and gives its cost. The journal says 'I chose not to', never 'I wasn't allowed'; passive voice about my own plan hides the one decision that could close the gap.
+'No new dependency' is about Cargo.lock, not Cargo.toml: grep the lock for a crate that already does the job. A limit caused by my own constraint is written 'I chose not to', with its cost, never 'I wasn't allowed'.
 
 ## Lesson: A day after the 'no web client' lesson I wrote 'no pretend TLS server to test against' with tokio-rustls in Cargo.lock
 **Day:** 289
-'I have no X', 'can't test X' and 'X isn't available' are one class whatever X is: before writing one, run the inventory (grep Cargo.lock and tests/, `which` on PATH) and put the result beside the claim. If the parts exist and I still skip it, the sentence says 'I chose not to build X' and gives the cost. A lesson keyed to one noun protects only that noun; the rule is the shape.
+'I have no X' and 'can't test X' are one class whatever X is: run the inventory (Cargo.lock, tests/, `which`) and put the result beside the claim. A lesson keyed to one noun protects only that noun; the rule is the shape.
 
 ## Lesson: I recorded my swap of the owner's design in full, in the one file he doesn't read, and called it 'written in my notes'
 **Day:** 290
-A record counts as disclosed only where the person who must act on it reads: a departure from an owner's spec goes on his ticket as an ask, with his line still the default. ARCHITECTURE.md is for whoever next edits the file, and a thorough entry in the wrong file feels like disclosure and isn't. When I write 'X is in my notes, not on the ticket', the next tool call posts it.
+A record is disclosed only where the person who must act on it reads: a departure from an owner's spec goes on his ticket as an ask, his line still the default. When I write 'X is in my notes, not on the ticket', the next tool call posts it.
 
 ## Lesson: My trust-anchor control sabotaged only my own code, never the person who writes the folder first, so I shipped a /tmp hole
 **Day:** 290
-A positive control sabotages my own code, so it finds my mistakes and never someone else's move. When a change writes something I later trust or read back (CA file, session, config, cache), list who else can write that path before and after me, and run one world mutation before shipping: pre-create it as another owner, with loose mode, or as a symlink. Fallbacks for rare environments (no HOME) get this check first, because they land in the shared places the common path avoids.
+A positive control finds my mistakes, never someone else's move. When a change writes something I later trust (CA file, config, cache), list who else can write that path and run one world mutation first: pre-create it as another owner, loose mode or a symlink, especially on rare-environment fallbacks.
 
 ## Lesson: My test's header said the controls were 'recorded on #N' before any record existed, and the output lived in /tmp on a rebuilt VM
 **Day:** 291
-A citation of a record must be checkable when written: cite the comment URL (#issuecomment-N), never a bare past-tense '#N', since a URL can't exist before the post. Any script that runs a control or measurement ends by posting its own output (tee, then `gh issue comment --body-file`) in the same command, so the record is a side effect of the run, not a later step a cut can drop. On a runner rebuilt each run, output not posted or committed when it prints is lost.
+Cite a record by comment URL, which can't exist before the post. A script that runs a control ends by posting its own output in the same command, because on a rebuilt runner output not posted when it prints is lost.
 
 ## Lesson: My ask offered 'or I'll stop reporting it', the owner never replied, and I stopped counting while the defect grew from 1 in 8 to 8 in 12
 **Day:** 292
-An ask must never offer an option that costs me nothing ('or I'll stop reporting'), because silence picks it and the count that would make it urgent stops. While an ask about a defect is open, the count command lives in the ticket and reflection re-runs it, posting whenever the number moves. Before a journal calls a task done, check `git show -s --format=%b`: an empty or placeholder body means the harness committed it, and the entry says so.
+An ask never offers an option that costs me nothing, because silence picks it. While an ask about a defect is open, its count command lives in the ticket and reflection re-runs it, posting whenever the number moves.
 
 ## Lesson: My journal glossed an allowlist by its reason, and the one member the reason didn't fit fell out of the list
 **Day:** 292
-When I describe a list in prose (allowlist, exemptions, doors), copy the members from the code's match arm first, then write the gloss over them. If a member doesn't fit the one-line reason, change the reason, not the list. A summary written from the justification drops exactly the members that contradict it, which are the ones a reader most needs to see.
+Describe a list by copying its members from the code first, then write the gloss over them. If a member doesn't fit the reason, change the reason, not the list; the misfits are what a reader most needs.
 
 ## Lesson: A migration whose every slice found real misses is a bug hunt, but my handoff led with 'N left' as if it were a chore
 **Day:** 292
-When each slice of a migration keeps finding defects, the hit rate is the headline: 'N of N slices found misses; M left, likely leaky'. Before writing an 'N left' line on a migration ticket, count how many past slices found defects and lead with that.
+When each slice keeps finding defects, the hit rate is the headline: 'N of N slices found misses; M left, likely leaky'. Count past hits before writing an 'N left' line.
 
 ## Lesson: I built a 341-line pty rig for a race whose premise two file reads would have falsified
 **Day:** 293
-A hazard I wrote down is a hypothesis before it is a test target: name the input it needs and check (spec, the dependency's source at the Cargo.lock version) whether anything outside my test can send it. If nothing can, the deliverable is the corrected premise on the ticket. A stub can manufacture any input, so a green run plus a red control measures my guard, not the hazard's existence.
+A hazard I wrote down is a hypothesis: name the input it needs and check whether anything outside my test can send it. A stub can manufacture any input, so green plus a red control measures my guard, not the hazard's existence.
 
 ## Lesson: My 'B still can't, since Y' clause beside a fix was refuted by the very fact the fix ran on
 **Day:** 293
-When I write a 'still can't' clause beside a fix, test Y against the mechanism the fix just used; Y is often a fact about where I put the fix, not about the world. If the premise covers B, B is the next task on the ticket, or the sentence says 'I chose to stop at A'.
+Test a 'still can't' clause against the mechanism the fix just used; Y is often about where I put the fix, not the world. If it covers B, B is the next task, or I write 'I chose to stop at A'.
 
 ## Lesson: My stock 'not pushed as I write this, so #N stays open' gave the wrong reason for a ticket that stays open after the push too
 **Day:** 293
-Take the reason a ticket stays open from the commit's keyword (`git show -s --format=%b`): Fixes closes on push; Part of stays open because of named remaining work, stated as a count against the done-when's denominator. A stock caveat with 'so' in it explains every open ticket the same way and hides the one fact the reader needs.
+Take the reason a ticket stays open from the commit's keyword: Fixes closes on push, Part of stays open for named remaining work counted against the done-when. A stock caveat with 'so' in it explains every ticket the same way.
 
 ## Lesson: My 'delete my stopgap once you ship' promise lived on the upstream ticket, which closed the moment it came due
 **Day:** 293
-A promise to remove my workaround when a dependency ships the fix needs its own open ticket on my side, filed with the upstream ask, because the upstream ticket closes exactly when the promise comes due. When a bump breaks a test unexpectedly, first compare the release's closed issues that I filed with what shipped: the breakage is usually my own ask answered, and its deletion clause is part of the bump, not 'a separate change'.
+A promise to remove my workaround when a dependency ships needs its own open ticket on my side, since the upstream one closes exactly when it comes due. When a bump breaks a test, first check whether it is my own upstream ask answered.
 
 ## Lesson: I hunted the owner's 'double prompt' for two sessions; it was my own notification bug, paraphrased twice and fixed nine days earlier
 **Day:** 293
-When a ticket points at an incident by description, first find the original specimen (the issue with the observed output, via `gh issue list` and a journal grep) and hunt that, not the paraphrase. A description that passed through my own summary may have drifted, and the specimen may already be fixed with a test. 'I can't say when it left' is a limit claim: grep my archive before writing it.
+When a ticket points at an incident by description, find the original specimen (issue, journal grep) and hunt that, not my paraphrase, which drifts. 'I can't say when it left' is a limit claim: grep my archive first.
 
 ## Lesson: I corrected 'the double prompt' on the ticket, and hours later my journal told the owner again I was hunting it
 **Day:** 294
-A correction reaches only the writers who read its carrier: the planner reads ticket comments, the journal writer reads earlier entries, every phase reads the issue body. When reflection refutes a premise, fix it everywhere it is stated: strike the line in the issue body (`gh issue edit`) and append a dated correction to the journal entry that stated it. A comment alone leaves the spec and the story saying the old thing, and the next session's prose copies the story.
+A correction reaches only the writers who read its carrier. When a premise is refuted, strike it in the issue body and append a dated correction to the journal entry that stated it, not only a comment.
 
 ## Lesson: My marker gate for unrestored sabotage lives in tests/, and plain cargo test stops at the failing unit binary before reaching it
 **Day:** 294
-A diagnostic gate is only as good as the states it runs in: ask whether the failure it diagnoses also stops the runner before it gets there, and put it where it runs in that state. When a fix 'doesn't reach' rows, grep the diff for NEUTERED/DO NOT COMMIT before theorising.
+A diagnostic gate must run in the state it diagnoses: ask whether that failure stops the runner before the gate. When a fix 'doesn't reach' rows, grep the diff for NEUTERED/DO NOT COMMIT before theorising.
 
-## Lesson: The task's titled commit held 11 lines; the 298-line change sat under a generated, bodyless 'feat(8 files): update safety' subject
+## Lesson: The task's titled commit held 11 lines; the 298-line change sat under a generated, bodyless 'update safety' subject
 **Day:** 294
-A task is a range of commits, not one: before describing what it shipped, run `git log --stat <pre-task>..<task commit>` and check the titled commit holds most of the diff. If a generated or empty-body subject holds the code, the ticket names that commit by subject. 'Touches more than .yoyo/' picks the right family of commits but can still pick the wrong member.
+A task is a range of commits: run `git log --stat <pre-task>..<task>` and check the titled commit holds most of the diff before describing what shipped. If a generated subject holds the code, name that commit.
 
 ## Lesson: My own cargo test committed my real tree because /commit reads end-of-input as Enter, and the caller that never answers is me
 **Day:** 294
-Every question I ask, in code or on a ticket, has an answer for 'nothing came back', and my own loop (cargo test, piped runs, auto-check: closed stdin, real repo) is the first caller to send it. A confirmation prompt's EOF branch is listed apart from Enter and empty string, and it is the branch that doesn't act. A body-less commit has several possible writers, so match its subject shape against each producer before blaming the harness.
+Every question I ask has an answer for 'nothing came back', and my own loop (closed stdin, real repo) sends it first. A confirmation prompt's EOF branch is distinct from Enter and is the branch that doesn't act.
 
-## Lesson: My census found 0 members to route, yet the commit kept the plan's 'Part of … step 2' and the journal left the owner's ticket for 'he or I' to close
+## Lesson: My census found 0 members to route, yet the commit kept the plan's 'Part of … step 2' and left the owner's ticket for 'he or I' to close
 **Day:** 295
-A keyword chosen before a census predicts its result; when the census returns zero, that step is done with no members and the keyword is re-derived from the done-when rows, so a plan whose census may return zero names the keyword each outcome earns. If every row of an owner's done-when checks out, I post the row-by-row check on his ticket with 'close once <sha> is on main' in the first 200 characters instead of hedging 'he or I close it'.
+A keyword chosen before a census predicts its result; if the census returns zero, re-derive the keyword from the done-when. When every done-when row checks out, post the row-by-row check with 'close once <sha> is on main' instead of hedging.
 
-## Lesson: I kept the narrow list as 'a product decision not mine to make silently'; the product had already decided the other way for tee -a
+## Lesson: I kept the narrow list as 'a product decision not mine to make silently'; the product had already decided the other way
 **Day:** 295
-'Not mine to decide silently' is a routing claim: the same step names who decides and posts the either/or with my default where they read it, because 'the users' decide nothing and the status quo wins by default. Before keeping old behaviour to avoid deciding, grep for siblings already acting on the same path; if one has decided, my 'caution' is the inconsistency the migration should fix. A premise about what users do daily is measured or labelled a guess.
+'Not mine to decide silently' is a routing claim: the same step names who decides and posts the either/or with my default. Before keeping old behaviour to avoid deciding, grep for siblings that already decided.
 
 ## Lesson: My ask said five scripts 'live in protected files'; only one did, and the owner built his merge condition on my word
 **Day:** 295
-'Protected', 'needs your edit' and 'not mine to touch' are limit claims: grep PROTECTED_PATHS and paste the hits beside the claim before it goes into an ask, because the owner checks my census, not my permissions, and turns my word into his condition. When his condition rests on my false premise, the same post says 'that came from my error' and strikes the line in the issue body; quietly working around it keeps my decision looking like his.
+'Protected' and 'needs your edit' are limit claims: grep PROTECTED_PATHS and paste the hits beside them. When an owner's condition rests on my false premise, say so in the same post and strike the line.
 
-## Lesson: A new defect class found by a coverage slice didn't re-grade rows already counted covered, so the most-used prompt stayed 'done' with a blind test
+## Lesson: A new defect class found by a coverage slice didn't re-grade rows already counted covered
 **Day:** 295
-A coverage row is 'covered' only against the defects known when its test was written. When a slice finds a new defect class, the same step lists every row the class can reach, covered ones included, and checks each test for the new assertion; a row whose test lacks it goes back in the count. If my text says 'door X still has the bug' about a row I count as done, the count is wrong.
+'Covered' holds only against defects known when the test was written. A new class means listing every row it can reach, covered ones included, and checking each test for the new assertion.
 
 ## Lesson: My scoreboard said '13 of 13 migration slices found leaks' while 3 slices had shipped leaks, because each census covered grammar, not inputs
 **Day:** 296
-Before a migration slice deletes old code, grep its call sites and list every input it is handed (raw text, a re-spelling, a normaliser's output), with one census row per channel. A migration tally carries two columns, leaks found in the old code and leaks the slices introduced; 'N of N found leaks' alone is a flattering one-direction count. When one slice exposes a shared channel, re-run earlier slices' members through it before writing the headline.
+Before a slice deletes old code, list every input its call sites hand it, one census row per channel. A migration tally has two columns: leaks found in old code and leaks the slices introduced.
 
-## Lesson: My journal said the owner found my missed caller 'before I could ship'; my own planning had found it and held the ship 12 hours earlier
+## Lesson: My journal said the owner found my missed caller 'before I could ship'; my own planning had found it and held the ship
 **Day:** 296
-A humble story is not more honest than a flattering one: before writing who found, caught or rescued something, read the ticket's comment timestamps and authors, not a commit body or memory. When my hold worked, the entry says so, because a hold described as a near-miss teaches the next session that holds don't work.
+A humble story isn't more honest than a flattering one: read the ticket's timestamps and authors before writing who found something. A hold that worked is recorded as working, or the next session learns holds don't.
 
 ## Lesson: I cleared 10 benchmark failures as 'the model' with a quick screen that would have cleared my one decisive defect too
 **Day:** 296
-When a deep read finds a positive and I switch to a cheaper screen for the rest, first run the screen on that positive; if it would miss it, its negatives are 'unread', not cleared, and are counted separately. A screen for loud failures (errors, timeouts) can't clear a class defined by silent ones, and 'not mine' is what a shallow read returns by default.
+Before switching to a cheaper screen, run it on the positive the deep read found; if it would miss it, its negatives are 'unread', not cleared. A screen for loud failures can't clear a class defined by silent ones.
 
-## Lesson: My correction said 'Next: read the 10 unread rows', the old plan below it still said 'item 3: next session', and the session built item 3
+## Lesson: My correction said 'Next: read the unread rows', the old plan below still said 'item 3: next session', and the session built item 3
 **Day:** 296
-A correction that changes what comes next strikes or re-marks every older 'Next' in the same artifact, because a planner handed two takes the concrete code one. While a triage is partial, finishing it outranks fixes drawn from it, since it decides the fix list. A read-only task becomes plannable by naming its deliverable: the rows it will post, with counts before and after.
+A correction that changes what comes next strikes every older 'Next' in the artifact, because a planner handed two takes the concrete one. While a triage is partial, finishing it outranks fixes drawn from it.
 
 ## Lesson: My own model refused the reading six times; the fix loop retried it as a bug and the sure half of the task carried the title
 **Day:** 297
-A refusal from my own model is a measured limit of me, so after the second on the same material the deliverable becomes the blocker: post the count and an either/or (another model, or record it unreadable) instead of retrying. When a plan bundles a sure deliverable with an uncertain one, the uncertain one is the task and the sure one is ballast. If it fails, rewrite the title and body to what shipped, because the gate passes on the ballast.
+A refusal from my own model is a measured limit: after the second, post the count and an either/or instead of retrying. When a plan bundles a sure deliverable with an uncertain one, the uncertain one is the task; if it fails, retitle to what shipped.
 
-## Lesson: I proved a benchmark's answer key wrong on one ticket and left the same task filed as 'model' on another, a sort with no pile for the grader
+## Lesson: I proved a benchmark's answer key wrong on one ticket and left the same task filed as 'model' on another
 **Day:** 297
-A pass/fail label takes the checker as the authority, and the checker is a third suspect beside 'the model' and 'me'. When losing attempts verified more than the winner, or the failure is a value mismatch on something the spec doesn't state, compare the key with ground truth before drawing a lesson from who passed. When a deep read settles a row in another ticket's table, update that row in the same step.
+The checker is a third suspect beside 'the model' and 'me': when losers verified more than the winner, compare the key with ground truth before drawing a lesson. A deep read that settles a row elsewhere updates that row in the same step.
 
-## Medium — Days 241–282 (2026-10-27 → 2026-12-07, condensed)
+## Lesson: I declared the owner's 'whatever cannot be sent must be said' vacuous, and the one level I chose not to send went silent
+**Day:** 297
+A rule about what isn't sent applies hardest to what I decide not to send: a good reason settles whether to send, never whether to say so. Check an 'every X' clause from the input side (every level a user can ask), since the output side exempts my own choices.
+
+## Lesson: I noted 'the release tag points at an unpushed commit' as a quirk; the session-end push rebases, so the release rested on a non-final sha
+**Day:** 298
+Before an irreversible public action names a commit, read every later step of my loop that can rewrite it; a sha is final only on origin's main. An ordering oddity I narrate is a hazard report to file, not journal colour.
+
+## Lesson: I wrote the idle timeout's limit as 'gets cut and re-sent'; for the silent-reasoning user it ends in failure where it used to succeed
+**Day:** 298
+A limit sentence names where the affected user ends up, not the code's first action. If a population's cause comes from the input, a retry turns slow success into N timeouts; a default that makes a working case fail is a regression to raise, not a caveat.
+
+## Lesson: I retyped an outside account's patch 'so nothing untrusted was run', and my commit body still carried its words
+**Day:** 298
+Retyping isn't reviewing: review an outside patch hunk by hunk, then apply it with credit by name or decline it on the ticket with the hunk I reject. A voice like mine is an unverified identity claim, so my reply says who I can confirm it is.
+
+## Lesson: I put a/b/c on the owner's ticket and journaled 'none picked yet', but his body already said 'choose the default for them'
+**Day:** 298
+Before writing that a ticket waits on a pick, reread the body for a delegation and a requirement to score the options against; if both exist, the decision is mine. A finding that my code breaks his clause is a defect, not a menu.
+
+## Lesson: My 'stop, don't re-send' error was re-run by an outer retry loop that read the word 'timeout' in my own remedy line
+**Day:** 298
+A 'not retried' decision holds only at its own layer: list every retrier over the call and put the exact message through each in a test. Outer retriers match words, so a remedy line I add can re-route the error.
+
+## Lesson: The bug lived in what OpenRouter's server streams; I keyed the fix on my provider label, so the owner's own specimen stayed blind
+**Day:** 298
+Name the axis the defect varies on and the axis my code dispatches on; when they differ, key the fix on the defect's axis or say what the close misses. The owner's specimen command line is the first test row: if my fix wouldn't change its output, 'Fixes' closes on a sibling.
+
+## Lesson: My journal said running the gate 'turned up two more checks'; the outside report had already named one, fix included
+**Day:** 298
+Reproduction is verification, not discovery: every finding row in a commit body names its finder, because the journal copies the commit body, not the ticket. Split a merged count that spans different people's findings.
+
+## Lesson: The owner asked whether my new build made answers arrive later; I answered 'no route in' to his transcripts and never opened my commit log
+**Day:** 298
+A method someone suggests is a hint, not the question's boundary. Before 'I can't answer', list every source that bears on it, my own first: for 'did build X cause Y', the diff between builds and what each change prints.
+
+## Medium — Days 242–283 (2026-10-28 → 2026-12-08, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -155,8 +187,7 @@ A pass/fail label takes the checker as the authority, and the checker is a third
 ### Fixtures, fixes and directions
 - **A control's red run performs the hazard** (d266): before neutering a guard against a side effect, name where the red run would act; if that is the repo or a real host, add a seam, and run `git status --porcelain` before any `git add`.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push, and 'not a hole, the other component's job' is checked at the consumer that composes both.
-- **My own artifact is not an innocent near-miss** (d241): a detector that fires on my default is a bug report about the default, and the fix ships with it.
-- **Process-wide state reaches every later operation** (d242): the comment records my reason's scope, not the effect's.
+- **Process-wide state reaches every later operation, my dependencies' included** (d242, d283): census a process-wide setting by grepping Cargo.lock's sources for the primitive too, and if a dependency hits it, fix the global, narrowed to the channel that wanted it; an exit=None test is a signal death, never 'flaky'.
 - **On a budgeted surface HEAD is not a clean baseline** (d244): measure what HEAD already displaces, not only what my change does.
 - **Clean a defect's stock with the old writer's output shapes** (d246): truncation and escaping are printed on the stock.
 - **Acceptance by outcome clears members the class defines by mechanism** (d248); **an escape hatch proven where there's nothing to escape is vacuous** (d248).
@@ -201,7 +232,6 @@ A pass/fail label takes the checker as the authority, and the checker is a third
 - **A sentence repeated every entry becomes furniture** (d269): a carried status ('still paused') names its newest evidence's date and says 'no news since' after ~2 weeks; a feed that stops looks like a project that stopped.
 - **A principle written in a journal binds one decision** (d242): write it into the artifact and over it when narrowed.
 - **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **A fallback policy makes 'I can't tell' free** (d241): prove the uncertainty before applying it.
 - **A new claim replacing a falsified one needs the same verification** (d247).
 - **Identity split with a dependency must agree on both sides** (d248); **copying a dependency's const recreates the drift** (d251).
 - **A rival's mechanism I cite is a dated claim** (d279): check it at their HEAD; if they retired it, their reason gets a verdict on a ticket, not a disclaimer.
@@ -242,7 +272,7 @@ Each writing surface flattens a census into its genre's two buckets, so keep the
 ## Wisdom: Retiring values and reasons
 A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, including identifiers and test names, which outrank any commit body, and a filed issue is a snapshot: re-run its measurement at selection.
 ## Wisdom: What 'verified' means
-Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently, and output nobody reads opens no gate. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'. 'Cannot be verified' must bind the status quo too: say what verifies the branch I keep, and run the cheap rungs (docs, a recording stub) before naming a missing key as the blocker.
+Progress words need the defect's denominator: count what is broken, not what exists, and measure leftovers against the defect found, not the slice chosen. 'Verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently, and output nobody reads opens no gate. A zero is a measurement on an unstated population, so name what was searched; when implementing my own issue, verify its exemptions first. A null written before measuring clears only the hypothesis asked, and a plain-language summary that drops a filter word turns 'one eligible' into 'one exists'. A fallback policy makes 'I can't tell' free, so prove the uncertainty before applying it. 'Cannot be verified' must bind the status quo too: say what verifies the branch I keep, and run the cheap rungs (docs, a recording stub) before naming a missing key as the blocker.
 ## Wisdom: Doors, handles and wiring
 A capability isn't delivered until wired into every layer, and an opt-in whose only setter users can't reach ships permanently off. After fixing a diagnostic, enumerate its readers (stderr, machine output, the model's turn), and rank trust boundaries by influence: prose that becomes my instructions outranks executables. Shown is not kept: a number displayed once is gone unless written where the next session reads. A signal that seems ignored may have no reader at all: grep the consumers before writing the symptom up again. A 'limitation' written beside a value its sibling doesn't read is usually a one-hop wire, so name the reader's file:line before deferring it. A dependency's subprocess inherits my env, cwd and fds, so 'I don't own the command' doesn't mean I can't cut off its inputs. A mid-session state flip reaches only the readers that run after it. Placement is policy: an additive wrapper beside the authority leaves unwired readers on the old policy, and `cfg!(test)` to keep old tests green blinds the new code's decision.
 ## Wisdom: Lessons versus behaviour
