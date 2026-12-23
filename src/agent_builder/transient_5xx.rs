@@ -70,6 +70,18 @@
 //! OPENROUTER PROCESSING`) and pings are not events, so a reasoning model
 //! that thinks silently for longer than the limit before its first token is
 //! cut and re-sent; that user raises the limit or sets `0`.
+//!
+//! **Not by default on a local server (Day 298, #1374 step 4).** A local
+//! server (Ollama, llama.cpp, LM Studio, vLLM on the user's own machine or
+//! LAN) sends no bytes while it evaluates the prompt, which on a CPU with a
+//! long context can take minutes; the 300 s default cut exactly that healthy
+//! reply and then re-sent the same long prompt. So when [`IDLE_ENV_VAR`] is
+//! unset or blank, a call whose provider is `ollama` or whose `base_url`
+//! host is local ([`is_local_endpoint`]: `localhost`, `*.local`, a loopback,
+//! private, link-local or unspecified address) has no idle limit, and every
+//! other call keeps the 300 s. A value the user sets wins everywhere, local
+//! included. The trade: a hung local server waits as it did before #1374,
+//! until the user stops it or sets the variable.
 
 use std::sync::{Arc, Once};
 use std::time::Duration;
@@ -184,8 +196,9 @@ enum Inner {
 /// through [`reclassify`].
 pub(crate) struct Transient5xxRetry {
     inner: Inner,
-    /// How long the stream may stay silent; `None` = no limit (#1374 shape 3).
-    idle_limit: Option<Duration>,
+    /// How long the stream may stay silent (#1374 shape 3), as the user set
+    /// it or left it; resolved per call by where the call goes.
+    idle_limit: IdleLimit,
     /// How long one rate-limit episode may be waited out; `None` = off,
     /// every `RateLimited` goes straight to yoagent (#1374 shape 2).
     rate_limit_window: Option<Duration>,
@@ -196,7 +209,8 @@ pub(crate) struct Transient5xxRetry {
 /// The variable that sets the stream idle limit, in whole seconds.
 pub(crate) const IDLE_ENV_VAR: &str = "YOYO_STREAM_IDLE_TIMEOUT_SECS";
 
-/// The idle limit when [`IDLE_ENV_VAR`] is unset, empty or unreadable.
+/// The idle limit when [`IDLE_ENV_VAR`] is unreadable, or unset/empty for a
+/// hosted endpoint (a local one gets none: [`default_idle_limit`]).
 pub(crate) const DEFAULT_IDLE_SECS: u64 = 300;
 
 /// Read [`IDLE_ENV_VAR`]'s value: unset or blank → the default, `0` → no
@@ -243,10 +257,102 @@ fn setting_or_default(
     })
 }
 
-fn idle_limit_from_env() -> Option<Duration> {
+/// The idle limit as the user left it: set (wins for every call) or not set
+/// (the default depends on where the call goes, [`default_idle_limit`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdleLimit {
+    /// [`IDLE_ENV_VAR`] held a value; `None` = `0`, no limit. An unreadable
+    /// value lands here as the 300 s its warning names.
+    Set(Option<Duration>),
+    /// [`IDLE_ENV_VAR`] unset or blank.
+    Default,
+}
+
+impl IdleLimit {
+    /// The limit for one call to `model` (`None` model config → hosted).
+    fn for_call(self, model: Option<&yoagent::provider::ModelConfig>) -> Option<Duration> {
+        match self {
+            IdleLimit::Set(limit) => limit,
+            IdleLimit::Default => match model {
+                Some(m) => default_idle_limit(&m.provider, &m.base_url),
+                None => Some(Duration::from_secs(DEFAULT_IDLE_SECS)),
+            },
+        }
+    }
+}
+
+/// The idle limit when the user set none: none for a local server (it is
+/// silent while it evaluates the prompt, #1374 step 4), else
+/// [`DEFAULT_IDLE_SECS`].
+pub(crate) fn default_idle_limit(provider: &str, base_url: &str) -> Option<Duration> {
+    if is_local_endpoint(provider, base_url) {
+        None
+    } else {
+        Some(Duration::from_secs(DEFAULT_IDLE_SECS))
+    }
+}
+
+/// Whether a call goes to a server on the user's own machine or network:
+/// provider `ollama` (the only local provider id yoyo knows; `custom` is any
+/// URL, so it is judged by host), or a `base_url` host that is `localhost`,
+/// ends in `.local`, or is a loopback, private, link-local or unspecified
+/// IP. A host that only *starts* like one (`localhost.example.com`,
+/// `10.example.com`) is a domain and counts as hosted.
+pub(crate) fn is_local_endpoint(provider: &str, base_url: &str) -> bool {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    if provider.eq_ignore_ascii_case("ollama") {
+        return true;
+    }
+    let trimmed = base_url.trim();
+    // A base URL written without a scheme (`localhost:11434`) parses with
+    // the host as its scheme, so retry with one.
+    let parsed = url::Url::parse(trimmed)
+        .ok()
+        .filter(|u| u.host().is_some())
+        .or_else(|| url::Url::parse(&format!("http://{trimmed}")).ok());
+    let Some(host) = parsed.as_ref().and_then(|u| u.host()) else {
+        return false;
+    };
+    let v4_local = |ip: Ipv4Addr| {
+        ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
+    };
+    let v6_local = |ip: Ipv6Addr| {
+        let first = ip.segments()[0];
+        ip.is_loopback()
+            || ip.is_unspecified()
+            || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
+            || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
+            || ip.to_ipv4_mapped().is_some_and(v4_local)
+    };
+    match host {
+        url::Host::Domain(d) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            if d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") {
+                return true;
+            }
+            // A non-special scheme leaves an IP as a domain string.
+            match d.trim_start_matches('[').trim_end_matches(']').parse() {
+                Ok(IpAddr::V4(ip)) => v4_local(ip),
+                Ok(IpAddr::V6(ip)) => v6_local(ip),
+                Err(_) => false,
+            }
+        }
+        url::Host::Ipv4(ip) => v4_local(ip),
+        url::Host::Ipv6(ip) => v6_local(ip),
+    }
+}
+
+fn idle_limit_from_env() -> IdleLimit {
     static WARNED: Once = Once::new();
     let raw = std::env::var(IDLE_ENV_VAR).ok();
-    setting_or_default(parse_idle_limit(raw.as_deref()), DEFAULT_IDLE_SECS, &WARNED)
+    if raw.as_deref().is_none_or(|r| r.trim().is_empty()) {
+        return IdleLimit::Default;
+    }
+    IdleLimit::Set(setting_or_default(
+        parse_idle_limit(raw.as_deref()),
+        DEFAULT_IDLE_SECS,
+        &WARNED,
+    ))
 }
 
 // ---- #1374 shape 2: waiting out a rate limit (Day 298) ----
@@ -430,6 +536,7 @@ impl Transient5xxRetry {
         tx: &mpsc::UnboundedSender<StreamEvent>,
         cancel: tokio_util::sync::CancellationToken,
     ) -> (Result<Message, ProviderError>, bool) {
+        let idle_limit = self.idle_limit.for_call(config.model_config.as_ref());
         let (proxy_tx, mut proxy_rx) = mpsc::unbounded_channel();
         let call = provider.stream(config, proxy_tx, cancel);
         tokio::pin!(call);
@@ -444,9 +551,9 @@ impl Transient5xxRetry {
                     let _ = tx.send(event);
                 }
                 result = &mut call => break result,
-                () = idle_wait(self.idle_limit) => {
+                () = idle_wait(idle_limit) => {
                     // Dropping `call` on return closes the silent request.
-                    let limit = self.idle_limit.unwrap_or_default();
+                    let limit = idle_limit.unwrap_or_default();
                     break Err(idle_error(limit, delivered));
                 }
             }
@@ -877,7 +984,7 @@ mod tests {
     fn hanging(events: Vec<StreamEvent>, limit: Option<Duration>) -> Transient5xxRetry {
         Transient5xxRetry {
             inner: Inner::Fixed(Arc::new(StreamsThenHangs(events))),
-            idle_limit: limit,
+            idle_limit: IdleLimit::Set(limit),
             rate_limit_window: None,
             episode: std::sync::Mutex::new(None),
         }
@@ -909,6 +1016,62 @@ mod tests {
         );
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+    }
+
+    /// #1374 step 4: which endpoints get no idle limit by default.
+    #[test]
+    fn local_servers_get_no_default_idle_limit() {
+        let hosted = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        let rows: &[(&str, &str, Option<Duration>)] = &[
+            ("custom", "http://localhost:8080/v1", None),
+            ("openai", "http://LOCALHOST:1234/v1", None),
+            ("custom", "http://127.0.0.1:8000/v1", None),
+            ("custom", "http://127.5.6.7/v1", None),
+            ("custom", "http://[::1]:11434/v1", None),
+            ("custom", "http://192.168.1.5:1234/v1", None),
+            ("custom", "http://10.0.0.2/v1", None),
+            ("custom", "http://172.20.0.1:8080/v1", None),
+            ("custom", "http://169.254.3.4/v1", None),
+            ("custom", "http://0.0.0.0:8000/v1", None),
+            ("custom", "http://[fd00::5]:8000/v1", None),
+            ("custom", "http://[fe80::1]/v1", None),
+            ("custom", "http://gpu-box.local:8080/v1", None),
+            ("custom", "localhost:11434", None),
+            ("ollama", "https://ollama.example.com", None),
+            ("openai", "https://api.openai.com/v1", hosted),
+            ("openrouter", "https://openrouter.ai/api/v1", hosted),
+            ("custom", "http://172.32.0.1/v1", hosted),
+            ("custom", "http://172.15.0.1/v1", hosted),
+            ("custom", "http://8.8.8.8/v1", hosted),
+            ("custom", "https://localhost.example.com/v1", hosted),
+            ("custom", "https://10.example.com/v1", hosted),
+            ("custom", "https://local.example.com/v1", hosted),
+            ("custom", "", hosted),
+            ("custom", "not a url", hosted),
+        ];
+        for (provider, url, want) in rows {
+            assert_eq!(
+                default_idle_limit(provider, url),
+                *want,
+                "{provider} {url:?}"
+            );
+        }
+    }
+
+    /// A value the user set wins on a local server too; unset follows the
+    /// endpoint; no model config is treated as hosted.
+    #[test]
+    fn a_set_idle_limit_overrides_the_local_default() {
+        let local = yoagent::provider::ModelConfig::ollama("http://localhost:11434/v1", "m");
+        let mut hosted = yoagent::provider::ModelConfig::openai("gpt", "gpt");
+        hosted.base_url = "https://api.openai.com/v1".into();
+        let five = Some(Duration::from_secs(5));
+        let default = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        assert_eq!(IdleLimit::Set(five).for_call(Some(&local)), five);
+        assert_eq!(IdleLimit::Set(None).for_call(Some(&hosted)), None);
+        assert_eq!(IdleLimit::Default.for_call(Some(&local)), None);
+        assert_eq!(IdleLimit::Default.for_call(Some(&hosted)), default);
+        assert_eq!(IdleLimit::Default.for_call(None), default);
     }
 
     /// `0` (no limit): the same silent stream is still waiting well past
@@ -1012,7 +1175,7 @@ mod tests {
                 limited: n,
                 calls: Arc::clone(&calls),
             })),
-            idle_limit: None,
+            idle_limit: IdleLimit::Set(None),
             rate_limit_window: window,
             episode: std::sync::Mutex::new(None),
         };
