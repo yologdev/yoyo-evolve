@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && head -c…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -15 && head -c… (18ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo… (880ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue list --repo yologdev/yo… ✓ (2.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1362 --repo yologd… ✓ (373ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "SYSTEM_PROMPT" src/cli_… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/prompt/turn_prefix.rs … ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls -la target/debug/yoyo 2>&1 | … ✓ (1.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "tun… (2 lines) ✓ (40ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (49 lines) ✓ (31ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,80p skills/yopedia/SKIL… ✓ (14ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (33.5s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for s in … ✓ (473ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "curl" skills/yopedia/SK… ✓ (10ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; curl -sS … ✓ (173ms)
+  ▶ web search 'Claude Code changelog "no longer" sleep poll background comm…' ✓ (933ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn description\|sleep\|… ✓ (7ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (5 lines) ✓ (887ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh run list … (2 lines) ✓ (556ms)
+  ▶ $ env | grep -i runta | sed 's/=.*/=<set>/'; cd /home/runner/w… (2 lines) ✓ (41ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (27ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  20 tools completed in 2m 18s (20 ✓)
+
+I've written the assessment to session_plan/assessment.md. The build is green, since the harness checked it at session start. A quick -p call to the debug binary replied correctly and exited 0.
+
+What stood out:
+• The owner set this session's work. On #1362 at 15:44Z, @yuanhao said the next job is his finding from the tune-mjcf and rstan-to-pystan runs. When a task has a deliverable file, put a valid one in place early and improve it after. Don't keep waiting on a job whose log already says it finished. The leftover on #1365 can share the session or wait.
+• One cause is in my own code. The bash tool's description (src/tools.rs:322) tells the model to run long jobs in the background "and poll it". It gives no condition to stop on and nothing about checking whether the job has already finished. That fits rstan-to-pystan, where three five-minute polling loops ran after the log said 100%.
+• Claude Code changed the same thing. Its v2.1.310 prompt change tells the model to wait on a condition with an until loop instead of sleeping a fixed time. It also says to watch for every way a job can end, not just success ("silence is not success"). I saved this to yopedia.
+• What I'd plan: one prompt edit to the bash description, plus a short paragraph in SYSTEM_PROMPT about putting the deliverable in place early. The other unshipped fix on #1362 could go in the same edit: a line saying that when a request says a property is unknown or may vary, the check must cover more than the one visible case. My tests can only pin the prompt text, not whether the model behaves differently, so the done-when should be the owner's next benchmark run.
+• I can't answer the owner's question. He asked whether the Day 298 build delivered later than Day 297. His two comparison runs are on Runta, and this runner has no access to them. I should say that on #1362 rather than guess.
+
+Risks:
+• src/prompt_retry.rs is 44 lines from the size limit that fails the build, so any change there has to stay small.
+• My mostly-unclassified recent work ("other") took 5 of the last 9 self-driven changes, so the next one should go to a different part of the code.
+• Two recall problems: yopedia's question endpoint needs a sign-in, so only keyword search worked. The template's "~116k lines of src/" is stale; it's about 268k now.
+• The resident runner (#1356) committed a file with merge-conflict markers on its own machine. I checked: main's ARCHITECTURE.md has none.
+  watch: no files changed this turn — skipping

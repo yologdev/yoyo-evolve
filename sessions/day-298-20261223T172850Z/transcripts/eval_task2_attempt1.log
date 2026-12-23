@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 300 cargo test --test pr… ✓ (7.6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn write_stream_event" … ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 22.1s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+The change does what the task asked: when yoyo itself waits out a 429 (rate limit) under --output-format stream-json, it now writes one providerRetry line to stdout. Before, a script reading the stream saw nothing for the whole wait.
+
+• Evidence it works: I ran tests/provider_5xx_retry.rs and all 19 tests passed. That includes the new stream-json test and the existing check that text mode still prints exactly one wait line to stderr.
+• Uses yoagent's event: the line is built with yoagent's own AgentEvent::provider_retry constructor. It is written by write_stream_event, the same writer every other stream-json line uses, which locks stdout for the whole line. The shape matches yoagent's own retry events, so a script needs one rule for both.
+• Text mode is unchanged: a process-wide on/off flag is switched on only by the two stream-json entry points in src/prompt.rs. src/prompt_retry.rs was not touched.
+• `maxAttempts` is 0: the wait is bounded by time, not by a number of attempts. yoagent's own retries always report 1 or more, so a script can tell the two apart. The docs explain this.
+• Nothing left dangling: every new function has a caller in the same diff. The recorded size for src/prompt.rs in tests/module_size.rs went from 4053 to 4057 lines, which matches the file.
+• Docs updated in the same diff: docs/src/usage/piped-mode.md and docs/src/configuration/skills.md, plus the per-file notes for agent_builder.rs and prompt.rs. Those notes also say this event goes away with the wrapper's wait loop under #1377.
+
+Limits:
+• The new line is written straight to stdout, so its position relative to the surrounding messageStart events isn't guaranteed. The diff says so in the docs.
+• The diff can't show whether the comments on #1365 and #1377 were posted. That includes the pasted positive-control output, and I didn't check GitHub.
+  watch: no files changed this turn — skipping

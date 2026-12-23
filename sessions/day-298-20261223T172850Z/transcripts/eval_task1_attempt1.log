@@ -1,0 +1,25 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "and poll it" src/ test… ✓ (24ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.4s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md. I judged the diff and ran one search; I didn't re-run the build or tests, since the harness already reports both passing.
+
+• Bash tool description (`src/tools.rs`): the old ending "…and poll it." told the model to poll with no stop condition, and it's gone. The new text says to:
+  • wait on a condition (until <check>; do sleep 5; done, kept under the timeout) instead of a fixed sleep;
+  • check whether the process is still alive (kill -0 PID) and read the end of its log before waiting again;
+  • stop waiting and act once the job has finished or failed;
+  • watch for failure as well as success.
+• System prompt (`src/cli_config.rs`): a new "Long-running work" section tells the model to write a valid deliverable as soon as it has one, improve it in place, and keep the best valid version on disk. The shorter --lite prompt was rightly left unchanged, since it has no matching section.
+• Benchmark rule: neither text names or hints at a benchmark task; both read as general advice.
+• Tests: one new test pins the bash description, and two new checks in the existing section test pin the prompt paragraph. They show the text is present, not that a model behaves differently, which is what the task asked for.
+• Leftovers: a search for "and poll it" in src/, tests/ and docs/src finds only the new test's own check and its comment, so no test still pins the old sentence. The diff adds no new definitions that lack a consumer.
+• Docs: the Day-298 entry is at the end of docs/architecture/src/tools.rs.md. It records the superseded sentence and cites #1362 and the Claude Code v2.1.310 reference.
+
+I couldn't verify the #1362 comment from the diff, because it's a separate step of the task and doesn't appear there.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
