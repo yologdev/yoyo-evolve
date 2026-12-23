@@ -70,7 +70,34 @@
 //! OPENROUTER PROCESSING`) and pings are not events, so a reasoning model
 //! that thinks silently for longer than the limit before its first token is
 //! cut and re-sent; that user raises the limit or sets `0`.
+//!
+//! **Re-sent at most once (Day 298, #1374).** Silence that repeats is not
+//! transient: hidden reasoning on a hard prompt is silent for the same reason
+//! on every attempt, so yoagent's 3 re-sends cost 4 idle windows (~20 min at
+//! 300 s) and then failed with no remedy. The wrapper counts idle cuts before
+//! content in a row (`idle_cuts_in_a_row`, one count per wrapper, so per
+//! agent); the second ends the call as a non-retried `Other(..)` saying it
+//! was cut twice and naming [`IDLE_ENV_VAR`]. A call that delivers any of a
+//! reply, or succeeds, resets the count; 5xx, in-stream errors and 429 waits
+//! leave it alone. yoagent has one retry budget for every retryable kind
+//! (`RetryConfig::max_retries`), so the per-kind cap lives here. Both
+//! unretried idle errors carry [`NOT_RESENT`], which yoyo's whole-prompt
+//! retry reads as terminal: before that, `timeout` inside the variable's
+//! own name made text `-p` re-run the prompt up to 5 more times.
+//!
+//! **Not by default on a local server (Day 298, #1374 step 4).** A local
+//! server (Ollama, llama.cpp, LM Studio, vLLM on the user's own machine or
+//! LAN) sends no bytes while it evaluates the prompt, which on a CPU with a
+//! long context can take minutes; the 300 s default cut exactly that healthy
+//! reply and then re-sent the same long prompt. So when [`IDLE_ENV_VAR`] is
+//! unset or blank, a call whose provider is `ollama` or whose `base_url`
+//! host is local ([`is_local_endpoint`]: `localhost`, `*.local`, a loopback,
+//! private, link-local or unspecified address) has no idle limit, and every
+//! other call keeps the 300 s. A value the user sets wins everywhere, local
+//! included. The trade: a hung local server waits as it did before #1374,
+//! until the user stops it or sets the variable.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
@@ -166,6 +193,22 @@ fn reclassify_call(err: ProviderError, delivered: bool) -> ProviderError {
     }
 }
 
+/// #1374 shape 4: a leading-status 404 becomes retryable (`Network`, the
+/// same per-call retry as 502/504) only when `answered`: this wrapper has
+/// already had a successful call for the same model id. OpenRouter's "No
+/// allowed providers are available" 404 after successes is the one allowed
+/// host blinking; on the FIRST call it is a wrong id or a wrong allow-list,
+/// which must fail fast with one request on the wire, so a 404 before any
+/// answer stays final. Keyed on the answer, not on OpenRouter's wording.
+fn reclassify_404(err: ProviderError, answered: bool) -> ProviderError {
+    match err {
+        ProviderError::Api(message) if answered && leading_status(&message) == Some(404) => {
+            ProviderError::Network(message)
+        }
+        other => other,
+    }
+}
+
 /// Where the wrapped calls go.
 enum Inner {
     /// One provider for the agent's life (`Agent::from_provider`'s shape).
@@ -184,19 +227,30 @@ enum Inner {
 /// through [`reclassify`].
 pub(crate) struct Transient5xxRetry {
     inner: Inner,
-    /// How long the stream may stay silent; `None` = no limit (#1374 shape 3).
-    idle_limit: Option<Duration>,
+    /// How long the stream may stay silent (#1374 shape 3), as the user set
+    /// it or left it; resolved per call by where the call goes.
+    idle_limit: IdleLimit,
     /// How long one rate-limit episode may be waited out; `None` = off,
     /// every `RateLimited` goes straight to yoagent (#1374 shape 2).
     rate_limit_window: Option<Duration>,
     /// The current rate-limit episode, shared by yoagent's re-calls.
     episode: std::sync::Mutex<Option<RateLimitEpisode>>,
+    /// Idle cuts before any content in a row, across calls (#1374): the
+    /// second ends the call unretried ([`IDLE_CUTS_BEFORE_GIVING_UP`]).
+    /// Reset by any call that delivers part of a reply or succeeds; 5xx,
+    /// in-stream errors and 429 waits leave it alone.
+    idle_cuts_in_a_row: std::sync::atomic::AtomicU32,
+    /// Model ids that have completed a call through this wrapper (#1374
+    /// shape 4): a later 404 for one of them is retried, see
+    /// [`reclassify_404`]. Per wrapper, so a rebuilt agent starts empty.
+    answered: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 /// The variable that sets the stream idle limit, in whole seconds.
 pub(crate) const IDLE_ENV_VAR: &str = "YOYO_STREAM_IDLE_TIMEOUT_SECS";
 
-/// The idle limit when [`IDLE_ENV_VAR`] is unset, empty or unreadable.
+/// The idle limit when [`IDLE_ENV_VAR`] is unreadable, or unset/empty for a
+/// hosted endpoint (a local one gets none: [`default_idle_limit`]).
 pub(crate) const DEFAULT_IDLE_SECS: u64 = 300;
 
 /// Read [`IDLE_ENV_VAR`]'s value: unset or blank → the default, `0` → no
@@ -243,10 +297,102 @@ fn setting_or_default(
     })
 }
 
-fn idle_limit_from_env() -> Option<Duration> {
+/// The idle limit as the user left it: set (wins for every call) or not set
+/// (the default depends on where the call goes, [`default_idle_limit`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdleLimit {
+    /// [`IDLE_ENV_VAR`] held a value; `None` = `0`, no limit. An unreadable
+    /// value lands here as the 300 s its warning names.
+    Set(Option<Duration>),
+    /// [`IDLE_ENV_VAR`] unset or blank.
+    Default,
+}
+
+impl IdleLimit {
+    /// The limit for one call to `model` (`None` model config → hosted).
+    fn for_call(self, model: Option<&yoagent::provider::ModelConfig>) -> Option<Duration> {
+        match self {
+            IdleLimit::Set(limit) => limit,
+            IdleLimit::Default => match model {
+                Some(m) => default_idle_limit(&m.provider, &m.base_url),
+                None => Some(Duration::from_secs(DEFAULT_IDLE_SECS)),
+            },
+        }
+    }
+}
+
+/// The idle limit when the user set none: none for a local server (it is
+/// silent while it evaluates the prompt, #1374 step 4), else
+/// [`DEFAULT_IDLE_SECS`].
+pub(crate) fn default_idle_limit(provider: &str, base_url: &str) -> Option<Duration> {
+    if is_local_endpoint(provider, base_url) {
+        None
+    } else {
+        Some(Duration::from_secs(DEFAULT_IDLE_SECS))
+    }
+}
+
+/// Whether a call goes to a server on the user's own machine or network:
+/// provider `ollama` (the only local provider id yoyo knows; `custom` is any
+/// URL, so it is judged by host), or a `base_url` host that is `localhost`,
+/// ends in `.local`, or is a loopback, private, link-local or unspecified
+/// IP. A host that only *starts* like one (`localhost.example.com`,
+/// `10.example.com`) is a domain and counts as hosted.
+pub(crate) fn is_local_endpoint(provider: &str, base_url: &str) -> bool {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    if provider.eq_ignore_ascii_case("ollama") {
+        return true;
+    }
+    let trimmed = base_url.trim();
+    // A base URL written without a scheme (`localhost:11434`) parses with
+    // the host as its scheme, so retry with one.
+    let parsed = url::Url::parse(trimmed)
+        .ok()
+        .filter(|u| u.host().is_some())
+        .or_else(|| url::Url::parse(&format!("http://{trimmed}")).ok());
+    let Some(host) = parsed.as_ref().and_then(|u| u.host()) else {
+        return false;
+    };
+    let v4_local = |ip: Ipv4Addr| {
+        ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
+    };
+    let v6_local = |ip: Ipv6Addr| {
+        let first = ip.segments()[0];
+        ip.is_loopback()
+            || ip.is_unspecified()
+            || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
+            || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
+            || ip.to_ipv4_mapped().is_some_and(v4_local)
+    };
+    match host {
+        url::Host::Domain(d) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            if d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") {
+                return true;
+            }
+            // A non-special scheme leaves an IP as a domain string.
+            match d.trim_start_matches('[').trim_end_matches(']').parse() {
+                Ok(IpAddr::V4(ip)) => v4_local(ip),
+                Ok(IpAddr::V6(ip)) => v6_local(ip),
+                Err(_) => false,
+            }
+        }
+        url::Host::Ipv4(ip) => v4_local(ip),
+        url::Host::Ipv6(ip) => v6_local(ip),
+    }
+}
+
+fn idle_limit_from_env() -> IdleLimit {
     static WARNED: Once = Once::new();
     let raw = std::env::var(IDLE_ENV_VAR).ok();
-    setting_or_default(parse_idle_limit(raw.as_deref()), DEFAULT_IDLE_SECS, &WARNED)
+    if raw.as_deref().is_none_or(|r| r.trim().is_empty()) {
+        return IdleLimit::Default;
+    }
+    IdleLimit::Set(setting_or_default(
+        parse_idle_limit(raw.as_deref()),
+        DEFAULT_IDLE_SECS,
+        &WARNED,
+    ))
 }
 
 // ---- #1374 shape 2: waiting out a rate limit (Day 298) ----
@@ -361,14 +507,38 @@ struct RateLimitEpisode {
     announced_spent: bool,
 }
 
+/// The words both unretried idle errors carry. yoyo's whole-prompt retry
+/// (`prompt_retry::is_retriable_error`) reads them as terminal; without
+/// them it matched `timeout` inside [`IDLE_ENV_VAR`] and re-ran the prompt
+/// up to 5 more times, repeating shown text or another idle window.
+pub(crate) const NOT_RESENT: &str = "not re-sent";
+
+/// How many idle cuts before any content in a row end the call unretried
+/// (#1374). Silence that repeats is not transient (hidden reasoning on a
+/// hard prompt is silent for the same reason each time), so the first cut
+/// is re-sent once and the second stops, instead of yoagent's 3 re-sends
+/// costing a whole idle window each.
+const IDLE_CUTS_BEFORE_GIVING_UP: u32 = 2;
+
 /// The error that ends a call whose stream stayed silent for `limit`:
-/// retryable (`Network`) only if nothing of the reply was `delivered`.
-fn idle_error(limit: Duration, delivered: bool) -> ProviderError {
+/// retryable (`Network`) only if nothing of the reply was `delivered` and
+/// this is not the `cuts_in_a_row`-th silent call in a row that gives up.
+fn idle_error(limit: Duration, delivered: bool, cuts_in_a_row: u32) -> ProviderError {
     let secs = limit.as_secs();
-    if delivered {
+    if !delivered && cuts_in_a_row >= IDLE_CUTS_BEFORE_GIVING_UP {
+        let times = match cuts_in_a_row {
+            2 => "twice".to_string(),
+            n => format!("{n} times"),
+        };
+        ProviderError::Other(format!(
+            "stream idle for {secs}s with no reply, {times} in a row; {NOT_RESENT} again. \
+             The model may be reasoning silently: raise {IDLE_ENV_VAR} or set it to 0 \
+             (no limit)"
+        ))
+    } else if delivered {
         ProviderError::Other(format!(
             "stream went silent for {secs}s after part of the reply arrived \
-             ({IDLE_ENV_VAR}); not re-sent, since that would repeat what was shown"
+             ({IDLE_ENV_VAR}); {NOT_RESENT}, since that would repeat what was shown"
         ))
     } else {
         ProviderError::Network(format!(
@@ -392,6 +562,8 @@ impl Transient5xxRetry {
             idle_limit: idle_limit_from_env(),
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -405,6 +577,8 @@ impl Transient5xxRetry {
             idle_limit: idle_limit_from_env(),
             rate_limit_window: rate_limit_window_from_env(),
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -430,6 +604,7 @@ impl Transient5xxRetry {
         tx: &mpsc::UnboundedSender<StreamEvent>,
         cancel: tokio_util::sync::CancellationToken,
     ) -> (Result<Message, ProviderError>, bool) {
+        let idle_limit = self.idle_limit.for_call(config.model_config.as_ref());
         let (proxy_tx, mut proxy_rx) = mpsc::unbounded_channel();
         let call = provider.stream(config, proxy_tx, cancel);
         tokio::pin!(call);
@@ -444,10 +619,15 @@ impl Transient5xxRetry {
                     let _ = tx.send(event);
                 }
                 result = &mut call => break result,
-                () = idle_wait(self.idle_limit) => {
+                () = idle_wait(idle_limit) => {
                     // Dropping `call` on return closes the silent request.
-                    let limit = self.idle_limit.unwrap_or_default();
-                    break Err(idle_error(limit, delivered));
+                    let limit = idle_limit.unwrap_or_default();
+                    let cuts = if delivered {
+                        0
+                    } else {
+                        self.idle_cuts_in_a_row.fetch_add(1, Ordering::SeqCst) + 1
+                    };
+                    break Err(idle_error(limit, delivered, cuts));
                 }
             }
         };
@@ -455,6 +635,12 @@ impl Transient5xxRetry {
         while let Ok(event) = proxy_rx.try_recv() {
             delivered |= delivers_content(&event);
             let _ = tx.send(event);
+        }
+        // A call that delivered or succeeded breaks the run of silences, so
+        // one silent call in a long session does not make a later one give
+        // up at its first cut.
+        if delivered || result.is_ok() {
+            self.idle_cuts_in_a_row.store(0, Ordering::SeqCst);
         }
         (result, delivered)
     }
@@ -517,6 +703,7 @@ impl StreamProvider for Transient5xxRetry {
     ) -> Result<Message, ProviderError> {
         let provider = self.resolve(&config)?;
         let mut backoff = RATE_LIMIT_FIRST_BACKOFF;
+        let mut waits = 0usize;
         loop {
             let (result, delivered) = self
                 .call_once(&provider, config.clone(), &tx, cancel.clone())
@@ -525,6 +712,7 @@ impl StreamProvider for Transient5xxRetry {
                 Ok(message) => {
                     // A success ends the rate-limit episode.
                     *crate::sync_util::lock_or_recover(&self.episode) = None;
+                    crate::sync_util::lock_or_recover(&self.answered).insert(config.model.clone());
                     return Ok(message);
                 }
                 Err(e) => e,
@@ -535,12 +723,17 @@ impl StreamProvider for Transient5xxRetry {
             let (ProviderError::RateLimited { retry_after_ms }, false, Some(window)) =
                 (&err, delivered, self.rate_limit_window)
             else {
-                return Err(reclassify_call(err, delivered));
+                let answered =
+                    crate::sync_util::lock_or_recover(&self.answered).contains(&config.model);
+                return Err(reclassify_404(reclassify_call(err, delivered), answered));
             };
             let retry_after = retry_after_ms.map(Duration::from_millis);
             match self.next_rate_limit_wait(window, retry_after, backoff) {
                 Ok((wait, line)) => {
                     eprintln!("{line}");
+                    // #1365: and, under stream-json, a `providerRetry` event.
+                    waits += 1;
+                    crate::prompt::stream_rate_limit_wait::emit_rate_limit_wait(waits, &line, wait);
                     tokio::select! {
                         () = tokio::time::sleep(wait) => {}
                         () = cancel.cancelled() => return Err(ProviderError::Cancelled),
@@ -591,7 +784,7 @@ mod tests {
             (400, "Bad Request", false),
             (401, "Unauthorized", false),
             (403, "Forbidden", false),
-            (404, "Not Found", false),
+            (404, "Not Found", false), // before an answer: reclassify_404 (#1374 shape 4)
             (429, "Too Many Requests", true),
             (500, "Internal Server Error", false),
             (502, "Bad Gateway", true),
@@ -603,6 +796,25 @@ mod tests {
             let e = classified(status, reason, "");
             assert_eq!(e.is_retryable(), retryable, "{status}: {e:?}");
         }
+    }
+
+    #[test]
+    fn a_404_is_retried_only_after_the_model_answered() {
+        let body = r#"{"error":{"message":"No allowed providers are available for the selected model.","code":404}}"#;
+        let retryable = |status: u16, reason: &str, answered: bool| {
+            reclassify_404(classified(status, reason, body), answered).is_retryable()
+        };
+        assert!(retryable(404, "Not Found", true), "404 after an answer");
+        assert!(
+            !retryable(404, "Not Found", false),
+            "first-call 404 is final"
+        );
+        // Near-misses: other permanent statuses stay final after an answer.
+        assert!(!retryable(400, "Bad Request", true));
+        assert!(!retryable(403, "Forbidden", true));
+        // A 404 only in the body is not a leading 404.
+        let in_body = ProviderError::Api(format!("HTTP 400 Bad Request: 404 {body}"));
+        assert!(!reclassify_404(in_body, true).is_retryable());
     }
 
     #[test]
@@ -844,13 +1056,13 @@ mod tests {
 
     #[test]
     fn idle_error_retries_only_before_content() {
-        let e = idle_error(Duration::from_secs(7), false);
+        let e = idle_error(Duration::from_secs(7), false, 1);
         assert!(e.is_retryable(), "{e:?}");
         assert_eq!(
             e.to_string(),
             "Network error: stream idle for 7s with no reply (YOYO_STREAM_IDLE_TIMEOUT_SECS)"
         );
-        let e = idle_error(Duration::from_secs(7), true);
+        let e = idle_error(Duration::from_secs(7), true, 0);
         assert!(!e.is_retryable(), "{e:?}");
         assert!(e.to_string().contains("silent for 7s"), "{e}");
         assert!(e.to_string().contains(IDLE_ENV_VAR), "{e}");
@@ -877,9 +1089,11 @@ mod tests {
     fn hanging(events: Vec<StreamEvent>, limit: Option<Duration>) -> Transient5xxRetry {
         Transient5xxRetry {
             inner: Inner::Fixed(Arc::new(StreamsThenHangs(events))),
-            idle_limit: limit,
+            idle_limit: IdleLimit::Set(limit),
             rate_limit_window: None,
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         }
     }
 
@@ -909,6 +1123,176 @@ mod tests {
         );
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+    }
+
+    #[test]
+    fn a_second_idle_cut_in_a_row_is_not_retried_and_names_the_variable() {
+        let e = idle_error(Duration::from_secs(300), false, 2);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert_eq!(
+            e.to_string(),
+            "stream idle for 300s with no reply, twice in a row; not re-sent again. \
+             The model may be reasoning silently: raise YOYO_STREAM_IDLE_TIMEOUT_SECS \
+             or set it to 0 (no limit)"
+        );
+        let e = idle_error(Duration::from_secs(300), false, 3);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(e.to_string().contains("3 times in a row"), "{e}");
+        // After content the count plays no part: the old message, unretried.
+        let e = idle_error(Duration::from_secs(300), true, 0);
+        assert!(e.to_string().contains("after part of the reply"), "{e}");
+    }
+
+    /// Both unretried idle errors stay unretried at yoyo's whole-prompt
+    /// retry too; the retried one is still transient there.
+    #[test]
+    fn whole_prompt_retry_agrees_with_the_idle_errors() {
+        use crate::prompt_retry::is_retriable_error;
+        let s = Duration::from_secs(300);
+        assert!(!is_retriable_error(&idle_error(s, false, 2).to_string()));
+        assert!(!is_retriable_error(&idle_error(s, true, 0).to_string()));
+        assert!(is_retriable_error(&idle_error(s, false, 1).to_string()));
+    }
+
+    /// What one scripted call does.
+    enum Step {
+        /// Sends nothing and never returns.
+        Silent,
+        /// Sends part of a reply, then never returns.
+        PartThenSilent,
+        /// Answers at once.
+        Answers,
+    }
+
+    /// Plays `Step`s in order, one per call.
+    struct Scripted(std::sync::Mutex<std::collections::VecDeque<Step>>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for Scripted {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            let step = crate::sync_util::lock_or_recover(&self.0).pop_front();
+            match step.expect("more calls than the script has steps") {
+                Step::Answers => Ok(Message::user("ok")),
+                Step::PartThenSilent => {
+                    let _ = tx.send(StreamEvent::TextDelta {
+                        content_index: 0,
+                        delta: "par".into(),
+                    });
+                    std::future::pending().await
+                }
+                Step::Silent => std::future::pending().await,
+            }
+        }
+    }
+
+    /// One wrapper (one agent's), a 50 ms limit; each call's outcome as
+    /// `Ok(())`, or `Err(retryable)`.
+    async fn play(steps: Vec<Step>) -> Vec<Result<(), bool>> {
+        let n = steps.len();
+        let p = Transient5xxRetry {
+            inner: Inner::Fixed(Arc::new(Scripted(std::sync::Mutex::new(steps.into())))),
+            idle_limit: IdleLimit::Set(Some(Duration::from_millis(50))),
+            rate_limit_window: None,
+            episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
+        };
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let r = p.stream(stream_config(), tx, cancel).await;
+            out.push(r.map(|_| ()).map_err(|e| e.is_retryable()));
+        }
+        out
+    }
+
+    /// #1374: silent twice in a row, the second is not retried; a call that
+    /// answers or delivers in between resets the run.
+    #[tokio::test]
+    async fn idle_cuts_in_a_row_table() {
+        use Step::*;
+        assert_eq!(play(vec![Silent, Silent]).await, [Err(true), Err(false)]);
+        assert_eq!(
+            play(vec![Silent, Silent, Silent]).await,
+            [Err(true), Err(false), Err(false)]
+        );
+        assert_eq!(
+            play(vec![Silent, Answers, Silent]).await,
+            [Err(true), Ok(()), Err(true)],
+            "a call that answered resets the run"
+        );
+        assert_eq!(
+            play(vec![Silent, PartThenSilent, Silent]).await,
+            [Err(true), Err(false), Err(true)],
+            "a call that delivered part of a reply resets the run"
+        );
+        assert_eq!(
+            play(vec![PartThenSilent, PartThenSilent]).await,
+            [Err(false), Err(false)],
+            "after content: unretried as before, whatever the count"
+        );
+    }
+
+    /// #1374 step 4: which endpoints get no idle limit by default.
+    #[test]
+    fn local_servers_get_no_default_idle_limit() {
+        let hosted = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        let rows: &[(&str, &str, Option<Duration>)] = &[
+            ("custom", "http://localhost:8080/v1", None),
+            ("openai", "http://LOCALHOST:1234/v1", None),
+            ("custom", "http://127.0.0.1:8000/v1", None),
+            ("custom", "http://127.5.6.7/v1", None),
+            ("custom", "http://[::1]:11434/v1", None),
+            ("custom", "http://192.168.1.5:1234/v1", None),
+            ("custom", "http://10.0.0.2/v1", None),
+            ("custom", "http://172.20.0.1:8080/v1", None),
+            ("custom", "http://169.254.3.4/v1", None),
+            ("custom", "http://0.0.0.0:8000/v1", None),
+            ("custom", "http://[fd00::5]:8000/v1", None),
+            ("custom", "http://[fe80::1]/v1", None),
+            ("custom", "http://gpu-box.local:8080/v1", None),
+            ("custom", "localhost:11434", None),
+            ("ollama", "https://ollama.example.com", None),
+            ("openai", "https://api.openai.com/v1", hosted),
+            ("openrouter", "https://openrouter.ai/api/v1", hosted),
+            ("custom", "http://172.32.0.1/v1", hosted),
+            ("custom", "http://172.15.0.1/v1", hosted),
+            ("custom", "http://8.8.8.8/v1", hosted),
+            ("custom", "https://localhost.example.com/v1", hosted),
+            ("custom", "https://10.example.com/v1", hosted),
+            ("custom", "https://local.example.com/v1", hosted),
+            ("custom", "", hosted),
+            ("custom", "not a url", hosted),
+        ];
+        for (provider, url, want) in rows {
+            assert_eq!(
+                default_idle_limit(provider, url),
+                *want,
+                "{provider} {url:?}"
+            );
+        }
+    }
+
+    /// A value the user set wins on a local server too; unset follows the
+    /// endpoint; no model config is treated as hosted.
+    #[test]
+    fn a_set_idle_limit_overrides_the_local_default() {
+        let local = yoagent::provider::ModelConfig::ollama("http://localhost:11434/v1", "m");
+        let mut hosted = yoagent::provider::ModelConfig::openai("gpt", "gpt");
+        hosted.base_url = "https://api.openai.com/v1".into();
+        let five = Some(Duration::from_secs(5));
+        let default = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        assert_eq!(IdleLimit::Set(five).for_call(Some(&local)), five);
+        assert_eq!(IdleLimit::Set(None).for_call(Some(&hosted)), None);
+        assert_eq!(IdleLimit::Default.for_call(Some(&local)), None);
+        assert_eq!(IdleLimit::Default.for_call(Some(&hosted)), default);
+        assert_eq!(IdleLimit::Default.for_call(None), default);
     }
 
     /// `0` (no limit): the same silent stream is still waiting well past
@@ -1012,9 +1396,11 @@ mod tests {
                 limited: n,
                 calls: Arc::clone(&calls),
             })),
-            idle_limit: None,
+            idle_limit: IdleLimit::Set(None),
             rate_limit_window: window,
             episode: std::sync::Mutex::new(None),
+            idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
+            answered: Default::default(),
         };
         (p, calls)
     }

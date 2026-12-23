@@ -662,7 +662,13 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // became `finish_and_scrub` in place, the logic lives in that module.
     // Day 269 (#1228): +3 for the stream-json aborted-text fill (mod line, the
     // tracker, observe+fill at the emit); the logic lives in prompt/stream_aborted_text.rs.
-    ("src/prompt.rs", 3996),
+    // Day 298: #1365 — the ProviderRetry arm prints the per-call retry notice
+    // in text mode (+3; wording in prompt_retry.rs), plus 54 lines of earlier
+    // drift the register had not recorded: 3996 -> 4053.
+    // Day 298 (15:52, #1365): 4053 -> 4057 -- +4 for `pub(crate) mod stream_rate_limit_wait;` (+ comment)
+    // and its `activate()` call in both stream-json entry points (logic and tests in
+    // src/prompt/stream_rate_limit_wait.rs).
+    ("src/prompt.rs", 4057),
     // Day 183: first entry for this file — 2042, i.e. 42 past MAX_MODULE_LINES and
     // so inside OVERSHOOT_GRACE_LINES, which is why it warned instead of failing.
     // Registering it is this gate's OWN stated remedy for a grace-band overshoot

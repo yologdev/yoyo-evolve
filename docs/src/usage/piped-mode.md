@@ -140,6 +140,24 @@ configured server connected, or when none are configured, so a healthy run's
 stream is unchanged. The run itself is not marked as an error — a script that
 cares must look for this line.
 
+**Rate-limit waits: a `providerRetry` line from yoyo.** When the provider
+answers 429 (or 503/529) before the reply starts, yoyo waits it out itself
+within `YOYO_RATE_LIMIT_WINDOW_SECS` (default 300 s). yoagent never sees that
+wait, so yoyo writes one `providerRetry` line per wait in yoagent's own shape,
+so the same rule reads both:
+
+```jsonl
+{"type":"providerRetry","attempt":1,"maxAttempts":0,"error":"rate limited by the provider (HTTP 429/503/529): waiting 2s (backoff); 0s of 300s window used — YOYO_RATE_LIMIT_WINDOW_SECS changes it","delayMs":2000}
+```
+
+`maxAttempts` is `0` because the wait is bounded by time, not by a count, and
+`attempt` counts the waits within that one provider call. A line from
+yoagent's own retry always has `maxAttempts` of 1 or more, so `0` tells the
+two apart. The same text also goes to stderr. A sub-agent's wait writes the
+line too. The line goes straight to stdout when the wait starts, so a script
+should not rely on its exact position among the surrounding `messageStart`
+lines.
+
 The exact set of fields on each event is defined by yoagent — see its
 [messages & events reference](https://github.com/yologdev/yoagent/blob/main/docs/concepts/messages-events.md)
 for the authoritative contract.

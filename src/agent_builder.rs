@@ -14,7 +14,7 @@ use yoagent::provider::{
 };
 use yoagent::tools::SharedStateTool;
 
-mod transient_5xx;
+pub(crate) mod transient_5xx;
 use yoagent::*;
 
 use crate::cli;
@@ -1075,6 +1075,13 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             // `reasoning_effort`. The default ceiling (high) keeps xhigh/max off
             // the wire. Upstream ask #1371; delete this line under #1372.
             compat.supports_reasoning_effort = true;
+            // #1369 (read half): OpenRouter streams reasoning as
+            // `delta.reasoning`, and yoagent 0.28.3 reads that field only
+            // under the Xai format (every other format reads
+            // `reasoning_content`, which OpenRouter never sends back). The
+            // format drives nothing else in 0.28.3: not the request body.
+            // Upstream ask #1379; delete this line under #1380.
+            compat.thinking_format = yoagent::provider::model::ThinkingFormat::Xai;
             config.compat = Some(compat);
             // #1037: `anthropic/<id>` (dotted or dashed) takes the anthropic preset.
             let preset_id = crate::providers::openrouter_anthropic_preset_id(model);

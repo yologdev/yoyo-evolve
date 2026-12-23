@@ -35,6 +35,8 @@ mod stream_aborted_text;
 mod stream_external_servers;
 #[cfg(test)]
 mod stream_json_retry_tests;
+// #1365: rate-limit waits as `providerRetry` lines.
+pub(crate) mod stream_rate_limit_wait;
 mod stream_session_restored;
 mod sub_agent_spend;
 pub(crate) use stream_session_restored::{escape_unsafe_json_chars, record_session_restored};
@@ -1226,9 +1228,12 @@ async fn handle_prompt_events(
                     // #991: behind the retry-safe gate the retried attempt never
                     // reached stdout (nor `collected_text`), so there is nothing
                     // to abort for and nothing to truncate.
-                    AgentEvent::ProviderRetry { error, .. } => {
+                    AgentEvent::ProviderRetry { error, attempt, max_attempts, delay_ms, .. } => {
                         if !gate.is_filtering() && state.handle_provider_retry(&error) {
                             agent.abort();
+                        } else { // #1365: say the wait on stderr (even quiet, as the 429 wait does)
+                            if let Some(s) = state.spinner.take() { s.stop(); }
+                            eprintln!("{DIM}  {}{RESET}", crate::prompt_retry::provider_retry_notice(&error, attempt, max_attempts, delay_ms, is_plain_output()));
                         }
                     }
                     AgentEvent::MessageEnd { .. }
@@ -1976,6 +1981,7 @@ pub async fn run_prompt_stream_json(
     model: &str,
     changes: &SessionChanges,
 ) -> PromptOutcome {
+    stream_rate_limit_wait::activate();
     let rx = start_prompt(agent, input).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.
@@ -1998,6 +2004,7 @@ pub async fn run_prompt_stream_json_with_content(
         content,
         timestamp: now_ms(),
     })];
+    stream_rate_limit_wait::activate();
     let rx = start_prompt_messages(agent, messages).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.

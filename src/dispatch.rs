@@ -823,6 +823,12 @@ async fn dispatch_config_command(
             } else {
                 println!("{YELLOW}  (thinking set to {level_name}, conversation could not be preserved){RESET}\n");
             }
+            // #1373: same notes as startup when the level is not sent as asked.
+            for note in
+                crate::cli::thinking_not_sent_as_asked_notes(&ctx.agent_config.provider, level_str)
+            {
+                println!("{DIM}  note: {note}{RESET}\n");
+            }
             Some(CommandResult::Continue)
         }
         CommandRoute::Config => {

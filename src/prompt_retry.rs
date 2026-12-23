@@ -308,6 +308,43 @@ pub fn retry_delay(attempt: u32) -> Duration {
     Duration::from_millis(jittered_ms.max(MIN_RETRY_DELAY_MS))
 }
 
+/// Longest stretch of a provider error quoted in [`provider_retry_notice`].
+const RETRY_NOTICE_ERROR_MAX_CHARS: usize = 80;
+
+/// The one stderr line text mode prints when yoagent retries a provider call
+/// itself (`AgentEvent::ProviderRetry`, #1365), so the wait before the next
+/// attempt does not look like a hang. Names the HTTP status when the error
+/// carries one (`Network error: HTTP 502 …`), else the error's first line cut
+/// at a char boundary. stream-json does not use this: it has its own event.
+/// `plain` (`--plain`, screen readers) drops the leading glyph.
+pub fn provider_retry_notice(
+    error: &str,
+    attempt: usize,
+    max_attempts: usize,
+    delay_ms: u64,
+    plain: bool,
+) -> String {
+    let status = error.split("HTTP ").skip(1).find_map(|rest| {
+        let code: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        (code.len() == 3).then_some(code)
+    });
+    let what = match status {
+        Some(code) => format!("HTTP {code}"),
+        None => {
+            let first = error.lines().next().unwrap_or("").trim();
+            match first.char_indices().nth(RETRY_NOTICE_ERROR_MAX_CHARS) {
+                Some((cut, _)) => format!("{}…", &first[..cut]),
+                None => first.to_string(),
+            }
+        }
+    };
+    format!(
+        "{}provider error ({what}), retrying in {:.1}s (attempt {attempt} of {max_attempts})",
+        if plain { "" } else { "⟳ " },
+        delay_ms as f64 / 1000.0
+    )
+}
+
 /// Floor for any retry sleep, in milliseconds. Shared by `retry_delay`'s
 /// jitter and by `prompt_retry_limits::retry_wait_decision`, so a provider that answers
 /// `retry after 1ms` cannot turn the retry loop into a hot loop.
@@ -412,6 +449,8 @@ pub fn is_retriable_error(error_msg: &str) -> bool {
         "budget exceeded",
         "quota exceeded",
         "payment required",
+        // The idle cut's own "do not re-send" (its text names a *_TIMEOUT_* var)
+        crate::agent_builder::transient_5xx::NOT_RESENT,
     ];
     for keyword in &non_retriable {
         if lower.contains(keyword) {
@@ -896,6 +935,30 @@ pub(crate) fn infer_provider_from_model(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_retry_notice_names_status_wait_and_attempt() {
+        assert_eq!(
+            provider_retry_notice("Network error: HTTP 502 Bad Gateway", 1, 4, 1100, false),
+            "⟳ provider error (HTTP 502), retrying in 1.1s (attempt 1 of 4)"
+        );
+        // No status in the text: the error itself, first line only.
+        assert_eq!(
+            provider_retry_notice("Rate limited\nmore", 2, 4, 2000, false),
+            "⟳ provider error (Rate limited), retrying in 2.0s (attempt 2 of 4)"
+        );
+        // "HTTP" followed by something that is not a 3-digit status.
+        assert!(provider_retry_notice("HTTP 50x oops", 1, 2, 0, false).contains("(HTTP 50x oops)"));
+        // A long multi-byte error is cut on a char boundary, not a byte.
+        let long = "✓".repeat(200);
+        let line = provider_retry_notice(&long, 1, 2, 500, false);
+        assert!(line.contains(&format!("({}…)", "✓".repeat(80))), "{line}");
+        // Plain output: the same sentence without the glyph.
+        assert_eq!(
+            provider_retry_notice("HTTP 504", 1, 4, 1000, true),
+            "provider error (HTTP 504), retrying in 1.0s (attempt 1 of 4)"
+        );
+    }
 
     #[test]
     fn test_classify_stop_reason_refusal_is_not_retryable() {

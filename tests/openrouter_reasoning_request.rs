@@ -36,11 +36,15 @@ data: [DONE]\n\n"
 /// A stub on 127.0.0.1:0 that records every POST body and answers each with
 /// [`sse_reply`] ending in `finish_reason`.
 fn start_capturing_stub(finish_reason: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
+    start_stub_with_reply(sse_reply(finish_reason))
+}
+
+/// The same stub, answering every POST with the SSE body `reply`.
+fn start_stub_with_reply(reply: String) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(Mutex::new(Vec::new()));
     let store = Arc::clone(&posts);
-    let reply = sse_reply(finish_reason);
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -103,6 +107,7 @@ fn without_prompt(body: &str) -> String {
 
 struct Run {
     posts: Vec<String>,
+    stdout: String,
     stderr: String,
     exit: Option<i32>,
 }
@@ -147,14 +152,24 @@ const MODELS: [&str; 2] = [
 ];
 
 fn run_openrouter(model: &str, thinking: &str) -> Run {
+    run_openrouter_with(model, thinking, start_capturing_stub("stop"), &[])
+}
+
+/// [`run_openrouter`] against a given stub, with `extra` flags appended.
+fn run_openrouter_with(
+    model: &str,
+    thinking: &str,
+    stub: (u16, Arc<Mutex<Vec<String>>>),
+    extra: &[&str],
+) -> Run {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&proj).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    let (port, posts) = start_capturing_stub("stop");
+    let (port, posts) = stub;
     let base_url = format!("http://127.0.0.1:{port}/v1");
-    let args = [
+    let mut args = vec![
         "--provider",
         "openrouter",
         "--model",
@@ -168,6 +183,7 @@ fn run_openrouter(model: &str, thinking: &str) -> Run {
         "-p",
         "hi",
     ];
+    args.extend_from_slice(extra);
     let mut child = Command::new(env!("CARGO_BIN_EXE_yoyo"))
         .args(args)
         .current_dir(&proj)
@@ -203,6 +219,7 @@ fn run_openrouter(model: &str, thinking: &str) -> Run {
     let posts = posts.lock().unwrap().clone();
     Run {
         posts,
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         exit: out.status.code(),
     }
@@ -254,6 +271,32 @@ fn thinking_off_sends_no_reasoning_field_to_openrouter() {
                 run.ctx()
             );
         }
+        // #1373: the silence is said, once, on stderr and never on stdout.
+        let note = "thinking: off asked; OpenRouter gets no reasoning field";
+        assert_eq!(
+            run.stderr.matches(note).count(),
+            1,
+            "{model} --thinking off: expected one stderr line containing `{note}`\n{}",
+            run.ctx()
+        );
+        assert!(
+            !run.stdout.contains("thinking:"),
+            "{model}: the thinking note leaked to stdout: {:?}",
+            run.stdout
+        );
+    }
+}
+
+/// #1373 near-miss: a level that is sent as asked prints neither note.
+#[test]
+fn thinking_high_prints_no_not_sent_note() {
+    for model in MODELS {
+        let run = run_openrouter(model, "high");
+        assert!(
+            !run.stderr.contains("thinking: "),
+            "{model} --thinking high printed a not-sent-as-asked note\n{}",
+            run.ctx()
+        );
     }
 }
 
@@ -262,5 +305,106 @@ fn thinking_off_sends_no_reasoning_field_to_openrouter() {
 fn thinking_max_reaches_openrouter_as_high() {
     for model in MODELS {
         assert_effort(model, "max", "high");
+        // #1373: the fold is said, once, on stderr and never on stdout.
+        let run = run_openrouter(model, "max");
+        let note = "thinking: max asked; sent as high";
+        assert_eq!(
+            run.stderr.matches(note).count(),
+            1,
+            "{model} --thinking max: expected one stderr line containing `{note}`\n{}",
+            run.ctx()
+        );
+        assert!(
+            !run.stdout.contains("thinking:"),
+            "{model}: the thinking note leaked to stdout: {:?}",
+            run.stdout
+        );
     }
+}
+
+/// A reply streamed the way OpenRouter streams reasoning (its
+/// reasoning-tokens guide): every reasoning chunk carries the text twice, as
+/// `delta.reasoning` (a string) and as a `reasoning.text` entry of
+/// `delta.reasoning_details`. Then an ordinary content chunk.
+fn sse_reply_with_openrouter_reasoning(parts: &[&str]) -> String {
+    let mut out = String::new();
+    for part in parts {
+        let chunk = serde_json::json!({
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "content": null,
+                    "reasoning": part,
+                    "reasoning_details": [{"type": "reasoning.text", "text": part, "index": 0}]
+                },
+                "finish_reason": null
+            }]
+        });
+        out.push_str(&format!("data: {chunk}\n\n"));
+    }
+    out.push_str(&sse_reply("stop"));
+    out
+}
+
+/// Row (e), the read half of #1369: reasoning streamed back in OpenRouter's
+/// shape comes out as one thinking block, its text present exactly once
+/// (a duplicate from reading both `reasoning` and `reasoning_details` would
+/// fail the count; `contains` could not see it).
+#[test]
+fn openrouter_streamed_reasoning_becomes_one_thinking_block() {
+    let marker = "ZQX-openrouter-reasoning-1369";
+    let first = format!("{marker} first");
+    let parts = [first.as_str(), " and second."];
+    for model in MODELS {
+        let stub = start_stub_with_reply(sse_reply_with_openrouter_reasoning(&parts));
+        let run = run_openrouter_with(model, "high", stub, &["--output-format", "stream-json"]);
+        let blocks: Vec<String> = run
+            .stdout
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            // One event per assistant message: turnEnd and agentEnd repeat it.
+            .filter(|v| v["type"] == "messageEnd" && v["message"]["role"] == "assistant")
+            .flat_map(|v| collect_thinking(&v["message"]["content"]))
+            .collect();
+        let joined = blocks.join("\n");
+        assert_eq!(
+            joined.matches(marker).count(),
+            1,
+            "{model}: expected the reasoning marker exactly once across thinking blocks, got {blocks:?}\nstdout:\n{}\n{}",
+            run.stdout,
+            run.ctx()
+        );
+        assert!(
+            joined.contains(&format!("{marker} first and second.")),
+            "{model}: the reasoning chunks were not joined in order: {blocks:?}"
+        );
+    }
+}
+
+/// Every `{"type":"thinking","thinking":<text>}` object anywhere in `v`
+/// (yoagent's serialised `Content::Thinking`).
+fn collect_thinking(v: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    match v {
+        serde_json::Value::Object(map) => {
+            if map.get("type").and_then(|t| t.as_str()) == Some("thinking") {
+                if let Some(t) = map.get("thinking").and_then(|t| t.as_str()) {
+                    out.push(t.to_string());
+                }
+            }
+            for child in map.values() {
+                out.extend(collect_thinking(child));
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                out.extend(collect_thinking(child));
+            }
+        }
+        _ => {}
+    }
+    out
 }

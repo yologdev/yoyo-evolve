@@ -319,7 +319,7 @@ impl AgentTool for StreamingBashTool {
     }
 
     fn description(&self) -> &str {
-        "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so run a longer job in the background with its output redirected to a file and poll it."
+        "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so run a longer job in the background with its output redirected to a file, then wait on a condition rather than a fixed sleep (`until <check>; do sleep 5; done`, kept under the timeout). Before waiting again, check whether the process is still alive (`kill -0 PID`) and read the end of its log: if the job already finished or failed, stop waiting and act on that. Watch for failure as well as success."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -2343,14 +2343,20 @@ pub(crate) fn sub_agent_tool_for(
     let model_config =
         crate::agent_builder::create_model_config(provider_name, model, config.base_url.as_deref());
     // Select the right provider; GPT-6 presets run on the Responses API.
+    // Every arm goes through the same `Transient5xxRetry` wrapper the main
+    // agent's provider does (pre-stream 502/504, an in-stream 5xx chunk before
+    // content, the stream idle limit, the 429 window), so a flaky provider
+    // does not end a delegated task that the main agent would have survived
+    // (#1374; before Day 298 these were bare providers).
+    use crate::agent_builder::transient_5xx::Transient5xxRetry;
     let provider: Arc<dyn StreamProvider> = match provider_name {
-        "anthropic" => Arc::new(AnthropicProvider),
-        "google" => Arc::new(GoogleProvider),
-        "bedrock" => Arc::new(BedrockProvider),
-        _ if model_config.api == yoagent::provider::ApiProtocol::OpenAiResponses => {
-            Arc::new(yoagent::provider::OpenAiResponsesProvider)
-        }
-        _ => Arc::new(OpenAiCompatProvider),
+        "anthropic" => Arc::new(Transient5xxRetry::new(AnthropicProvider)),
+        "google" => Arc::new(Transient5xxRetry::new(GoogleProvider)),
+        "bedrock" => Arc::new(Transient5xxRetry::new(BedrockProvider)),
+        _ if model_config.api == yoagent::provider::ApiProtocol::OpenAiResponses => Arc::new(
+            Transient5xxRetry::new(yoagent::provider::OpenAiResponsesProvider),
+        ),
+        _ => Arc::new(Transient5xxRetry::new(OpenAiCompatProvider)),
     };
     SubAgentTool::from_provider(flavor.name, provider, model_config)
         .with_description(flavor.description)
@@ -4160,6 +4166,28 @@ mod tests {
         let desc = tool.description();
         assert!(desc.contains("Execute a bash command"));
         assert!(desc.contains("timeout"));
+    }
+
+    /// #1362 (Day 298): the bash description used to end "...redirected to a
+    /// file and poll it." — an instruction to wait with no stop condition. It
+    /// now says to wait on a condition, to check whether the process is alive
+    /// and whether its log already shows it finished or failed, and to stop
+    /// waiting then. This pins the text's presence only; it cannot show a
+    /// model waits less.
+    #[test]
+    fn bash_description_gives_waiting_a_stop_condition() {
+        let desc = StreamingBashTool::default().description().to_string();
+        assert!(
+            !desc.trim_end().ends_with("and poll it."),
+            "the unconditional 'poll it' ending is back: {desc}"
+        );
+        assert!(desc.contains("until <check>; do sleep"), "{desc}");
+        assert!(desc.contains("kill -0 PID"), "{desc}");
+        assert!(
+            desc.contains("if the job already finished or failed, stop waiting"),
+            "{desc}"
+        );
+        assert!(desc.contains("failure as well as success"), "{desc}");
     }
 
     #[test]

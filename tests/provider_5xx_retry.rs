@@ -51,6 +51,20 @@ fn sse_response(body: &str) -> String {
 /// A stub whose first POST gets `first` (a whole HTTP response) and every
 /// later POST gets the "pong" stream. Returns the port and the POST counter.
 fn start_stub(first: String) -> (u16, Arc<AtomicUsize>) {
+    start_scripted_stub(move |n, _body| {
+        if n == 0 {
+            first.clone()
+        } else {
+            sse_response(&pong_body())
+        }
+    })
+}
+
+/// A stub that answers the `n`-th POST (0-based, in arrival order) with
+/// `respond(n, body)`. Returns the port and the POST counter.
+fn start_scripted_stub(
+    respond: impl Fn(usize, &str) -> String + Send + 'static,
+) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(AtomicUsize::new(0));
@@ -86,11 +100,7 @@ fn start_stub(first: String) -> (u16, Arc<AtomicUsize>) {
             let _ = reader.read_exact(&mut body);
             let resp = if request_line.starts_with("POST") {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
-                if n == 0 {
-                    first.clone()
-                } else {
-                    sse_response(&pong_body())
-                }
+                respond(n, &String::from_utf8_lossy(&body))
             } else {
                 // GETs (a model-list probe for an unknown id) get a 404.
                 "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
@@ -115,12 +125,29 @@ fn run(first_status: &'static str, stream_json: bool) -> Run {
 }
 
 fn run_with(first: String, stream_json: bool) -> Run {
+    run_stub(start_stub(first), stream_json, Some("1"))
+}
+
+/// Run `yoyo -p x` against an already-started stub. `max_turns` of `None`
+/// leaves yoyo's default (a sub-agent round trip needs more than one turn).
+fn run_stub(stub: (u16, Arc<AtomicUsize>), stream_json: bool, max_turns: Option<&str>) -> Run {
+    run_stub_window(stub, stream_json, max_turns, "0")
+}
+
+/// [`run_stub`] with `YOYO_RATE_LIMIT_WINDOW_SECS` set to `window` (the
+/// other rows pin `0`; the 429 notice row needs yoyo's wait switched on).
+fn run_stub_window(
+    stub: (u16, Arc<AtomicUsize>),
+    stream_json: bool,
+    max_turns: Option<&str>,
+    window: &str,
+) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&proj).unwrap();
-    let (port, posts) = start_stub(first);
+    let (port, posts) = stub;
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
     for (name, _) in std::env::vars() {
@@ -135,9 +162,10 @@ fn run_with(first: String, stream_json: bool) -> Run {
         "gpt-4o",
         "--base-url",
         &base_url,
-        "--max-turns",
-        "1",
     ]);
+    if let Some(turns) = max_turns {
+        cmd.args(["--max-turns", turns]);
+    }
     if stream_json {
         cmd.args(["--output-format", "stream-json"]);
     }
@@ -158,7 +186,7 @@ fn run_with(first: String, stream_json: bool) -> Run {
         // yoyo waits out 429/503/529 itself first by default; `0` keeps these
         // rows on the route they name (tests/provider_429_retry.rs covers
         // the window).
-        .env("YOYO_RATE_LIMIT_WINDOW_SECS", "0")
+        .env("YOYO_RATE_LIMIT_WINDOW_SECS", window)
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -266,6 +294,102 @@ fn text_mode_retries_a_pre_stream_502_per_call() {
     );
 }
 
+// ---- #1365: text mode says on stderr that a call is being retried (Day 298) ----
+
+/// The stderr lines that announce a wait before re-sending: yoyo's per-call
+/// retry notice and the rate-limit wrapper's own wait line.
+fn wait_lines(r: &Run) -> Vec<&str> {
+    r.stderr
+        .lines()
+        .filter(|l| l.contains("retrying in ") || l.contains("rate limited by the provider"))
+        .collect()
+}
+
+/// Text `-p`: yoagent's per-call retry of a 502 prints ONE stderr line that
+/// names the status, the wait and the attempt, so a slow run does not look
+/// hung. Before the fix that wait was silent (stream-json had its event,
+/// text mode nothing). The notice must not reach stdout, which scripts read.
+#[test]
+fn text_mode_says_on_stderr_that_a_502_is_being_retried() {
+    let r = run("502 Bad Gateway", false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    let lines = wait_lines(&r);
+    assert_eq!(lines.len(), 1, "exactly one retry line on stderr: {d}");
+    let line = lines[0];
+    assert!(line.contains("HTTP 502"), "names the status: {d}");
+    assert!(
+        line.contains("retrying in ") && line.contains("s (attempt 1 of "),
+        "names the wait and the attempt: {d}"
+    );
+    assert_eq!(
+        r.stdout.trim(),
+        "pong",
+        "stdout carries only the reply: {d}"
+    );
+}
+
+/// Near-miss: a 429 with yoyo's rate-limit wait on (the default) is waited
+/// out by the wrapper, which already prints its own line. The new notice
+/// must not add a second one for the same wait.
+#[test]
+fn text_mode_prints_one_wait_line_for_a_429() {
+    let r = run_stub_window(
+        start_stub(status_response("429 Too Many Requests")),
+        false,
+        Some("1"),
+        "30",
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    assert_eq!(wait_lines(&r).len(), 1, "one wait line, not two: {d}");
+    assert_eq!(r.stdout.trim(), "pong", "{d}");
+}
+
+/// stream-json: the same 429, waited out by yoyo's rate-limit wrapper (not
+/// yoagent's retry), emits exactly ONE `providerRetry` event naming the 429,
+/// in yoagent's shape, so a script can tell the wait from a hang (#1365).
+/// Every stdout line stays valid NDJSON: the stderr wait line stays on stderr.
+#[test]
+fn stream_json_emits_one_provider_retry_for_a_waited_429() {
+    let r = run_stub_window(
+        start_stub(status_response("429 Too Many Requests")),
+        true,
+        Some("1"),
+        "30",
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    for line in r.stdout.lines().filter(|l| !l.trim().is_empty()) {
+        assert!(
+            serde_json::from_str::<serde_json::Value>(line).is_ok(),
+            "a non-JSON line reached stdout ({line:?}): {d}"
+        );
+    }
+    let evs = events(&r);
+    let retries: Vec<_> = evs
+        .iter()
+        .filter(|e| e["type"].as_str() == Some("providerRetry"))
+        .collect();
+    assert_eq!(retries.len(), 1, "one providerRetry for one wait: {d}");
+    let retry = retries[0];
+    assert!(
+        retry["error"].as_str().unwrap_or_default().contains("429"),
+        "the event names the 429: {retry}"
+    );
+    assert_eq!(retry["attempt"], 1, "{retry}");
+    assert_eq!(
+        retry["maxAttempts"], 0,
+        "0 = no fixed count, the window bounds it: {retry}"
+    );
+    assert!(retry["delayMs"].as_u64().unwrap_or(0) >= 1000, "{retry}");
+    assert_eq!(wait_lines(&r).len(), 1, "the stderr line still prints: {d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+}
+
 /// Near-miss: a 400 is the server rejecting this request, every time. It
 /// must still fail on the first call, never re-sent.
 #[test]
@@ -352,4 +476,161 @@ fn stream_json_does_not_retry_an_in_stream_400_chunk() {
     let d = describe(&r);
     assert_eq!(r.code, Some(1), "{d}");
     assert_eq!(r.posts, 1, "an in-stream 400 is not retried: {d}");
+}
+
+/// A reply that calls the `sub_agent` tool once.
+fn sub_agent_call_body() -> String {
+    format!(
+        "{}\n\n{}\n\ndata: [DONE]\n\n",
+        chunk(
+            r#"{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"sub_agent","arguments":"{\"task\":\"say pong\"}"}}]}"#,
+            "null"
+        ),
+        chunk("{}", r#""tool_calls""#)
+    )
+}
+
+/// A sub-agent's provider gets the same wrapper as the main agent (#1374):
+/// the sub-agent's first POST gets a pre-stream 502 and that same request is
+/// retried. Before the fix `sub_agent_tool_for` built a bare provider, the
+/// 502 was terminal for the sub-agent and the server saw 3 POSTs, not 4.
+/// Requests are told apart by the sub-agent's system prompt in the body.
+#[test]
+fn sub_agent_retries_a_pre_stream_502_per_call() {
+    use std::sync::Mutex;
+    let sub_posts = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let seen = Arc::clone(&sub_posts);
+    let parent_posts = Arc::new(AtomicUsize::new(0));
+    let parents = Arc::clone(&parent_posts);
+    let stub = start_scripted_stub(move |n, body| {
+        if body.contains("You are a focused sub-agent") {
+            let mut subs = seen.lock().unwrap();
+            subs.push(n);
+            if subs.len() == 1 {
+                status_response("502 Bad Gateway")
+            } else {
+                sse_response(&pong_body())
+            }
+        } else if parents.fetch_add(1, Ordering::SeqCst) == 0 {
+            sse_response(&sub_agent_call_body())
+        } else {
+            sse_response(&pong_body())
+        }
+    });
+    let r = run_stub(stub, true, None);
+    let d = describe(&r);
+    let subs = sub_posts.lock().unwrap().clone();
+    assert_eq!(
+        subs.len(),
+        2,
+        "the sub-agent's 502 was retried (sub-agent POSTs at {subs:?}): {d}"
+    );
+    assert_eq!(parent_posts.load(Ordering::SeqCst), 2, "{d}");
+    assert_eq!(r.posts, 4, "{d}");
+    assert_eq!(r.code, Some(0), "{d}");
+}
+
+// ---- #1374 shape 4: a 404 after the same model answered is retried (Day 298) ----
+
+/// OpenRouter's answer when every endpoint its allow-list permits is
+/// filtered out (Runta job 0d4abb33, turn 62): the id is valid, the host blinked.
+const OPENROUTER_NO_PROVIDERS_404: &str = r#"{"error":{"message":"No allowed providers are available for the selected model.","code":404}}"#;
+
+/// A `404` carrying OpenRouter's JSON body.
+fn not_found_response() -> String {
+    format!(
+        "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        OPENROUTER_NO_PROVIDERS_404.len(),
+        OPENROUTER_NO_PROVIDERS_404
+    )
+}
+
+/// A reply that calls the read-only `list_files` tool once, so the model
+/// is asked again (a second call to the same wrapper).
+fn list_files_call_body() -> String {
+    format!(
+        "{}\n\n{}\n\ndata: [DONE]\n\n",
+        chunk(
+            r#"{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"list_files","arguments":"{\"path\":\".\"}"}}]}"#,
+            "null"
+        ),
+        chunk("{}", r#""tool_calls""#)
+    )
+}
+
+/// A 404 on the very first call is a wrong model id or a wrong allow-list:
+/// final, one request on the wire, no retry.
+#[test]
+fn a_first_call_404_stays_final() {
+    let r = run_stub(start_scripted_stub(|_, _| not_found_response()), true, None);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert_eq!(r.posts, 1, "a first-call 404 is not retried: {d}");
+    assert!(
+        !events(&r)
+            .iter()
+            .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry")),
+        "a first-call 404 announced a retry: {d}"
+    );
+}
+
+/// The same model already answered (call 1, a tool call), so a 404 on
+/// call 2 is the one allowed host blinking: retried per call, and call 3
+/// answers.
+fn a_404_after_an_answer(stream_json: bool) -> Run {
+    let stub = start_scripted_stub(|n, _| match n {
+        0 => sse_response(&list_files_call_body()),
+        1 => not_found_response(),
+        _ => sse_response(&pong_body()),
+    });
+    run_stub(stub, stream_json, None)
+}
+
+#[test]
+fn a_404_after_the_model_answered_is_retried() {
+    let r = a_404_after_an_answer(true);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 3, "answer, 404, retried answer: {d}");
+    let evs = events(&r);
+    let retry = evs
+        .iter()
+        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("providerRetry"))
+        .unwrap_or_else(|| panic!("no providerRetry event on the wire: {d}"));
+    assert!(
+        retry["error"].as_str().unwrap_or_default().contains("404"),
+        "the retry event names the 404 it retried: {retry}"
+    );
+    assert!(r.stdout.contains("pong"), "{d}");
+}
+
+#[test]
+fn text_mode_retries_a_404_after_the_model_answered() {
+    let r = a_404_after_an_answer(false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 3, "{d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+    assert!(
+        r.stderr.contains('⟳'),
+        "the per-call retry is announced: {d}"
+    );
+}
+
+/// Cost of being wrong (the model really was removed mid-session): the
+/// retry budget is spent, then the same 404 ends the run as before.
+#[test]
+fn a_404_that_persists_after_an_answer_still_ends_the_run() {
+    let stub = start_scripted_stub(|n, _| match n {
+        0 => sse_response(&list_files_call_body()),
+        _ => not_found_response(),
+    });
+    let r = run_stub(stub, false, None);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(1), "{d}");
+    assert!(r.posts > 2 && r.posts <= 6, "a bounded per-call retry: {d}");
+    assert!(
+        r.stderr.contains("HTTP 404"),
+        "the 404 is what the user reads: {d}"
+    );
 }
