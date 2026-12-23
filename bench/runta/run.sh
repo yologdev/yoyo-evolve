@@ -21,6 +21,7 @@ esac
 # Arena's own figure.
 LIMIT=""
 case "$MODEL" in */*) LIMIT="--max-tokens 131072" ;; esac
+echo "yoyo build: $(cat /usr/local/bin/yoyo.build 2>/dev/null || echo unknown)" >> /logs/agent/yoyo.err
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
   --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check -p "$(cat "$P")" \

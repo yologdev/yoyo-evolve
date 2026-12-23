@@ -3,8 +3,8 @@
 # as the pre-release arena-2026-12-22 because v0.7.1 has no static build. The archive is checked against
 # its SHA-256 where the image has a tool for it.
 set -eu
-YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-day297-6101a56-x86_64-unknown-linux-musl.tar.gz"
-YOYO_SHA256="12b321608a5b60fe39f478a3c07bdd9c89174fea117e34cba129de2db54f3424"
+YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-day298-7bcdb23-x86_64-unknown-linux-musl.tar.gz"
+YOYO_SHA256="ea25f2b3b6d4d0ee74a2491380916acda3824ae0eb5ae10143507763af1df4e3"
 fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "HarnessInstallError: $1" > "$RUNTA_ERROR_PATH"; echo "$1" >&2; exit 1; }
 d=$(mktemp -d)
 # Four of the Arena's 25 task images (plain ubuntu:24.04) have no curl, wget or python3. Two things need them:
@@ -37,3 +37,6 @@ bin=$(find "$d" -type f -name yoyo | head -n 1)
 [ -n "$bin" ] || fail "no yoyo binary in the archive"
 install -m 0755 "$bin" /usr/local/bin/yoyo 2>/dev/null || { cp "$bin" /usr/local/bin/yoyo && chmod 0755 /usr/local/bin/yoyo; } || fail "could not write /usr/local/bin/yoyo"
 /usr/local/bin/yoyo --version || fail "yoyo does not run in this image"
+# Which build this is, for run.sh to put in every trial's log: the version alone cannot tell two builds apart
+# (the Day 296 and Day 297 builds both said 0.7.1, and a run could not show which one it had used).
+basename "$YOYO_URL" > /usr/local/bin/yoyo.build 2>/dev/null || true
