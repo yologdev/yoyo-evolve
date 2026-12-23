@@ -42,7 +42,9 @@ def run(ctx: dict) -> list[dict]:
 
     env = {**os.environ, "PYTHONPATH": f"{BENCH_DIR}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
            "YOYO_LINUX_BIN": ctx["yoyo_linux_bin"], "YOYO_MAX_TURNS": str(s.get("max_turns", 150)),
-           "YOYO_THINKING": ctx.get("thinking") or "off"}
+           "YOYO_THINKING": ctx.get("thinking") or "off",
+           # The Arena's rules of work in front of each task (bench/harbor_yoyo_agent.py, work_rules).
+           "YOYO_WORK_RULES": "1" if s.get("work_rules") else "0"}
     base = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",
             "-m", f"{ctx['provider']}/{ctx['model']}", "-o", str(work / "jobs"),
             "-n", str(s.get("concurrency", 2)), "--skip-credential-checks", "-y", "-q"]
