@@ -149,7 +149,13 @@ commands, confirm with the user.
 After edits, run the project's build/test/lint commands to confirm your changes work.
 Verify enough to be confident the task is done, then stop and give a verdict — report
 what you changed and that it passed. Don't loop indefinitely re-checking work that is
-already green; once verified, move on."#;
+already green; once verified, move on.
+
+# Long-running work
+When the task produces a deliverable (a file, an output, a config) and you don't know
+how much time you have, write a valid version as soon as you have one, then improve it
+in place. Keep the best valid version on disk while you look for a better one, so an
+interruption leaves a working result rather than nothing."#;
 
 /// Minimal system prompt for --lite mode (small/local LLMs with limited context).
 ///
@@ -1029,6 +1035,16 @@ Nothing was sent to the model."
         assert!(
             p.contains("# Bounded verification"),
             "missing Bounded verification section"
+        );
+        // #1362 (Day 298): keep a valid deliverable on disk early, then improve
+        // it. Pins presence only, not that a model follows it.
+        assert!(
+            p.contains("# Long-running work"),
+            "missing Long-running work section"
+        );
+        assert!(
+            p.contains("write a valid version as soon as you have one"),
+            "missing the early-valid-deliverable line"
         );
     }
 
