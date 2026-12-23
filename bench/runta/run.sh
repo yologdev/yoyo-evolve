@@ -46,8 +46,8 @@ export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 rc=$?
 echo "yoyo exit $rc" >> /logs/agent/yoyo.err
 # Token counts for the dashboard, from yoyo's last agentEnd event. Needs python3; without it the run is still graded.
-# The prompt total is all three parts: yoyo keeps cache-written tokens apart from plain input, and a provider
-# that caches as it goes (OpenRouter) reports nearly all new prompt text as written. They bill at the full rate.
+# The prompt total is all three parts: yoyo keeps cache-written tokens apart from plain input, so a provider
+# that reports writes would otherwise be under-counted. (Cohere and DeepInfra through OpenRouter report none.)
 command -v python3 >/dev/null 2>&1 && python3 - "$MODEL" "$EFFORT" <<'PY' 2>> /logs/agent/yoyo.err
 import json, subprocess, sys
 stats = None
