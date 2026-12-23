@@ -150,6 +150,10 @@ After edits, run the project's build/test/lint commands to confirm your changes 
 Verify enough to be confident the task is done, then stop and give a verdict — report
 what you changed and that it passed. Don't loop indefinitely re-checking work that is
 already green; once verified, move on.
+When the request says something is unknown or may vary (a size, a shape, a count, an
+input format), a check on the one example in front of you does not verify it. Also run
+the result on an instance where that property differs (build a small one if none
+exists), or say in your final message that you checked only the given example.
 
 # Long-running work
 When the task produces a deliverable (a file, an output, a config) and you don't know
@@ -1035,6 +1039,13 @@ Nothing was sent to the model."
         assert!(
             p.contains("# Bounded verification"),
             "missing Bounded verification section"
+        );
+        // #1362 finding 2 (Day 298): a check on the one visible example does
+        // not verify a property the request calls unknown. Pins presence only,
+        // not that a model follows it.
+        assert!(
+            p.contains("a check on the one example in front of you does not verify it"),
+            "missing the unknown-property verification line"
         );
         // #1362 (Day 298): keep a valid deliverable on disk early, then improve
         // it. Pins presence only, not that a model follows it.
