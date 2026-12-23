@@ -28,7 +28,7 @@ If you provide an unrecognized level, yoyo defaults to `medium` with a warning.
 
 `max` is an alias, not a higher tier: yoyo sends it as `high` (its top rung) on every provider, and says so in one `note:` line on stderr at startup (#1373).
 
-On OpenRouter (`--provider openrouter`), the level goes out as OpenRouter's `reasoning_effort` field (`low`, `medium` or `high`) for every routed model; `off` sends no reasoning field at all, leaving the choice to OpenRouter and the model, so a reasoning model may think anyway. yoyo says so in one `note:` line on stderr at startup (and after `/think off` mid-session), because some routed models reject an explicit `none` (#1373). Before #1369 OpenRouter received no level at all.
+On OpenRouter (`--provider openrouter`), the level goes out as OpenRouter's `reasoning_effort` field (`low`, `medium` or `high`) for every routed model; `off` sends no reasoning field at all, leaving the choice to OpenRouter and the model, so a reasoning model may think anyway. yoyo says so in one `note:` line on stderr at startup (and after `/think off` mid-session), because some routed models reject an explicit `none` (#1373). Before #1369 OpenRouter received no level at all. The reasoning OpenRouter streams back (its `reasoning` field) is now kept as a thinking block in the reply, as `--output-format stream-json` shows. Only plain reasoning text is read: a model that returns only a summary or encrypted reasoning still shows none. `--provider deepseek` pointed at OpenRouter's URL does not capture it yet (#1379); use `--provider openrouter` for that.
 
 ## When to use it
 
