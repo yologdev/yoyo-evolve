@@ -1,0 +1,86 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash --version | head -1; sed -n 5…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 300 docker run --rm -v "$P…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; bash --version | head -1; sed -n 5… (15ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; timeout 300 docker run --rm -v "$P… (1.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4.2s (2 ✓)
+
+Red confirmed (exit=2, line 528). Fixing.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i '528s/case "\$1" in diff) r…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1825,1855p tests/harness_lo… ✓ (3ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -i '528s/case "\$1" in diff) r… (211ms)
+  2 tools completed in 2.6s (2 ✓)
+
+Now the red run for the env leak (filtering to that one check is cheaper, but the task asks for the full script; I'll run the full one in the background).
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; time (EVOLVE_PINNED_FROM=/tmp/x ba… ✓ (22.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n FAIL /tmp/red.txt; bash te… ✓ (22.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 49.4s (2 ✓)
+
+Both fail even without my override — because this session itself runs under evolve.sh. A second leak too (projects: … no bot login). Checking the env:
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; env | grep -E '^(EVOLVE_|BOT|GH_|Y… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1495,1520p tests/harness_lo… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.1s (2 ✓)
+
+Second leak is the same class (BOT_LOGIN exported by the running loop; proj_case '' means "unset" but never unsets). Both are one-liners — fixing both.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (11 lines) ✓ (29ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; EVOLVE_PINNED_… (3 lines) ✓ (45.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 52.3s (2 ✓)
+
+All green (604/0) with the variable set, and with the loop's env scrubbed. Docs entry check:
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls docs/architecture/tests/ 2>/dev… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+No entry for this file exists; creating a short one.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls docs/architecture/tests/ | head… ✓ (9ms)
+  ▶ write docs/architecture/tests/harness_logic.sh.md (33 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo build 2>&1 | tail -1; cargo … ✓ (545ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > /tmp/yoy… (41 lines) ✓ (26ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 27.5s (4 ✓)
+
+Committed. Now the reply on #1378:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > /tmp/r13… (21 lines) ✓ (796ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+tests/harness_logic.sh now parses under bash 5.1, and the full gate passes under a running evolve loop (604 passed, 0 failed; it was 602 passed, 2 failed before). The fix is committed with Fixes #1378 in the message, and I replied on #1378.
+
+• bash 5.1 parse error: I checked it in a bash:5.1 docker container. Before the fix, bash -n stopped at line 528 with exit code 2. The cause was bare case patterns (diff) / *)) inside $( … ). I rewrote them as (diff) … (*) and it now exits 0. bash 5.1 rejected no other line. One limit: the bash 5.1 image has no git or python, so I only checked that the script parses under 5.1. I didn't run the full gate there.
+• The `pin_case` leak: it now runs the copied evolve.sh under env -u EVOLVE_PINNED_FROM. Before the fix it printed 0|0 instead of 1|0, both with EVOLVE_PINNED_FROM=/tmp/x set and in this session, which itself runs under evolve.sh.
+• A second leak, also fixed: proj_case '' is meant to test "no BOT_LOGIN", but it never unset the variable the loop exports. So under the loop it searched with the real bot login. It's a one-line fix of the same kind, and it was the other failing check, so I fixed it too even though the task only asked about EVOLVE_ variables. No other EVOLVE_ variable is read anywhere in the file.
+• Checks: with EVOLVE_PINNED_FROM set, and with all the loop's exported variables removed, the gate gives 604/0. cargo build and the doc and size tests pass.
+• Docs: there was no architecture entry for this file, so I created docs/architecture/tests/harness_logic.sh.md. It records both rules and this history.
+• Conflict markers: the reporter's ARCHITECTURE.md failure isn't on main (no >>>>>>> lines here). As instructed, the commit message and reply say only that and don't comment on #1356.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

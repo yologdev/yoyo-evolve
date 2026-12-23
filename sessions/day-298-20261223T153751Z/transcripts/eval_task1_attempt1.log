@@ -1,0 +1,21 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p session_plan && grep -n… ✓ (16ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13.1s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md with all four Checked lines marked PASS.
+
+• What changed: each retry wrapper now remembers which model ids have already answered once. A 404 is retried only for a model in that list, using the same short per-call retry yoagent already applies to 502/504. A 404 on the first call still ends the run after one request. It doesn't match on OpenRouter's wording, and src/prompt_retry.rs is untouched, as the task required.
+• Wiring: the new state is initialised in both constructors and in all three test fixtures, and both the success path and the error path use it. The new reclassify_404 function is called from the stream path and from its own unit test. No new enum variants, so nothing was left without a consumer.
+• Tests: four integration tests cover a 404 on the first call, a retry in stream-json mode, a retry in text mode, and a 404 that keeps failing after an answer. There's also a unit test with near-misses (400, 403, and a 404 that appears only in the response body). The harness reports build and tests green, and I found no NEUTERED marker left in src/agent_builder/transient_5xx.rs.
+• Module size: tests/module_size.rs has no entry for transient_5xx.rs (1441 lines). Since the tests passed, that size check isn't blocking.
+• Docs: there's a dated entry in docs/architecture/src/agent_builder.rs.md (the decision, how the model is recognised, what stays final, sub-agents keeping their own count, the deletion note for #1367) and a user-facing paragraph in docs/src/configuration/skills.md.
+• Product surface: no config defaults, flags or startup behaviour changed.
+
+I judged the diff only; I didn't run the binary. I also couldn't confirm the GitHub comments on #1374 and #1367 or the commit body; they aren't in the diff and I didn't treat them as blocking.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash -n tests/harness_logic.sh; … ✓ (208ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.5s (2 ✓)
+
+Verdict: PASS — written to session_plan/eval_task_2.md.
+
+What I checked:
+• Parse fix: I re-ran bash -n tests/harness_logic.sh myself. It exits 0 under the bash:5.1 Docker image and under the local bash. The change is the leading-paren rewrite on line 528, the only line bash 5.1 rejected.
+• Environment leaks:
+  • pin_case now runs the copied script under env -u EVOLVE_PINNED_FROM, which is what the task asked for.
+  • proj_case '' now also unsets BOT_LOGIN. That's the same kind of leak and a one-line fix, so it fits the task's "fix only if trivial".
+• Commit message: it includes the before/after output under bash 5.1 and Fixes #1378. It also says no other EVOLVE_ variables are read.
+• Docs: the diff adds a new entry, docs/architecture/tests/harness_logic.sh.md. It records both rules (parse under bash < 5.2; a case must not read the caller's environment) and the Day 298 history.
+• Product surface: none touched. The change is limited to the test script and its doc.
+
+I didn't re-run the full harness or test my own run with EVOLVE_PINNED_FROM set. The 602/2 → 604/0 counts are the implementer's, from the commit message.
+  watch: no files changed this turn — skipping

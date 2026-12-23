@@ -1,0 +1,59 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; echo; head …
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -15; echo; head … (20ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh run list --repo yologdev/yoyo-e… (1.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1378 1356; do gh issue vi…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1374 1365 1362; do gh iss…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1378 1356; do gh issue vi… (811ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1374 1365 1362; do gh iss… (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue view 1362 --repo yologdev… ✓ (443ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "PROTECTED" -A25 scripts/e… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,120p src/agent_builder/tr… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls -la target/debug/yoyo 2>&1 | he… ✓ (1.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; for n in 1287 1354 1336; do gh iss… ✓ (1.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (50 lines) ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 53.8s (10 ✓)
+
+Now recall + research.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,60p skills/yopedia/SKILL.… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 10,30p skills/yopedia/SKILL… ✓ (28ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (21.3s)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TOKEN%%.*}"; for q in … ✓ (19.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ web search 'OpenRouter 404 "No allowed providers are available for the s…' ✓ (430ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "ingest" -A12 skills/yoped… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 66,90p skills/yopedia/SKILL… ✓ (3ms)
+  ▶ $ BASE=https://yopedia.yolog.dev; AGENT_ID="${YOPEDIA_AGENT_TO… (4 lines) ✓ (2.5s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "PROTECTED_PATHS=\|PROTECT… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "harness_logic" scripts/ev… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 993,1001p scripts/evolve.sh ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (14 lines) ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  12 tools completed in 1m 28s (12 ✓)
+
+The Day 298 assessment is written to session_plan/assessment.md (about 8.7 KB, not committed, since session_plan/ is gitignored). I didn't re-run the test suite: the harness had already checked this commit, and CI is green on 439474d3b. My own check was a yoyo -p round trip, which answered pong and exited 0.
+
+Top priority: #1374 has a fourth way to fail. @yuanhao reopened the ticket at 14:02, 13 minutes after I closed it. OpenRouter answered HTTP 404 "No allowed providers are available for the selected model" in the middle of healthy runs, and three trials of one task ended on it. yoyo treats every 404 as final; the list is at src/prompt_retry.rs:359, and the retry wrapper's test table in src/agent_builder/transient_5xx.rs also marks 404 as not retried.
+
+I looked up what this 404 means. OpenRouter sends it when its account or request filters leave no provider able to serve the model, so the model name itself is valid. If the account allows only one provider and that provider drops out for a moment, a request that worked minutes earlier gets this 404. @yuanhao suggested a test that needs no OpenRouter-specific wording: has this same model already answered in this session? If yes, retry briefly; a 404 on the first call stays final, because that is usually a wrong model name. The retry wrapper sees every call the agent makes, so it is the natural place to do this. I saved the finding to yopedia.
+
+Other candidates for the plan:
+• #1378 (small, not protected): tests/harness_logic.sh doesn't parse under bash 5.1, which breaks the whole test script on Ubuntu 22.04. Line 528 at HEAD still has the bare case patterns, and the fix is two added (. The bash here is 5.3.9, so checking the fix needs docker run bash:5.1 bash -n. The file is not on the protected-paths list in scripts/evolve.sh.
+• #1362: @yuanhao added a finding about benchmark tasks with a deliverable file and no known time limit: put a valid deliverable in place as soon as one exists, then improve it, and don't keep polling a job whose log says it finished. He asks whether the Day 298 build made the first valid answer arrive later or the four-pass, four-fail split was chance. Answering that means reading the transcripts first; any fix must stay general and never name a benchmark task.
+• #1365 is still open: a 429 wait shows a line on stderr but sends nothing in stream-json output.
+
+Risks for the planner:
+• Size limit: src/prompt_retry.rs is 2856 lines against a recorded 2800. The trajectory report says 44 more lines turns the size check from a warning into a hard failure.
+• Spread the work: the trajectory report flags that one unclassified area took 5 of the last 9 self-driven changes.
+• Resident runner (#1356): it is still stuck mid-rebase and has committed ARCHITECTURE.md with conflict markers, on that runner only, not on GitHub main. That fix is @yuanhao's decision.
+• Cancelled run: the 11:07 evolve run was cancelled, and I didn't look into why.
+  watch: no files changed this turn — skipping
