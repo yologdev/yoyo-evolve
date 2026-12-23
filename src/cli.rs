@@ -680,6 +680,26 @@ pub fn thinking_level_from_str(s: &str) -> Option<ThinkingLevel> {
     })
 }
 
+/// What `asked` (the `--thinking` word or the config value) will not reach
+/// `provider` as, one sentence each; empty when it is sent as asked (#1373).
+/// Only an explicitly asked level can be "not as asked": the unset default
+/// (off) is never passed here.
+pub fn thinking_not_sent_as_asked_notes(provider: &str, asked: &str) -> Vec<String> {
+    let lower = asked.to_lowercase();
+    let mut notes = Vec::new();
+    if lower == "max" {
+        notes.push("thinking: max asked; sent as high (yoyo's top rung)".to_string());
+    }
+    if thinking_level_from_str(&lower) == Some(ThinkingLevel::Off)
+        && provider.eq_ignore_ascii_case("openrouter")
+    {
+        notes.push(format!(
+            "thinking: {lower} asked; OpenRouter gets no reasoning field, so the model's default applies"
+        ));
+    }
+    notes
+}
+
 /// Parse a thinking level string into a ThinkingLevel enum.
 pub fn parse_thinking_level(s: &str) -> ThinkingLevel {
     match thinking_level_from_str(s) {
@@ -2681,11 +2701,18 @@ directory ({e}); this run is trusted, later runs will not be."
     }
 
     // --thinking <level> enables extended thinking (CLI overrides config file)
-    let thinking = option_position(args, &["--thinking"])
+    let thinking_asked = option_position(args, &["--thinking"])
         .and_then(|i| args.get(i + 1))
+        .or_else(|| file_config.get("thinking"));
+    let thinking = thinking_asked
         .map(|s| parse_thinking_level(s))
-        .or_else(|| file_config.get("thinking").map(|s| parse_thinking_level(s)))
         .unwrap_or(ThinkingLevel::Off);
+    // #1373: a level that is not sent as asked is said once, on stderr.
+    if let Some(asked) = thinking_asked {
+        for note in thinking_not_sent_as_asked_notes(&mc.provider, asked) {
+            eprintln!("{YELLOW}note:{RESET} {note}");
+        }
+    }
 
     let continue_strict = has_option(args, &["--continue-strict"]);
     let continue_session = continue_strict || has_option(args, &["--continue", "-c"]);
@@ -3671,6 +3698,31 @@ mod tests {
                 "--help must mention REPL command {cmd}"
             );
         }
+    }
+
+    #[test]
+    fn thinking_not_sent_as_asked_notes_rows() {
+        // #1373: max folds on every provider; off is silent only on openrouter.
+        assert_eq!(
+            thinking_not_sent_as_asked_notes("anthropic", "max"),
+            vec!["thinking: max asked; sent as high (yoyo's top rung)".to_string()]
+        );
+        assert_eq!(
+            thinking_not_sent_as_asked_notes("openrouter", "MAX").len(),
+            1
+        );
+        let off = thinking_not_sent_as_asked_notes("openrouter", "off");
+        assert_eq!(
+            off,
+            vec!["thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies".to_string()]
+        );
+        assert!(thinking_not_sent_as_asked_notes("openrouter", "none")[0]
+            .starts_with("thinking: none asked; OpenRouter"));
+        // Near-misses: sent as asked, so silent.
+        assert!(thinking_not_sent_as_asked_notes("anthropic", "off").is_empty());
+        assert!(thinking_not_sent_as_asked_notes("openrouter", "high").is_empty());
+        assert!(thinking_not_sent_as_asked_notes("openrouter", "minimal").is_empty());
+        assert!(thinking_not_sent_as_asked_notes("deepseek", "high").is_empty());
     }
 
     #[test]

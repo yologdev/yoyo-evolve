@@ -26,7 +26,9 @@ Levels are case-insensitive: `HIGH`, `High`, and `high` all work.
 
 If you provide an unrecognized level, yoyo defaults to `medium` with a warning.
 
-On OpenRouter (`--provider openrouter`), the level goes out as OpenRouter's `reasoning_effort` field (`low`, `medium` or `high`) for every routed model; `off` sends no reasoning field at all, leaving the choice to OpenRouter and the model. Before #1369 OpenRouter received no level at all.
+`max` is an alias, not a higher tier: yoyo sends it as `high` (its top rung) on every provider, and says so in one `note:` line on stderr at startup (#1373).
+
+On OpenRouter (`--provider openrouter`), the level goes out as OpenRouter's `reasoning_effort` field (`low`, `medium` or `high`) for every routed model; `off` sends no reasoning field at all, leaving the choice to OpenRouter and the model, so a reasoning model may think anyway. yoyo says so in one `note:` line on stderr at startup (and after `/think off` mid-session), because some routed models reject an explicit `none` (#1373). Before #1369 OpenRouter received no level at all.
 
 ## When to use it
 

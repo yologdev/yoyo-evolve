@@ -103,6 +103,7 @@ fn without_prompt(body: &str) -> String {
 
 struct Run {
     posts: Vec<String>,
+    stdout: String,
     stderr: String,
     exit: Option<i32>,
 }
@@ -203,6 +204,7 @@ fn run_openrouter(model: &str, thinking: &str) -> Run {
     let posts = posts.lock().unwrap().clone();
     Run {
         posts,
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         exit: out.status.code(),
     }
@@ -254,6 +256,32 @@ fn thinking_off_sends_no_reasoning_field_to_openrouter() {
                 run.ctx()
             );
         }
+        // #1373: the silence is said, once, on stderr and never on stdout.
+        let note = "thinking: off asked; OpenRouter gets no reasoning field";
+        assert_eq!(
+            run.stderr.matches(note).count(),
+            1,
+            "{model} --thinking off: expected one stderr line containing `{note}`\n{}",
+            run.ctx()
+        );
+        assert!(
+            !run.stdout.contains("thinking:"),
+            "{model}: the thinking note leaked to stdout: {:?}",
+            run.stdout
+        );
+    }
+}
+
+/// #1373 near-miss: a level that is sent as asked prints neither note.
+#[test]
+fn thinking_high_prints_no_not_sent_note() {
+    for model in MODELS {
+        let run = run_openrouter(model, "high");
+        assert!(
+            !run.stderr.contains("thinking: "),
+            "{model} --thinking high printed a not-sent-as-asked note\n{}",
+            run.ctx()
+        );
     }
 }
 
@@ -262,5 +290,19 @@ fn thinking_off_sends_no_reasoning_field_to_openrouter() {
 fn thinking_max_reaches_openrouter_as_high() {
     for model in MODELS {
         assert_effort(model, "max", "high");
+        // #1373: the fold is said, once, on stderr and never on stdout.
+        let run = run_openrouter(model, "max");
+        let note = "thinking: max asked; sent as high";
+        assert_eq!(
+            run.stderr.matches(note).count(),
+            1,
+            "{model} --thinking max: expected one stderr line containing `{note}`\n{}",
+            run.ctx()
+        );
+        assert!(
+            !run.stdout.contains("thinking:"),
+            "{model}: the thinking note leaked to stdout: {:?}",
+            run.stdout
+        );
     }
 }
