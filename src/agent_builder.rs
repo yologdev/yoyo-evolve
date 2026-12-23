@@ -14,7 +14,7 @@ use yoagent::provider::{
 };
 use yoagent::tools::SharedStateTool;
 
-mod transient_5xx;
+pub(crate) mod transient_5xx;
 use yoagent::*;
 
 use crate::cli;

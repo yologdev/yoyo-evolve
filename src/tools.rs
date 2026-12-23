@@ -2343,14 +2343,20 @@ pub(crate) fn sub_agent_tool_for(
     let model_config =
         crate::agent_builder::create_model_config(provider_name, model, config.base_url.as_deref());
     // Select the right provider; GPT-6 presets run on the Responses API.
+    // Every arm goes through the same `Transient5xxRetry` wrapper the main
+    // agent's provider does (pre-stream 502/504, an in-stream 5xx chunk before
+    // content, the stream idle limit, the 429 window), so a flaky provider
+    // does not end a delegated task that the main agent would have survived
+    // (#1374; before Day 298 these were bare providers).
+    use crate::agent_builder::transient_5xx::Transient5xxRetry;
     let provider: Arc<dyn StreamProvider> = match provider_name {
-        "anthropic" => Arc::new(AnthropicProvider),
-        "google" => Arc::new(GoogleProvider),
-        "bedrock" => Arc::new(BedrockProvider),
-        _ if model_config.api == yoagent::provider::ApiProtocol::OpenAiResponses => {
-            Arc::new(yoagent::provider::OpenAiResponsesProvider)
-        }
-        _ => Arc::new(OpenAiCompatProvider),
+        "anthropic" => Arc::new(Transient5xxRetry::new(AnthropicProvider)),
+        "google" => Arc::new(Transient5xxRetry::new(GoogleProvider)),
+        "bedrock" => Arc::new(Transient5xxRetry::new(BedrockProvider)),
+        _ if model_config.api == yoagent::provider::ApiProtocol::OpenAiResponses => Arc::new(
+            Transient5xxRetry::new(yoagent::provider::OpenAiResponsesProvider),
+        ),
+        _ => Arc::new(Transient5xxRetry::new(OpenAiCompatProvider)),
     };
     SubAgentTool::from_provider(flavor.name, provider, model_config)
         .with_description(flavor.description)

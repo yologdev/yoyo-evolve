@@ -51,6 +51,20 @@ fn sse_response(body: &str) -> String {
 /// A stub whose first POST gets `first` (a whole HTTP response) and every
 /// later POST gets the "pong" stream. Returns the port and the POST counter.
 fn start_stub(first: String) -> (u16, Arc<AtomicUsize>) {
+    start_scripted_stub(move |n, _body| {
+        if n == 0 {
+            first.clone()
+        } else {
+            sse_response(&pong_body())
+        }
+    })
+}
+
+/// A stub that answers the `n`-th POST (0-based, in arrival order) with
+/// `respond(n, body)`. Returns the port and the POST counter.
+fn start_scripted_stub(
+    respond: impl Fn(usize, &str) -> String + Send + 'static,
+) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(AtomicUsize::new(0));
@@ -86,11 +100,7 @@ fn start_stub(first: String) -> (u16, Arc<AtomicUsize>) {
             let _ = reader.read_exact(&mut body);
             let resp = if request_line.starts_with("POST") {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
-                if n == 0 {
-                    first.clone()
-                } else {
-                    sse_response(&pong_body())
-                }
+                respond(n, &String::from_utf8_lossy(&body))
             } else {
                 // GETs (a model-list probe for an unknown id) get a 404.
                 "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
@@ -115,12 +125,18 @@ fn run(first_status: &'static str, stream_json: bool) -> Run {
 }
 
 fn run_with(first: String, stream_json: bool) -> Run {
+    run_stub(start_stub(first), stream_json, Some("1"))
+}
+
+/// Run `yoyo -p x` against an already-started stub. `max_turns` of `None`
+/// leaves yoyo's default (a sub-agent round trip needs more than one turn).
+fn run_stub(stub: (u16, Arc<AtomicUsize>), stream_json: bool, max_turns: Option<&str>) -> Run {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let proj = tmp.path().join("proj");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&proj).unwrap();
-    let (port, posts) = start_stub(first);
+    let (port, posts) = stub;
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
     for (name, _) in std::env::vars() {
@@ -135,9 +151,10 @@ fn run_with(first: String, stream_json: bool) -> Run {
         "gpt-4o",
         "--base-url",
         &base_url,
-        "--max-turns",
-        "1",
     ]);
+    if let Some(turns) = max_turns {
+        cmd.args(["--max-turns", turns]);
+    }
     if stream_json {
         cmd.args(["--output-format", "stream-json"]);
     }
@@ -352,4 +369,56 @@ fn stream_json_does_not_retry_an_in_stream_400_chunk() {
     let d = describe(&r);
     assert_eq!(r.code, Some(1), "{d}");
     assert_eq!(r.posts, 1, "an in-stream 400 is not retried: {d}");
+}
+
+/// A reply that calls the `sub_agent` tool once.
+fn sub_agent_call_body() -> String {
+    format!(
+        "{}\n\n{}\n\ndata: [DONE]\n\n",
+        chunk(
+            r#"{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"sub_agent","arguments":"{\"task\":\"say pong\"}"}}]}"#,
+            "null"
+        ),
+        chunk("{}", r#""tool_calls""#)
+    )
+}
+
+/// A sub-agent's provider gets the same wrapper as the main agent (#1374):
+/// the sub-agent's first POST gets a pre-stream 502 and that same request is
+/// retried. Before the fix `sub_agent_tool_for` built a bare provider, the
+/// 502 was terminal for the sub-agent and the server saw 3 POSTs, not 4.
+/// Requests are told apart by the sub-agent's system prompt in the body.
+#[test]
+fn sub_agent_retries_a_pre_stream_502_per_call() {
+    use std::sync::Mutex;
+    let sub_posts = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let seen = Arc::clone(&sub_posts);
+    let parent_posts = Arc::new(AtomicUsize::new(0));
+    let parents = Arc::clone(&parent_posts);
+    let stub = start_scripted_stub(move |n, body| {
+        if body.contains("You are a focused sub-agent") {
+            let mut subs = seen.lock().unwrap();
+            subs.push(n);
+            if subs.len() == 1 {
+                status_response("502 Bad Gateway")
+            } else {
+                sse_response(&pong_body())
+            }
+        } else if parents.fetch_add(1, Ordering::SeqCst) == 0 {
+            sse_response(&sub_agent_call_body())
+        } else {
+            sse_response(&pong_body())
+        }
+    });
+    let r = run_stub(stub, true, None);
+    let d = describe(&r);
+    let subs = sub_posts.lock().unwrap().clone();
+    assert_eq!(
+        subs.len(),
+        2,
+        "the sub-agent's 502 was retried (sub-agent POSTs at {subs:?}): {d}"
+    );
+    assert_eq!(parent_posts.load(Ordering::SeqCst), 2, "{d}");
+    assert_eq!(r.posts, 4, "{d}");
+    assert_eq!(r.code, Some(0), "{d}");
 }
