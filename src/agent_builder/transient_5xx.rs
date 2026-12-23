@@ -703,6 +703,7 @@ impl StreamProvider for Transient5xxRetry {
     ) -> Result<Message, ProviderError> {
         let provider = self.resolve(&config)?;
         let mut backoff = RATE_LIMIT_FIRST_BACKOFF;
+        let mut waits = 0usize;
         loop {
             let (result, delivered) = self
                 .call_once(&provider, config.clone(), &tx, cancel.clone())
@@ -730,6 +731,9 @@ impl StreamProvider for Transient5xxRetry {
             match self.next_rate_limit_wait(window, retry_after, backoff) {
                 Ok((wait, line)) => {
                     eprintln!("{line}");
+                    // #1365: and, under stream-json, a `providerRetry` event.
+                    waits += 1;
+                    crate::prompt::stream_rate_limit_wait::emit_rate_limit_wait(waits, &line, wait);
                     tokio::select! {
                         () = tokio::time::sleep(wait) => {}
                         () = cancel.cancelled() => return Err(ProviderError::Cancelled),

@@ -264,7 +264,7 @@ YOYO_RATE_LIMIT_WINDOW_SECS=1800 yoyo -p "..."   # wait up to 30 minutes for a q
 YOYO_RATE_LIMIT_WINDOW_SECS=0 yoyo -p "..."      # fail fast, as before
 ```
 
-An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents apply the same window (since Day 298). With `--output-format stream-json` a wait inside the window appears on stderr only, not as a `providerRetry` event.
+An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents apply the same window (since Day 298). With `--output-format stream-json` each wait inside the window also appears on stdout as a `providerRetry` event with `"maxAttempts": 0` (since Day 298, #1365; see [piped mode](../usage/piped-mode.md)), and its line still goes to stderr.
 
 The short built-in retries themselves (a gateway's 502 or 504, a silent stream re-sent once, a rate limit with the window off or spent) also print one line each on stderr in plain `-p` and the REPL (since Day 298), so a slow run does not look hung; stdout keeps only the reply. With `--output-format stream-json` they arrive as `providerRetry` events instead. The line prints under `--quiet` too, like the rate-limit wait above, since a fully piped run turns quiet on by itself and is the run most likely to be watched for a hang:
 

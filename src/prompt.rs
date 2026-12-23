@@ -35,6 +35,8 @@ mod stream_aborted_text;
 mod stream_external_servers;
 #[cfg(test)]
 mod stream_json_retry_tests;
+// #1365: rate-limit waits as `providerRetry` lines.
+pub(crate) mod stream_rate_limit_wait;
 mod stream_session_restored;
 mod sub_agent_spend;
 pub(crate) use stream_session_restored::{escape_unsafe_json_chars, record_session_restored};
@@ -1979,6 +1981,7 @@ pub async fn run_prompt_stream_json(
     model: &str,
     changes: &SessionChanges,
 ) -> PromptOutcome {
+    stream_rate_limit_wait::activate();
     let rx = start_prompt(agent, input).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.
@@ -2001,6 +2004,7 @@ pub async fn run_prompt_stream_json_with_content(
         content,
         timestamp: now_ms(),
     })];
+    stream_rate_limit_wait::activate();
     let rx = start_prompt_messages(agent, messages).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.

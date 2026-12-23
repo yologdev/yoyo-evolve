@@ -348,6 +348,48 @@ fn text_mode_prints_one_wait_line_for_a_429() {
     assert_eq!(r.stdout.trim(), "pong", "{d}");
 }
 
+/// stream-json: the same 429, waited out by yoyo's rate-limit wrapper (not
+/// yoagent's retry), emits exactly ONE `providerRetry` event naming the 429,
+/// in yoagent's shape, so a script can tell the wait from a hang (#1365).
+/// Every stdout line stays valid NDJSON: the stderr wait line stays on stderr.
+#[test]
+fn stream_json_emits_one_provider_retry_for_a_waited_429() {
+    let r = run_stub_window(
+        start_stub(status_response("429 Too Many Requests")),
+        true,
+        Some("1"),
+        "30",
+    );
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    for line in r.stdout.lines().filter(|l| !l.trim().is_empty()) {
+        assert!(
+            serde_json::from_str::<serde_json::Value>(line).is_ok(),
+            "a non-JSON line reached stdout ({line:?}): {d}"
+        );
+    }
+    let evs = events(&r);
+    let retries: Vec<_> = evs
+        .iter()
+        .filter(|e| e["type"].as_str() == Some("providerRetry"))
+        .collect();
+    assert_eq!(retries.len(), 1, "one providerRetry for one wait: {d}");
+    let retry = retries[0];
+    assert!(
+        retry["error"].as_str().unwrap_or_default().contains("429"),
+        "the event names the 429: {retry}"
+    );
+    assert_eq!(retry["attempt"], 1, "{retry}");
+    assert_eq!(
+        retry["maxAttempts"], 0,
+        "0 = no fixed count, the window bounds it: {retry}"
+    );
+    assert!(retry["delayMs"].as_u64().unwrap_or(0) >= 1000, "{retry}");
+    assert_eq!(wait_lines(&r).len(), 1, "the stderr line still prints: {d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+}
+
 /// Near-miss: a 400 is the server rejecting this request, every time. It
 /// must still fail on the first call, never re-sent.
 #[test]
