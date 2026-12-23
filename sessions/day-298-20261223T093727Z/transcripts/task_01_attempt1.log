@@ -1,0 +1,91 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (18ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 960,1000p src/agent_build… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 175,196p src/agent_builde… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,230p tests/provider_5xx… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 105,135p tests/provider_5… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 53,60p tests/provider_5xx… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 30.6s (6 ✓)
+
+Now refactor the stub to take a responder and add the scripted sub-agent test.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (122 lines) ✓ (442ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Fails on HEAD as predicted: exit 0, 3 POSTs, sub-agent result HTTP 502 Bad Gateway. Now the fix.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (38 lines) ✓ (15.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green. Let me check for any other bare-provider construction sites (other sub-agent doors) and write the commit message.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "SubAgentTool::\|Arc::n… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "SubAgentTool::from_pro… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1295,1320p src/agent_disp… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 6.0s (3 ✓)
+
+All production sub-agent doors (primary and fallback) go through sub_agent_tool_for; the other hits are tests. Quick check that the main agent wraps google/bedrock too, so the arms really match:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "provider_agent(\|openai… ✓ (8ms)
+
+Arms match the main agent (anthropic/google/bedrock via provider_agent, OpenAI family wrapped). Now docs, then the full check suite.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (9 lines) ✓ (23.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/y… (33 lines) ✗ (2m 0s)
+    │ Command timed out after 120s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/ct.log 2…
+  ▶ $ sleep 400; grep -E "^test result|FAILED|panicked" /tmp/ct.log | sort | uniq -c |…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/ct.log 2… (2.0s)
+  ✓ $ sleep 400; grep -E "^test result|FAILED|panicked" /tmp/ct.log | sort | uniq -c |… (6m 40s)
+  ▶ $ sleep 120; kill -0 91225 2>/dev/null && echo RUNNING; grep -cE "^test result: ok… ✓ (2m 0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 11m 16s (4 ✓, 1 ✗)
+
+Full suite: 74 test binaries, all ok, no failures. Commit and push.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E "provider_429|provider_s… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status -sb | head -2; git lo… ✓ (458ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue com… (7 lines) ✓ (962ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17.9s (3 ✓)
+
+Sub-agents now get the same provider retry wrapper as the main agent. It's committed and pushed as 5541d466e, and #1374 stays open on purpose.
+
+The bug: sub_agent_tool_for in src/tools.rs gave sub-agents plain providers with no retry wrapper. So the four failure cases fixed on Days 297–298 were only handled for agents built in agent_builder.rs. A 502 inside a sub-agent ended the delegated task even though the main agent would have retried it.
+
+The fix: all five provider types are now wrapped in Transient5xxRetry::new(...), the same way the main agent's are: anthropic, google, bedrock, OpenAI Responses and OpenAI-compatible. That covers the primary sub-agent and the fallback one, since both are built by that same function. I made mod transient_5xx visible to the crate (pub(crate)) so there's still only one copy. I didn't change any retry counts or defaults. A search showed every other place that builds a sub-agent or agent directly from a provider is a test using a mock.
+
+The test, written before the fix: tests/provider_5xx_retry.rs::sub_agent_retries_a_pre_stream_502_per_call. A scripted fake server tells sub-agent requests apart by the sub-agent's system prompt in the request body.
+• Before the fix: the server saw 3 requests, and the sub-agent's result was HTTP 502 Bad Gateway. The run still exited 0, so the request count is what shows the bug, not the exit code.
+• After the fix: 4 requests, two of them from the sub-agent (the 502, then its retry).
+
+All 12 tests in that file pass. The full cargo test run (74 test binaries) passed with no failures, and build, clippy with -D warnings and the fmt check were clean.
+
+Records: a dated Day-298 entry at the end of docs/architecture/src/tools.rs.md. The commit says "Part of #1374 (not closing)". The comment on #1374 starts with what's still open, then describes the fix and names the test.
+
+Limits:
+• Only the 502-before-the-stream case is tested through a sub-agent. The other three cases (a 5xx inside the stream, the idle cut-off, the 429 wait) use the same wrapper but are only tested on the main agent.
+• Each sub-agent gets its own wrapper, so a sub-agent's 429 wait isn't shared with the parent's.
+• The idle cut-off re-send decision (option a/b/c) is still open on #1374. This change doesn't touch it.
+  watch: no files changed this turn — skipping

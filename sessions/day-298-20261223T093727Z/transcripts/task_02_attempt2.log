@@ -1,0 +1,32 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' && … ✓ (14ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task is already committed. Let me verify the tree is green.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (6m 44s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Task 2 is finished: it was already committed as 953dd67e0 before the interruption, and the commit closes #1373 ("Fixes #1373"). I re-ran the checks on that commit: cargo fmt --check and clippy with -D warnings are clean, and the full cargo test run had no failures.
+
+What the commit does:
+• The two silent cases now print a note. At startup yoyo writes one note: line to stderr, never stdout:
+  • --provider openrouter --thinking off: "thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies"
+  • --thinking max on any provider: "thinking: max asked; sent as high (yoyo's top rung)"
+• How: parse_args_with_config in src/cli.rs now keeps the level the user typed (flag, else the config file) before it gets changed from max to high. A small helper, thinking_not_sent_as_asked_notes, decides which note to print. Argument parsing runs once per process, so /model and /provider don't print the note again. /think off and /think max during a session print the same notes, but to stdout like the rest of that command's output (change in src/dispatch.rs).
+• Tests: the commit says the new assertions in tests/openrouter_reasoning_request.rs failed before the fix (2 failed, 3 passed). They now pass, all 5 tests in that file. They also check that the note isn't printed for --thinking high and that nothing goes to stdout. Every existing request-body check is unchanged.
+• Docs: docs/src/configuration/thinking.md and the architecture notes for cli.rs and dispatch.rs are updated.
+
+What it doesn't cover:
+• yoyo config set thinking max still saves high to the file without a note (config get and config show already say "(read as high)").
+• No note appears when thinking is left unset and defaults to off, because the user didn't ask for anything.
+
+The plan's Files line named src/agent_builder.rs, but the fix landed in src/cli.rs and src/dispatch.rs, which the plan allowed. There was nothing left to change or commit.
+  watch: no files changed this turn — skipping

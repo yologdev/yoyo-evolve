@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && (OPENROU… ✓ (16.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both notes show up on stderr and nothing reaches stdout. Writing the verdict.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (13ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The verdict is PASS, and it's written to session_plan/eval_task_2.md.
+
+I ran the built binary in -p mode against a dead base URL, and both cases now print a note on stderr:
+• OpenRouter with `--thinking off`: prints note: thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies once, and nothing reaches stdout.
+• Anthropic with `--thinking max`: prints note: thinking: max asked; sent as high (yoyo's top rung) once.
+
+• Does it do what the task asked: yes. src/cli.rs now keeps the level you asked for (from --thinking or the config file) instead of losing it when max is turned into high, and prints the notes once at startup. It reuses yoagent's ThinkingLevel and doesn't build a replacement. Only three source files changed, and src/prompt.rs was not touched.
+• Tests: the new assertions in tests/openrouter_reasoning_request.rs check each note appears exactly once on stderr and never on stdout, and a new test checks --thinking high prints neither note. The existing request-body checks are unchanged.
+• Nothing left unused: the new function is called at startup, from /think in src/dispatch.rs, and from a unit test.
+• Docs: docs/src/configuration/thinking.md explains both cases, and dated entries were added to the architecture notes for cli.rs and dispatch.rs.
+• Product safety: no defaults, flags or request bodies changed. It only adds a stderr note, and nothing prints when no thinking level was asked for.
+
+One thing to know: in the interactive session, /think off and /think max print the same note on stdout like the rest of that command's reply, and no test covers that path. The author's notes say so.
+  watch: no files changed this turn — skipping
