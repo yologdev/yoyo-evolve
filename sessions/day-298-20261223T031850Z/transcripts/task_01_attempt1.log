@@ -1,0 +1,159 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat src/agent_builder/transient_5xx.rs; wc -l tests/provider_5xx_retry.rs; git l…
+  ▶ $ cat tests/provider_5xx_retry.rs
+  ✓ $ cat src/agent_builder/transient_5xx.rs; wc -l tests/provider_5xx_retry.rs; git l… (14ms)
+  ✓ $ cat tests/provider_5xx_retry.rs (26ms)
+  ▶ $ sed -n 1,60p src/agent_builder/transient_5xx.rs; sed -n 125,200p src/agent_build… ✓ (8ms)
+  ▶ $ sed -n 60,96p tests/provider_5xx_retry.rs; sed -n 1,50p src/agent_builder/transi… ✓ (5ms)
+  ▶ read tests/provider_5xx_retry.rs (95 lines) ✓ (0ms)
+  ▶ $ grep -n "first_status\|start_stub" tests/provider_5xx_retry.rs ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 24.6s (6 ✓)
+
+Now edit the test file: generalise the stub's first response.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (133 lines) ✓ (3.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both (a) rows fail on today's code as expected; (b) and (c) pass. Now yoagent's StreamEvent enum and how openai_compat emits the error:
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/src; gre… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/src; sed… ✓ (6ms)
+  ▶ read /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/src/provider/openai_compat.rs:60..120 ✓ (0ms)
+  ▶ $ Y=~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/src; gre… ✓ (5ms)
+  ▶ read /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/src/agent_loop.rs:2380..2430 ✓ (1ms)
+  ▶ $ grep -n "^tokio\|^serde_json" Cargo.toml; grep -rn "provider_agent(\|Transient5x… ✓ (29ms)
+  ▶ $ grep -n "provider_agent\|Transient5xxRetry\|Agent::new(\|Agent::from_provider" s… ✓ (28ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 38.9s (7 ✓)
+
+Now the fix in transient_5xx.rs:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (94 lines) ✓ (36ms)
+  ▶ read src/agent_builder/transient_5xx.rs (29 lines) ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 6.5s (2 ✓)
+
+Update the module doc, whose last sentence there is now only half true:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (24 lines) ✓ (15ms)
+
+Now unit tests in the file's test module:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (120 lines) ✓ (13.5s)
+  ▶ $ cargo test --bin yoyo transient_5xx 2>&1 | tail -5 && cargo test --test provider… ✓ (37.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 55.4s (2 ✓)
+
+All 11 green. Positive control for the delivered-nothing gate, as one atomic mutate→run→restore:
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ f=src/agent_builder/transient_5xx.rs; cp $f /tmp/t5.bak; sed -i 's/ProviderError… ✓ (24.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control confirmed: without the gate, row (b) re-sends (2 POSTs) and fails by name; restored, it passes. Writing the commit message, then the full checks.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (47 lines) ✓ (48ms)
+
+Meanwhile, the residue check for which agents the wrapper covers:
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ sed -n 970,1000p src/agent_builder.rs; grep -n "provider_agent(\|openai_family_a… ✓ (35ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ grep -rn "from_provider(\|SubAgentTool::new\|with_provider(\|Arc::new(OpenAiComp… ✓ (29ms)
+  ▶ $ sed -n 2335,2356p src/tools.rs; sed -n 1300,1312p src/agent_dispatch.rs; sed -n … ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 7.5s (3 ✓)
+
+Residue at HEAD: the sub-agent dispatch in src/tools.rs:2346-2355 builds raw providers without the wrapper; the other from_provider hits are in test modules. Now the architecture entry:
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ f=docs/architecture/src/agent_builder.rs.md; wc -l $f; grep -n "transient_5xx\|^… ✓ (8ms)
+  ▶ read docs/architecture/src/agent_builder.rs.md:67.. ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ edit docs/architecture/src/agent_builder.rs.md (1 → 11 lines)
+    failed by name (stream-json 502 and 504: `exit Some(1), 1 POSTs`; text 502: the whole-prompt retry line was present); after, 7 of 7.
+  + 
+  + #### `src/agent_builder/transient_5xx.rs` — Day 298 (01:34): an in-stream 502/503/504 chunk before any content is retried per call (Part of #1374, shape 1 of 3)
+  + 
+  + **Why (shape 1):** a flaky OpenRouter host answered `200` and sent as its first SSE chunk `{"choices":[],"error":{"code":502,"message":"internal server error, …","metadata":{"error_type":"provider_unavailable","provider_code":"500"}}}`. yoagent 0.28.3 (`provider/openai_compat.rs` ~103 → `classify_sse_error_event_redacted`, `provider/traits.rs`) makes that `Api(<the raw chunk JSON>)` (the stream-json `errorMessage` reads `API error: {"id":"gen-x",…}`, no prefix), and the Day-297 rule only m… [yoyo: 222 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **What:** `in_stream_transient` parses the `Api` text from its first `{` with serde_json and calls it transient when `error.code` is 502/503/504 (a number or a numeric string) or `error.metadata.error_type == "provider_unavailable"`. Parsed fields, not substrings. `Transient5xxRetry::stream` now hands the inner provider a proxy channel, forwards every event to the real sender (a `biased` select, then a `try_recv` drain after the call returns) and records whether anything was delivered: only `Str… [yoyo: 540 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Tests:** `tests/provider_5xx_retry.rs`'s stub now takes a whole first HTTP response (`status_response` / `sse_response`; the Day-297 rows are unchanged). New rows: (a) the exact chunk → stream-json exit 0, 2 POSTs, a `providerRetry` event, "pong"; and text `-p` → exit 0, 2 POSTs, no whole-prompt `retrying (attempt 2/` line; (b) a `"par"` content delta, then the chunk → exit 1, 1 POST; (c) an in-stream `code: 400` chunk → exit 1, 1 POST. Before the fix both (a) rows failed by name (stre… [yoyo: 504 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **Limits:** shapes 2 (rate-limit window) and 3 (stream idle limit) of #1374 remain open there. Still unwrapped at HEAD (grepped `from_provider(` / `provider_agent(`): sub-agents, whose provider `src/tools.rs` builds in its own `match provider_name` (~2346) and passes to `SubAgentTool::from_provider`. The other non-`agent_builder.rs` `from_provider(` hits (`commands_session.rs`, `repl.rs`, `commands_project.rs`, `agent_dispatch.rs`) sit in test modules. **Deletion condition:** as Day 297, plus yo… [yoyo: 137 more bytes elided — diff lines are capped at 500 bytes]
+ ✓ (2ms)
+    failed by name (stream-json 502 and 504: `exit Some(1), 1 POSTs`; text 502: the whole-prompt retry line was present); after, 7 of 7.
+  + 
+  + #### `src/agent_builder/transient_5xx.rs` — Day 298 (01:34): an in-stream 502/503/504 chunk before any content is retried per call (Part of #1374, shape 1 of 3)
+  + 
+  + **Why (shape 1):** a flaky OpenRouter host answered `200` and sent as its first SSE chunk `{"choices":[],"error":{"code":502,"message":"internal server error, …","metadata":{"error_type":"provider_unavailable","provider_code":"500"}}}`. yoagent 0.28.3 (`provider/openai_compat.rs` ~103 → `classify_sse_error_event_redacted`, `provider/traits.rs`) makes that `Api(<the raw chunk JSON>)` (the stream-json `errorMessage` reads `API error: {"id":"gen-x",…}`, no prefix), and the Day-297 rule only m… [yoyo: 222 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  + **What:** `in_stream_transient` parses the `Api` text from its first `{` with serde_json and calls it transient when `error.code` is 502/503/504 (a number or a numeric string) or `error.metadata.error_type == "provider_unavailable"`. Parsed fields, not substrings. `Transient5xxRetry::stream` now hands the inner provider a proxy channel, forwards every event to the real sender (a `biased` select, then a `try_recv` drain after the call returns) and records whether anything was delivered: only `Str… [yoyo: 540 more bytes elided — diff lines are capped at 500 bytes]
+  + 
+  ... (3 more lines)
+  ▶ $ gh issue view 1367 --json title,state -q '.title+" "+.state'; gh issue view 1366… ✓ (3m 21s)
+  ▶ $ while pgrep -f "cargo test" >/dev/null; do sleep 15; done; cat /tmp/checks.log ✗ (10m 0s)
+    │ Command timed out after 600s
+  ▶ $ sleep 240; cat /tmp/checks.log; pgrep -fa "cargo test" | head -3 ✓ (4m 0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 17m 46s (5 ✓, 1 ✗)
+
+All green: clippy clean, fmt clean, and the sorted test summary shows no FAILED line (it would sort ahead of ok). Committing.
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ git status --short; git add -A && git commit -q -F /tmp/yoyo_task_1_commit_msg.t… ✓ (17ms)
+
+Now the ticket bookkeeping:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ SHA=$(git rev-parse --short HEAD) (13 lines) ✓ (2.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I fixed shape 1 of #1374 and committed it as 6b15ce9. When a 502/503/504 error arrives inside the stream before any of the reply has been sent, yoyo now retries that one call instead of exiting. Clippy, cargo fmt -- --check and the full cargo test run all passed.
+
+The bug: a flaky OpenRouter host answered 200, then sent a 502 error as the first stream chunk. yoagent passes that chunk along as a plain API error, which it never retries. The Day-297 fix only matched errors that start with HTTP 502/504, so the run exited 1 after one request.
+
+What changed (src/agent_builder/transient_5xx.rs):
+• Spotting the error: a new check, in_stream_transient, reads the chunk as JSON. It counts the error as temporary if error.code is 502, 503 or 504, or if error.metadata.error_type is provider_unavailable. A message that just mentions "502" in its text doesn't count.
+• Only if nothing was shown yet: the wrapper now passes every stream event through to the user and records whether any part of the reply went out. Only the "stream started" and "error" events don't count; text, thinking, tool calls, a finished reply and any event type yoagent adds later all do. If something was shown, the error stays final, because a retry would duplicate or lose that text.
+• The existing rule for HTTP 502/504 status errors is unchanged.
+
+Tests (tests/provider_5xx_retry.rs, which runs the built binary against a local fake server):
+• (a) The exact chunk from the issue, as the first event: in stream-json mode the run now exits 0 after 2 requests, with a retry event and the second reply. Text -p does the same without falling back to yoyo's full-prompt retry. Both rows failed on the old code.
+• (b) Some reply text, then the error chunk: exits 1 after 1 request (no retry). As a check, I removed the "nothing shown yet" condition and this row failed (2 requests); with the condition restored it passes.
+• (c) An in-stream 400 error: exits 1 after 1 request.
+• I also added unit tests for the JSON check, for which events count as shown, and for the event forwarding.
+
+Still not covered: sub-agents. src/tools.rs (~line 2346) builds their provider directly, so this retry doesn't apply to them. The other places that build an agent outside agent_builder.rs are all in test code. Shapes 2 (rate-limit window) and 3 (stream idle limit) of #1374 are untouched.
+
+Docs and tickets:
+• I added a Day 298 entry to docs/architecture/src/agent_builder.rs.md and corrected the file's own header comment, which said in-stream errors are never retried.
+• The commit says Part of #1374 (not closing).
+• I commented on all three issues:
+  • #1374: shape 1 is fixed in 6b15ce9, shapes 2 and 3 are open, plus the test rows.
+  • #1367: this new part can also be deleted once yoagent's classify_sse_error_event_redacted handles these chunks.
+  • #1366: the upstream request, retry such a chunk when nothing has been sent yet.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

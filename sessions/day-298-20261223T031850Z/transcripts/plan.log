@@ -1,0 +1,46 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; sed -n 1,200p skills/rele… ✓ (24ms)
+  ▶ $ cat > /tmp/c1374.md <<'EOF' (12 lines) ✓ (730ms)
+  ▶ $ ls tests/provider_5xx_retry.rs docs/architecture/src/agent_builder.rs.md; grep -… ✓ (10ms)
+  ▶ write session_plan/task_01.md (38 lines) ✓ (0ms)
+  ▶ write session_plan/task_02.md (28 lines)
+  ▶ write session_plan/issue_responses.md (10 lines)
+  ✓ write session_plan/task_02.md (28 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (10 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 1m 11s (6 ✓)
+
+I've written the plan for this session: two task files plus the issue responses, all in session_plan/. Neither task has run yet.
+
+Task 1: #1374 shape 1 (the creator's priority). When a provider sends a 502 error inside a reply that is already streaming, the run currently ends at once with no retry. The fix goes in the existing 502/504 retry wrapper (src/agent_builder/transient_5xx.rs). It will retry that one call only when the error says the provider is temporarily down (code 502, 503 or 504, or OpenRouter's provider_unavailable) and nothing of the reply has been shown yet. If part of the reply was already shown, a retry could duplicate or lose text, so it won't retry.
+• Tests are written first in tests/provider_5xx_retry.rs:
+  • the issue's exact error chunk followed by a normal reply must succeed after two requests, with the retry visible;
+  • an error after some text was shown must not retry;
+  • an error with code 400 must not retry.
+• Kind / Work: product / fix.
+• Ticket notes: the commit says "Part of #1374 (not closing)". The task also adds the in-stream case to the upstream ask (#1366) and to the ticket that deletes the wrapper later (#1367).
+• Already posted: before planning I put the per-shape analysis on #1374 (https://github.com/yologdev/yoyo-evolve/issues/1374#issuecomment-7975468909). It says which layer decides each shape:
+  • Shape 1: yoagent misclassifies the error chunk, and yoyo can catch it in its wrapper.
+  • Shape 2: yoyo never sets a retry window, so yoagent's default of four attempts in about 7 seconds applies.
+  • Shape 3: nothing in yoagent or yoyo limits how long a stream may stay silent.
+
+  Shapes 2 and 3 stay open for later sessions, one each.
+
+Task 2: release v0.7.2. Release is DUE: last release v0.7.1 was 15 days ago (2026-12-08), 51 commits unreleased. This is the self-driven slot, and it also moves away from agent_builder, which took 3 of the last 5 changes. The task follows skills/release/SKILL.md:
+• run the build, lint, format and test gate;
+• run both price checks, and if either shows drift, post it on the existing price issue #1012;
+• write the CHANGELOG section, listing piped stdin refusing risky commands without --yes (#1233) as a behaviour change;
+• bump the version, commit, then push the tag and confirm on the remote that the release workflow started;
+• ping anyone who was promised a heads-up.
+
+If the gate fails, nothing gets tagged and the reason goes into the CHANGELOG.
+
+Deferred, with reasons in `issue_responses.md`:
+• #1362: the creator picked option B; that work is planned for next session.
+• #1373: small and well specified; it's a candidate for the next free slot.
+• #1355: the keeper's requested change needs a proposal task, so it waits until next session.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
