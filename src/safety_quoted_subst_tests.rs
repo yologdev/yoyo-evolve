@@ -124,7 +124,8 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
     // #1202 step 3: the rm, git-force, crontab, firewall, systemctl-mask,
     // permission-change, file-overwrite, fd-redirect, critical-file and
     // append (`>>`, Day 295) families left SAFETY_CHECKS for the argv check,
-    // then tee (Day 295, keyed by both of its reasons) and find (Day 296,
+    // then tee (Day 295, keyed by its one reason since #1350 retired the
+    // `tee -a` critical-file reason, Day 298) and find (Day 296,
     // keyed by the opening words both its reasons share); each stays a census
     // member after it, in this order, keyed by its reason's opening words
     // (git's reasons share none, so it takes the rest; the permission family
@@ -142,7 +143,6 @@ pub(crate) fn trigger_per_check() -> Vec<(usize, String)> {
         "Permission change on critical file",
         "Privilege escalation risk: appending to critical file",
         "File write via tee",
-        "Privilege escalation risk: appending via tee",
         "Destructive find",
     ];
     let argv_git = SAFETY_CHECKS.len() + 1;

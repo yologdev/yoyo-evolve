@@ -1011,11 +1011,18 @@ fn check_standalone_destruction(cmd: &str, _cmd_lower: &str) -> Option<String> {
     None
 }
 
-/// Sensitive paths shared by the redirect-overwrite and tee checks (both in
-/// `argv_checks`; tee since #1202's twelfth slice, Day 295).
+/// Sensitive paths shared by the redirect checks (`>` and `>>`) and the tee
+/// check (all in `argv_checks`; tee since #1202's twelfth slice, Day 295).
+/// Since #1350 (Day 298) `>>` reads this list too: it used to read a narrower
+/// append-only list, so `>> /etc/hosts` and `>> ~/.bashrc` ran unasked while
+/// `tee -a` to the same paths asked. That list's one member missing here,
+/// `/etc/group`, moved in when it was deleted. Matching is by prefix and the
+/// first member wins, so each `authorized_keys` file sits before its `.ssh/`
+/// folder: the verdict is the same either way, but the warning names the file.
 const SENSITIVE_PATHS: &[&str] = &[
     "/etc/passwd",
     "/etc/shadow",
+    "/etc/group",
     "/etc/hosts",
     "/etc/sudoers",
     "/etc/crontab",
@@ -1024,25 +1031,11 @@ const SENSITIVE_PATHS: &[&str] = &[
     "~/.bash_profile",
     "~/.zshrc",
     "~/.profile",
+    "~/.ssh/authorized_keys",
     "~/.ssh/",
-    "~/.ssh/authorized_keys",
     "$HOME/.bashrc",
+    "$HOME/.ssh/authorized_keys",
     "$HOME/.ssh/",
-    "$HOME/.ssh/authorized_keys",
-];
-
-/// Critical auth/config files where appending (`>>`) is a privilege escalation vector.
-/// Unlike generic sensitive paths, appending to these specific files can grant
-/// unauthorized access (e.g., adding a root user to /etc/passwd or a NOPASSWD rule
-/// to /etc/sudoers).
-const CRITICAL_APPEND_PATHS: &[&str] = &[
-    "/etc/passwd",
-    "/etc/shadow",
-    "/etc/sudoers",
-    "/etc/group",
-    "/etc/crontab",
-    "~/.ssh/authorized_keys",
-    "$HOME/.ssh/authorized_keys",
 ];
 
 /// Check for downloading files directly to system paths via curl -o / wget -O.

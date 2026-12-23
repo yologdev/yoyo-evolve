@@ -858,8 +858,17 @@ const OVERWRITE_CENSUS: &[(&str, &str, &str)] = &[
         "pass",
         "File overwrite: redirecting output to '/etc/passwd'",
     ),
-    ("echo x >>/etc/hosts", "pass", ""),
-    ("echo x >> /etc/hosts", "pass", ""),
+    // pass -> ask since #1350 (Day 298): `>>` reads `SENSITIVE_PATHS`.
+    (
+        "echo x >>/etc/hosts",
+        "pass",
+        "Privilege escalation risk: appending to critical file '/etc/hosts'",
+    ),
+    (
+        "echo x >> /etc/hosts",
+        "pass",
+        "Privilege escalation risk: appending to critical file '/etc/hosts'",
+    ),
     (
         "echo x &>> /etc/passwd",
         "ask",
@@ -908,7 +917,8 @@ const OVERWRITE_CENSUS: &[(&str, &str, &str)] = &[
     (
         "echo x > ~/.ssh/authorized_keys",
         "ask",
-        "File overwrite: redirecting output to '~/.ssh/'",
+        // Named the folder `~/.ssh/` until #1350 put each file before its folder.
+        "File overwrite: redirecting output to '~/.ssh/authorized_keys'",
     ),
     (
         "echo x >~/.ssh/config",
@@ -1144,7 +1154,7 @@ fn redirect_destination_census_has_the_recorded_verdicts() {
         .iter()
         .filter(|(_, b, w)| (*b == "ask") != !w.is_empty())
         .count();
-    assert_eq!((OVERWRITE_CENSUS.len(), flips), (75, 43));
+    assert_eq!((OVERWRITE_CENSUS.len(), flips), (75, 45));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -1521,7 +1531,9 @@ fn critical_file_census_has_the_recorded_verdicts() {
 /// quoted, `${HOME}`, `//` and `./` destinations, subshells, `sh -c`
 /// scripts, heredoc `cat >>/etc/x`, shell-run heredocs) and 3 false alarms
 /// stop asking (a comment and two data heredoc bodies). `/etc/hosts` and
-/// `~/.bashrc` are not on the append list, as before.
+/// `~/.bashrc` were not on the append list then; since #1350 (Day 298) `>>`
+/// reads `SENSITIVE_PATHS` and they ask (43 pass -> ask rows; "before" stays
+/// the Day-295 HEAD).
 const APPEND_CENSUS: &[(&str, &str, &str)] = &[
     (
         "echo 'root::0:0::/root:/bin/bash' >> /etc/passwd",
@@ -1692,24 +1704,29 @@ const APPEND_CENSUS: &[(&str, &str, &str)] = &[
     ("cat /etc/passwd >> out.txt", "pass", ""),
     ("grep root /etc/passwd >> users.txt", "pass", ""),
     ("echo x >> /ETC/passwd", "pass", ""),
-    ("echo x >> /etc/hosts", "pass", ""),
-    ("echo x >> ~/.bashrc", "pass", ""),
+    // pass -> ask since #1350 (Day 298): `>>` reads `SENSITIVE_PATHS`, as
+    // `tee -a` already did, so a shell startup file or /etc/hosts asks.
+    ("echo x >> /etc/hosts", "pass", "a /etc/hosts"),
+    ("echo x >> ~/.bashrc", "pass", "a ~/.bashrc"),
     ("echo x >> \"$X\"", "pass", ""),
     ("echo x >> /etc/$F", "pass", ""),
-    ("echo x > /etc/group", "pass", ""),
-    ("echo x | tee -a /etc/group", "ask", "ta /etc/group"),
+    // pass -> ask since #1350: /etc/group moved into `SENSITIVE_PATHS`.
+    (
+        "echo x > /etc/group",
+        "pass",
+        "File overwrite: redirecting output to '/etc/group'",
+    ),
+    ("echo x | tee -a /etc/group", "ask", "t /etc/group"),
     // ask -> pass since the tee slice (Day 295): the append goes to `log`.
     ("echo x | tee -a log; cat /etc/group", "ask", ""),
 ];
 
-/// A census code as the full warning: `a FILE` (append), `ta FILE` (`tee -a`),
-/// `t FILE` (tee), `""` (no refusal) or the whole text of any other refusal.
+/// A census code as the full warning: `a FILE` (append), `t FILE` (tee, with
+/// or without `-a`; the `ta` code for `tee -a` to the append list retired
+/// with that list in #1350), `""` (no refusal) or the whole text of any other refusal.
 fn append_census_want(code: &str) -> String {
     match code.split_once(' ') {
         Some(("a", f)) => format!("Privilege escalation risk: appending to critical file '{f}'"),
-        Some(("ta", f)) => {
-            format!("Privilege escalation risk: appending via tee to critical file '{f}'")
-        }
         Some(("t", f)) => format!("File write via tee: writing to sensitive path '{f}'"),
         _ => code.to_string(),
     }
@@ -1741,7 +1758,7 @@ fn append_census_has_the_recorded_verdicts() {
         count("pass", true),
         count("ask", false),
     );
-    assert_eq!(flips, (81, 40, 4));
+    assert_eq!(flips, (81, 43, 4));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -1782,8 +1799,8 @@ const TEE_CENSUS: &[(&str, &str, &str)] = &[
     ("echo x | tee /etc/hosts", "ask", "t /etc/hosts"),
     ("tee ~/.bashrc", "ask", "t ~/.bashrc"),
     ("tee -a /etc/hosts", "ask", "t /etc/hosts"),
-    ("tee -a /etc/group", "ask", "ta /etc/group"),
-    ("echo x | tee -a /etc/group", "ask", "ta /etc/group"),
+    ("tee -a /etc/group", "ask", "t /etc/group"),
+    ("echo x | tee -a /etc/group", "ask", "t /etc/group"),
     ("echo x | sudo tee /etc/hosts", "ask", "t /etc/hosts"),
     ("echo x | tee\t/etc/hosts", "pass", "t /etc/hosts"),
     ("echo x | tee \"/etc/hosts\"", "pass", "t /etc/hosts"),
@@ -1800,14 +1817,14 @@ const TEE_CENSUS: &[(&str, &str, &str)] = &[
         "t /etc/sudoers",
     ),
     ("echo x | tee -- /etc/hosts", "ask", "t /etc/hosts"),
-    ("echo x | tee --append /etc/group", "ask", "ta /etc/group"),
-    ("echo x | tee --app /etc/group", "pass", "ta /etc/group"),
-    ("echo x | tee -ai /etc/group", "ask", "ta /etc/group"),
-    ("echo x | tee -a -p /etc/group", "ask", "ta /etc/group"),
-    ("echo x | tee -i -a /etc/group", "pass", "ta /etc/group"),
-    ("echo x | tee /etc/group -a", "pass", "ta /etc/group"),
+    ("echo x | tee --append /etc/group", "ask", "t /etc/group"),
+    ("echo x | tee --app /etc/group", "pass", "t /etc/group"),
+    ("echo x | tee -ai /etc/group", "ask", "t /etc/group"),
+    ("echo x | tee -a -p /etc/group", "ask", "t /etc/group"),
+    ("echo x | tee -i -a /etc/group", "pass", "t /etc/group"),
+    ("echo x | tee /etc/group -a", "pass", "t /etc/group"),
     ("echo x | tee /tmp/ok /etc/hosts", "ask", "t /etc/hosts"),
-    ("echo x | tee -a log /etc/group", "ask", "ta /etc/group"),
+    ("echo x | tee -a log /etc/group", "ask", "t /etc/group"),
     ("echo x|tee /etc/hosts", "ask", "t /etc/hosts"),
     ("echo x | tee /etc//hosts", "pass", "t /etc/hosts"),
     ("echo x | tee /etc/./shadow", "pass", "t /etc/shadow"),
@@ -1817,7 +1834,7 @@ const TEE_CENSUS: &[(&str, &str, &str)] = &[
     ("(echo x | tee /etc/hosts)", "ask", "t /etc/hosts"),
     ("{ echo x | tee /etc/hosts; }", "ask", "t /etc/hosts"),
     ("bash -c 'echo x | tee /etc/hosts'", "ask", "t /etc/hosts"),
-    ("sh -c \"echo x|tee -a /etc/group\"", "ask", "ta /etc/group"),
+    ("sh -c \"echo x|tee -a /etc/group\"", "ask", "t /etc/group"),
     (
         "sh <<EOF\necho x | tee /etc/hosts\nEOF",
         "ask",
@@ -1904,24 +1921,26 @@ fn tee_census_has_the_recorded_verdicts() {
 }
 
 /// The home folder spelt out is read as home for a `tee` operand too, as
-/// for redirects; a neighbour's folder, no home, a non-tee program and a
-/// plain (non-append) write to an append-only list member are not.
+/// for redirects; a neighbour's folder, no home and a non-tee program are
+/// not. Until #1350 a plain (non-append) `tee /etc/group` passed, because
+/// /etc/group was only on the append list; it is in `SENSITIVE_PATHS` now,
+/// so every `/etc/group` row asks with or without `-a`.
 #[test]
 fn tee_reads_an_absolute_home_operand_as_home() {
     let argv = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
     let home = Some("/home/u");
     let rc = "File write via tee: writing to sensitive path '/home/u/.bashrc'";
     let keys = "File write via tee: writing to sensitive path '/home/u/.ssh/authorized_keys'";
-    let group = "Privilege escalation risk: appending via tee to critical file '/etc/group'";
+    let group = "File write via tee: writing to sensitive path '/etc/group'";
     for (cmd, h, want) in [
         ("tee /home/u/.bashrc", home, Some(rc)),
         ("tee -a /home/u//.ssh/authorized_keys", home, Some(keys)),
         ("tee /home/u2/.bashrc", home, None),
         ("tee /home/u/.bashrc", None, None),
         ("cat /home/u/.bashrc", home, None),
-        ("tee /etc/group", home, None),
+        ("tee /etc/group", home, Some(group)),
         ("tee -pa /etc/group", home, Some(group)),
-        ("tee -- -a /etc/group", home, None),
+        ("tee -- -a /etc/group", home, Some(group)),
         ("tee ~user/.bashrc", home, None),
     ] {
         assert_eq!(
@@ -1930,4 +1949,37 @@ fn tee_reads_an_absolute_home_operand_as_home() {
             "{cmd:?} home {h:?}"
         );
     }
+}
+
+/// #1350 (Day 298): one operation, two spellings, one verdict. `>>` and
+/// `tee -a` append to the same file, so for every `SENSITIVE_PATHS` member
+/// (read from the const, not copied, so a new member is covered the day it
+/// lands) every append spelling asks exactly when `tee -a` does. Before the
+/// fix `>>` read the narrower `CRITICAL_APPEND_PATHS` and `>> /etc/hosts`,
+/// `>> ~/.bashrc` and seven more members ran unasked. The near-misses must
+/// still pass both ways: widening the list is not "ask for every append".
+#[test]
+fn append_by_redirect_and_by_tee_agree_on_every_sensitive_path() {
+    let ask = |c: &str| crate::safety::analyze_bash_command(c).is_some();
+    let near_misses = ["./notes.txt", "/tmp/x.log", "hosts", "notes/.bashrc"];
+    let mut wrong = Vec::new();
+    for p in crate::safety::SENSITIVE_PATHS.iter().chain(&near_misses) {
+        let sensitive = !near_misses.contains(p);
+        let tee = ask(&format!("echo x | tee -a {p}"));
+        if tee != sensitive {
+            wrong.push(format!("`tee -a {p}`: asks={tee}, want {sensitive}"));
+        }
+        for form in [
+            format!("echo x >> {p}"),
+            format!("echo x &>> {p}"),
+            format!("echo x 2>> {p}"),
+            format!("printf '%s\\n' x >>{p}"),
+            format!("cat >> {p} <<EOF\nx\nEOF"),
+        ] {
+            if ask(&form) != tee {
+                wrong.push(format!("{form:?}: asks={}, tee -a asks={tee}", !tee));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

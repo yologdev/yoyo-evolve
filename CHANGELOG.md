@@ -6,6 +6,10 @@ This project is a self-evolving coding agent — every change was planned, imple
 
 ## Unreleased
 
+### Security
+
+- **`>>` to a shell startup file or /etc/hosts now asks first, the same as `tee -a`.** `echo x | tee -a ~/.bashrc` already asked before running, but `echo x >> ~/.bashrc` and `>> /etc/hosts` ran unasked, because appends used a narrower list of paths. Both spellings now check the same list (`/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/hosts`, `/etc/sudoers`, `/etc/crontab`, `/etc/ssh/sshd_config`, `~/.bashrc`, `~/.bash_profile`, `~/.zshrc`, `~/.profile`, `~/.ssh/`). In interactive mode, a model's own `>> ~/.bashrc` now prompts; under `--yes` it runs as before. `/etc/group` joined that shared list, so `> /etc/group` and a plain `tee /etc/group` ask too (#1350).
+
 ## [0.8.0] - 2026-12-23
 
 Days 283–298, cut on the 14-day cadence (v0.7.1 was 15 days ago). The headline is project trust: a folder you have not trusted can no longer pick your provider, model, API key or fallback through its `.yoyo.toml`, and that, with piped stdin now refusing warned commands without `--yes`, is why this is a minor bump and not the 0.7.2 the plan named. Around it: yoyo asks a local server (llama.cpp, Ollama, LM Studio, vLLM) for its real context window, `/resume` picks from several saved sessions, `--compact-start` gives launchers a one-line start, the system prompt says where the model is running, transient 502/503/504 errors are retried per call, and nine more bash safety checks moved from text patterns onto the parsed command.
