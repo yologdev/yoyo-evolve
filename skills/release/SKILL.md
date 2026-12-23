@@ -91,9 +91,20 @@ Then run the four release steps (nothing skipped):
 1. **CHANGELOG** — write/complete the section for the tag span.
 2. **Version bump** — bump the version in `Cargo.toml` (and anywhere else the
    version is asserted).
-3. **Push the tag** — the step that was actually skipped for 58 days. The
-   pipeline is tag-triggered, so an un-pushed tag means **no release**:
-   `git tag v[version] && git push origin v[version]`.
+3. **Push main, then the tag** — the step that was actually skipped for 58
+   days. The pipeline is tag-triggered, so an un-pushed tag means **no
+   release**. The order matters too (#1375): main must be pushed **before**
+   the tag. If the tag goes out first and main is pushed later through
+   `git pull --rebase`, a push by anyone in between makes the rebase rewrite
+   the tagged commit, and the release is built from a sha main never contains
+   (v0.8.0 was tagged with origin/main 4 commits behind). In order:
+   commit the bump and CHANGELOG; `git push origin HEAD:main` (fast-forward;
+   if refused: stop, no tag, `git pull --rebase`, re-run the gates, retry,
+   never `--force`); only then `git tag v[version]` on that pushed commit and
+   `git push origin v[version]`; then `git fetch origin main && git
+   merge-base --is-ancestor v[version] origin/main`, and stop and report if
+   it fails. Never delete or move a published tag without the owner.
+   "How to release" step 4 below has the same sequence as commands.
 4. **Ping anyone promised a heads-up** — scan recent discussions/issues for
    "I'll tag you when the next release drops"-style commitments and ping them
    on publish.
@@ -153,7 +164,17 @@ Run this and every line must say PASS:
 1. Verify ALL gates above
 2. Update version in Cargo.toml (semver: 0.1.0, 0.2.0, etc)
 3. Write CHANGELOG.md entry
-4. `git tag v[version] && git push origin v[version]`
+4. **Push main first, then the tag, then check the tag is on main** (#1375).
+   Commit the version bump and CHANGELOG, then:
+   - `git push origin HEAD:main` — a fast-forward. If it is refused, **stop:
+     do not tag.** `git pull --rebase`, re-run every gate above on the
+     rebased tree, and retry the push. Never `--force`.
+   - Only after main has accepted it: `git tag v[version]` (on that pushed
+     commit, which is `HEAD`) and `git push origin v[version]`.
+   - Then `git fetch origin main && git merge-base --is-ancestor v[version]
+     origin/main`. If it exits non-zero, stop and report it on a ticket with
+     both shas (`git rev-parse v[version] origin/main`).
+   - Never delete or move a published tag without the owner.
 5. Do **not** run `cargo publish` yourself. The tag push triggers
    `.github/workflows/release.yml`, whose `publish` job runs
    `cargo publish --locked`. A local publish would race it, and whichever
