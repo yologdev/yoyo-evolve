@@ -176,7 +176,7 @@ fn printed_rm(argv: &[String], lone_print: bool, pwd_trusted: bool, cmd: &str) -
 /// forms, `crontab -r`, a firewall flush or disable, `systemctl mask`, then
 /// a world-writable `chmod` or recursive `chown` (`cmd`: the whole command
 /// line, read for paths when a runner hands chmod/chown its operands), then
-/// a `tee` into a sensitive or (appending) critical file, then a `find`
+/// a `tee` into a sensitive file, then a `find`
 /// that deletes (`-delete`) or runs a destroyer on what it finds.
 fn argv_reason(argv: &[String], pwd_trusted: bool, cmd: &str) -> Option<String> {
     rm_reason(argv, pwd_trusted)
@@ -1096,9 +1096,12 @@ const APPEND_OPS: &[&str] = &[">>", "&>>"];
 /// text check matched the literal `>> <path>` with one space, so `>>/etc/passwd`,
 /// `2>>`, quoted or `${HOME}` destinations and every `sh -c` / subshell form
 /// whose script glued the operator ran unasked, while `echo ">> /etc/passwd"`
-/// and a comment asked. Same list (`CRITICAL_APPEND_PATHS`, prefix match:
-/// `/etc/sudoers.d/x` asks), same home handling as the overwrite check, the
-/// old warning word for word. Its `tee -a` half moved into
+/// and a comment asked. Prefix match (`/etc/sudoers.d/x` asks), same home
+/// handling as the overwrite check, the old warning word for word. Since
+/// #1350 (Day 298) it reads `SENSITIVE_PATHS`, the list `>` and `tee -a`
+/// read, instead of the deleted narrower `CRITICAL_APPEND_PATHS`, so
+/// `>> ~/.bashrc` and `>> /etc/hosts` ask as `tee -a` to them already did.
+/// Its `tee -a` half moved into
 /// `check_tee_to_sensitive_paths`, still on text, for the tee slice; since
 /// the twelfth slice it is [`tee_reason`] on argv.
 fn redirect_append_reason(cmd: &str, home: Option<&str>) -> Option<String> {
@@ -1107,7 +1110,7 @@ fn redirect_append_reason(cmd: &str, home: Option<&str>) -> Option<String> {
         .filter(|(_, op, _)| APPEND_OPS.contains(&op.as_str()))
         .find_map(|(_, _, dest)| {
             destination_spellings(dest, home)?.iter().find_map(|p| {
-                super::CRITICAL_APPEND_PATHS
+                super::SENSITIVE_PATHS
                     .iter()
                     .find(|s| p.starts_with(**s))
                     .map(|s| format!("Privilege escalation risk: appending to critical file '{s}'"))
@@ -1233,51 +1236,33 @@ fn argv_home_split(word: &str) -> (Option<&'static str>, String) {
 /// after the file ran unasked, while `grep tee /etc/hosts`, `tee out < FILE`
 /// and `tee -a log; cat /etc/group` asked. Every non-option operand of a
 /// `tee` (`--` ends options; options may follow files, as GNU permutes) is
-/// a written file. Same lists as before, prefix match as the redirect
-/// checks: any operand under `SENSITIVE_PATHS` asks in any mode (warning
-/// names the operand as typed), and with `-a`/`--append` an operand under
-/// `CRITICAL_APPEND_PATHS` asks (warning names the list member).
+/// a written file. Prefix match as the redirect checks: any operand under
+/// `SENSITIVE_PATHS` asks in any mode (warning names the operand as typed).
+/// Until #1350 (Day 298) a second branch asked for `-a`/`--append` to the
+/// append-only `CRITICAL_APPEND_PATHS`; its one member missing from
+/// `SENSITIVE_PATHS` (`/etc/group`) moved in and the list was deleted, which
+/// left that branch unreachable, so it went too, and `-a` no longer matters.
 fn tee_reason(argv: &[String], home: Option<&str>) -> Option<String> {
     if argv.first().map(|p| base(p)) != Some("tee") {
         return None;
     }
-    let (mut append, mut files, mut options_end) = (false, Vec::new(), false);
+    let (mut files, mut options_end) = (Vec::new(), false);
     for a in &argv[1..] {
         if options_end || a == "-" || !a.starts_with('-') {
             files.push(a.as_str());
         } else if a == "--" {
             options_end = true;
-        } else if a.starts_with("--") {
-            append |= long_flag(a, "--append");
-        } else {
-            append |= short_cluster_has(a, 'a', &[]);
         }
     }
-    let spellings: Vec<Vec<String>> = files
-        .iter()
-        .map(|f| {
-            let (typed_home, path) = argv_home_split(f);
-            home_spellings(typed_home, path, home)
-        })
-        .collect();
-    let under = |list: &'static [&'static str], ps: &[String]| {
-        list.iter()
-            .copied()
-            .find(|s| ps.iter().any(|p| p.starts_with(s)))
-    };
-    let sensitive = spellings.iter().find_map(|ps| {
+    files.iter().find_map(|f| {
+        let (typed_home, path) = argv_home_split(f);
+        let ps = home_spellings(typed_home, path, home);
         let typed = ps.first()?;
-        under(super::SENSITIVE_PATHS, ps)
-            .map(|_| format!("File write via tee: writing to sensitive path '{typed}'"))
-    });
-    let critical = || {
-        spellings
+        super::SENSITIVE_PATHS
             .iter()
-            .filter(|_| append)
-            .find_map(|ps| under(super::CRITICAL_APPEND_PATHS, ps))
-            .map(|s| format!("Privilege escalation risk: appending via tee to critical file '{s}'"))
-    };
-    sensitive.or_else(critical)
+            .any(|s| ps.iter().any(|p| p.starts_with(s)))
+            .then(|| format!("File write via tee: writing to sensitive path '{typed}'"))
+    })
 }
 
 /// Quote removal over one redirect destination, with a leading home

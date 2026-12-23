@@ -572,7 +572,7 @@ Beyond pattern matching, yoyo has a built-in safety analyzer that detects catego
 | Flushing or disabling the firewall | `iptables -F`, `iptables -vF`, `ip6tables --flush`, `iptables -X`, `nft flush ruleset`, `sudo ufw disable` (`iptables -L -x`, `iptables -A INPUT -f -j DROP` and `ufw status` are not flagged) |
 | Masking a system service | `systemctl mask nginx`, `sudo systemctl --now mask sshd`, `systemctl --user mask foo`, `ssh host systemctl mask x` (`systemctl unmask`, `systemctl status mask` and `systemctl list-unit-files \| grep mask` are not flagged) |
 | Permission changes | `chmod -R 777` (also `-vR`, `--recursive`, `0777`/`1777`, `a+rwx`), `chmod 777 /etc`, `chown -R` on system dirs (also `-hR`, `--recursive`), behind `sudo`, `find -exec`, `xargs` or `ssh host` too (`chmod -R 755`, `chmod 777 /usrdata`, `grep -R chmod 777 .` and a lone `echo chmod -R 777 /` are not flagged); any `chmod` or `chown` whose file is `/etc/passwd`, `/etc/shadow`, `/etc/sudoers` or under `/etc/ssh`, `/etc/ssl` (`chmod 644 /etc/sudoers`, `chown nobody /etc/shadow`; `chmod --reference=/etc/passwd notes.txt` only reads it and is not flagged) |
-| File overwrites | `> /etc/passwd`, `> ~/.bashrc` |
+| File overwrites and appends | `> /etc/passwd`, `> ~/.bashrc`, `>> ~/.bashrc`, `>> /etc/hosts`, `tee -a ~/.zshrc`: `>`, `>>` and `tee` check one list of sensitive paths (system auth files, `/etc/hosts`, shell startup files, `~/.ssh/`), so the same file asks however it is written (`>> ./notes.txt` and `>> /tmp/x.log` are not flagged) |
 | System commands | `shutdown`, `reboot`, `halt` |
 | Database destruction | `DROP TABLE`, `DROP DATABASE`, `TRUNCATE TABLE` |
 | Pipe from internet | `curl ... \| bash`, `wget ... \| sh` |
