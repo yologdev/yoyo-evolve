@@ -17,7 +17,7 @@ from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_templat
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-from yoyo_stats import agent_end_stats, key_var
+from yoyo_stats import agent_end_stats, key_var, work_rules
 
 CA_IN_IMAGE = "/usr/local/share/yoyo-cacert.pem"
 
@@ -46,6 +46,13 @@ class Yoyo(BaseInstalledAgent):
         var = key_var(provider)
         if not os.environ.get(var):
             raise ValueError(f"{var} is not set: yoyo would stop on its first turn and the task would read as failed")
+        # Exactly "1" or "0": an unset or misspelled switch must not read as "no rules" (a run without them is
+        # scored against runs with them). The suite sets it and has already read the text once, before any
+        # container started (bench/suites/terminal_bench.py), so this cannot be the first place it fails.
+        asked = os.environ.get("YOYO_WORK_RULES")
+        if asked not in ("0", "1"):
+            raise ValueError(f"YOYO_WORK_RULES must be 0 or 1, got {asked!r}")
+        rules = work_rules() if asked == "1" else ""
         ca = ""
         if os.environ.get("YOYO_CA_BUNDLE"):
             # A store counts if any one of these exists (`ls A B C` fails when any one is missing).
@@ -58,10 +65,11 @@ class Yoyo(BaseInstalledAgent):
             env={var: os.environ.get(var, ""), "YOYO_NO_UPDATE_CHECK": "1", "YOYO_NO_NOTIFY": "1", "YOYO_NO_BELL": "1", "NO_COLOR": "1"},
             command=(
                 "mkdir -p /logs/agent; : > /logs/agent/yoyo.err; " + ca +
+                f"echo 'arena rules: {'on' if rules else 'off'}' >> /logs/agent/yoyo.err; "
                 f"/usr/local/bin/yoyo --provider {shlex.quote(provider)} --model {shlex.quote(model)} "
                 f"--thinking {shlex.quote(os.environ.get('YOYO_THINKING', 'off'))} --yes "
                 f"--max-turns {int(os.environ.get('YOYO_MAX_TURNS', '150'))} --disallowed-tools web_search "
-                f"--output-format stream-json --no-update-check -p {shlex.quote(instruction)} "
+                f"--output-format stream-json --no-update-check -p {shlex.quote(rules + instruction)} "
                 "> /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null; "
                 "echo \"yoyo exit $?\" >> /logs/agent/yoyo.err"
             ),
