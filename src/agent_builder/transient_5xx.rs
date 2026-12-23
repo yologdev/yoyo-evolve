@@ -55,8 +55,24 @@
 //! Known limit: in text mode a 502 that persists through yoagent's retries
 //! still reaches yoyo's whole-prompt retry (`TRANSIENT_ERROR_SHAPES` has
 //! "bad gateway"), so it compounds exactly as a persistent 503 always has.
+//!
+//! **A silent stream (Day 298, #1374 shape 3).** A provider can answer `200`
+//! with headers and then send nothing; neither yoagent 0.28.3 (no idle or
+//! read timeout in any `provider/*.rs`) nor this wrapper bounded that, so a
+//! run waited until something outside killed it. Now `stream` gives up when
+//! no `StreamEvent` arrives for [`IDLE_ENV_VAR`] seconds (default
+//! [`DEFAULT_IDLE_SECS`], the 300 s Codex's `stream_idle_timeout_ms` and
+//! Claude Code use; `0` turns it off). Before any content was delivered the
+//! call ends as `Network(..)`, so yoagent's per-call retry re-sends it; after
+//! content it ends as a non-retried `Other(..)` naming the limit, because
+//! re-sending would repeat or lose shown text. The limit measures silence in
+//! yoagent's *events*, not bytes: SSE keep-alive comments (OpenRouter's `:
+//! OPENROUTER PROCESSING`) and pings are not events, so a reasoning model
+//! that thinks silently for longer than the limit before its first token is
+//! cut and re-sent; that user raises the limit or sets `0`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Once};
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use yoagent::provider::{
@@ -168,12 +184,75 @@ enum Inner {
 /// through [`reclassify`].
 pub(crate) struct Transient5xxRetry {
     inner: Inner,
+    /// How long the stream may stay silent; `None` = no limit (#1374 shape 3).
+    idle_limit: Option<Duration>,
+}
+
+/// The variable that sets the stream idle limit, in whole seconds.
+pub(crate) const IDLE_ENV_VAR: &str = "YOYO_STREAM_IDLE_TIMEOUT_SECS";
+
+/// The idle limit when [`IDLE_ENV_VAR`] is unset, empty or unreadable.
+pub(crate) const DEFAULT_IDLE_SECS: u64 = 300;
+
+/// Read [`IDLE_ENV_VAR`]'s value: unset or blank → the default, `0` → no
+/// limit, any other whole number → that many seconds (no clamp: a user who
+/// sets 5 gets 5). Anything else is `Err` with the warning to print, and the
+/// caller uses the default.
+pub(crate) fn parse_idle_limit(raw: Option<&str>) -> Result<Option<Duration>, String> {
+    let default = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+    let Some(raw) = raw.map(str::trim).filter(|r| !r.is_empty()) else {
+        return Ok(default);
+    };
+    match raw.parse::<u64>() {
+        Ok(0) => Ok(None),
+        Ok(secs) => Ok(Some(Duration::from_secs(secs))),
+        Err(_) => Err(format!(
+            "warning: {IDLE_ENV_VAR}={raw:?} is not a whole number of seconds; \
+             using the default {DEFAULT_IDLE_SECS} (0 turns the limit off)"
+        )),
+    }
+}
+
+/// The limit from the environment, warning once per process on a bad value
+/// (the wrapper is rebuilt on every agent rebuild).
+fn idle_limit_from_env() -> Option<Duration> {
+    static WARNED: Once = Once::new();
+    let raw = std::env::var(IDLE_ENV_VAR).ok();
+    parse_idle_limit(raw.as_deref()).unwrap_or_else(|warning| {
+        WARNED.call_once(|| eprintln!("{warning}"));
+        Some(Duration::from_secs(DEFAULT_IDLE_SECS))
+    })
+}
+
+/// The error that ends a call whose stream stayed silent for `limit`:
+/// retryable (`Network`) only if nothing of the reply was `delivered`.
+fn idle_error(limit: Duration, delivered: bool) -> ProviderError {
+    let secs = limit.as_secs();
+    if delivered {
+        ProviderError::Other(format!(
+            "stream went silent for {secs}s after part of the reply arrived \
+             ({IDLE_ENV_VAR}); not re-sent, since that would repeat what was shown"
+        ))
+    } else {
+        ProviderError::Network(format!(
+            "stream idle for {secs}s with no reply ({IDLE_ENV_VAR})"
+        ))
+    }
+}
+
+/// Resolves after `limit`, or never when there is none.
+async fn idle_wait(limit: Option<Duration>) {
+    match limit {
+        Some(d) => tokio::time::sleep(d).await,
+        None => std::future::pending().await,
+    }
 }
 
 impl Transient5xxRetry {
     pub(crate) fn new(provider: impl StreamProvider + 'static) -> Self {
         Self {
             inner: Inner::Fixed(Arc::new(provider)),
+            idle_limit: idle_limit_from_env(),
         }
     }
 
@@ -184,6 +263,7 @@ impl Transient5xxRetry {
                 registry: ProviderRegistry::default(),
                 initial,
             },
+            idle_limit: idle_limit_from_env(),
         }
     }
 
@@ -216,6 +296,8 @@ impl StreamProvider for Transient5xxRetry {
         tokio::pin!(call);
         let mut delivered = false;
         let result = loop {
+            // A fresh `idle_wait` each pass: the limit counts from the last
+            // event (or the call's start), not from the call's start (#1374).
             tokio::select! {
                 biased;
                 Some(event) = proxy_rx.recv() => {
@@ -223,6 +305,11 @@ impl StreamProvider for Transient5xxRetry {
                     let _ = tx.send(event);
                 }
                 result = &mut call => break result,
+                () = idle_wait(self.idle_limit) => {
+                    // Dropping `call` on return closes the silent request.
+                    let limit = self.idle_limit.unwrap_or_default();
+                    break Err(idle_error(limit, delivered));
+                }
             }
         };
         // Events sent just before the call returned.
@@ -489,6 +576,110 @@ mod tests {
         assert!(
             matches!(rx.try_recv(), Ok(StreamEvent::TextDelta { ref delta, .. }) if delta == "par")
         );
+    }
+
+    #[test]
+    fn idle_limit_parse_table() {
+        let default = Some(Duration::from_secs(DEFAULT_IDLE_SECS));
+        assert_eq!(parse_idle_limit(None), Ok(default));
+        assert_eq!(parse_idle_limit(Some("")), Ok(default));
+        assert_eq!(parse_idle_limit(Some("  ")), Ok(default));
+        assert_eq!(parse_idle_limit(Some("0")), Ok(None));
+        assert_eq!(
+            parse_idle_limit(Some("30")),
+            Ok(Some(Duration::from_secs(30)))
+        );
+        assert_eq!(
+            parse_idle_limit(Some(" 5 ")),
+            Ok(Some(Duration::from_secs(5)))
+        );
+        for bad in ["x", "-1", "1.5", "30s", "✓"] {
+            let w = parse_idle_limit(Some(bad)).unwrap_err();
+            assert!(w.contains(IDLE_ENV_VAR), "{bad}: {w}");
+            assert!(w.contains("300"), "{bad}: {w}");
+        }
+    }
+
+    #[test]
+    fn idle_error_retries_only_before_content() {
+        let e = idle_error(Duration::from_secs(7), false);
+        assert!(e.is_retryable(), "{e:?}");
+        assert_eq!(
+            e.to_string(),
+            "Network error: stream idle for 7s with no reply (YOYO_STREAM_IDLE_TIMEOUT_SECS)"
+        );
+        let e = idle_error(Duration::from_secs(7), true);
+        assert!(!e.is_retryable(), "{e:?}");
+        assert!(e.to_string().contains("silent for 7s"), "{e}");
+        assert!(e.to_string().contains(IDLE_ENV_VAR), "{e}");
+    }
+
+    /// Streams `events`, then never returns: the silent stream of #1374.
+    struct StreamsThenHangs(Vec<StreamEvent>);
+
+    #[async_trait::async_trait]
+    impl StreamProvider for StreamsThenHangs {
+        async fn stream(
+            &self,
+            _config: StreamConfig,
+            tx: mpsc::UnboundedSender<StreamEvent>,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<Message, ProviderError> {
+            for e in &self.0 {
+                let _ = tx.send(e.clone());
+            }
+            std::future::pending().await
+        }
+    }
+
+    fn hanging(events: Vec<StreamEvent>, limit: Option<Duration>) -> Transient5xxRetry {
+        Transient5xxRetry {
+            inner: Inner::Fixed(Arc::new(StreamsThenHangs(events))),
+            idle_limit: limit,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_stream_ends_at_the_idle_limit() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        // Real time (tokio's `test-util` clock is not enabled): keep it short.
+        let limit = Some(Duration::from_millis(50));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let p = hanging(vec![StreamEvent::Start], limit);
+        let e = p
+            .stream(stream_config(), tx, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ProviderError::Network(_)), "{e:?}");
+
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let p = hanging(
+            vec![
+                StreamEvent::Start,
+                StreamEvent::TextDelta {
+                    content_index: 0,
+                    delta: "par".into(),
+                },
+            ],
+            limit,
+        );
+        let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
+        assert!(matches!(e, ProviderError::Other(_)), "{e:?}");
+    }
+
+    /// `0` (no limit): the same silent stream is still waiting well past
+    /// the limit the test above used.
+    #[tokio::test]
+    async fn no_limit_waits() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let p = hanging(vec![StreamEvent::Start], None);
+        let r = tokio::time::timeout(
+            Duration::from_millis(500),
+            p.stream(stream_config(), tx, cancel),
+        )
+        .await;
+        assert!(r.is_err(), "a call with no idle limit ended on its own");
     }
 
     #[test]
