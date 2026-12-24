@@ -770,15 +770,7 @@ async fn dispatch_config_command(
                 commands::handle_model_info(target, &ctx.agent_config.model);
                 return Some(CommandResult::Continue);
             }
-            let new_model = arg;
-            ctx.agent_config.model = new_model.to_string();
-            // Rebuild ctx.agent with new model, preserving conversation
-            let restored = ctx.agent_config.rebuild_preserving_messages(ctx.agent);
-            if restored {
-                println!("{DIM}  (switched to {new_model}, conversation preserved){RESET}\n");
-            } else {
-                println!("{YELLOW}  (switched to {new_model}, conversation could not be preserved){RESET}\n");
-            }
+            switch_model(arg, ctx.agent_config, ctx.agent);
             Some(CommandResult::Continue)
         }
         CommandRoute::Provider => {
@@ -1098,6 +1090,28 @@ async fn dispatch_utility_command(
         }
         _ => None,
     }
+}
+
+/// `/model <id>`: switch the model, rebuild preserving the conversation,
+/// and say so. Returns the thinking clamp notes it printed (#1390: the new
+/// model may not accept the asked `xhigh`/`max`, which `/think` and startup
+/// already said out loud but this door did not).
+pub(crate) fn switch_model(
+    new_model: &str,
+    cfg: &mut AgentConfig,
+    agent: &mut Agent,
+) -> Vec<String> {
+    cfg.model = new_model.to_string();
+    // Rebuild the agent with the new model, preserving conversation
+    let restored = cfg.rebuild_preserving_messages(agent);
+    if restored {
+        println!("{DIM}  (switched to {new_model}, conversation preserved){RESET}\n");
+    } else {
+        println!(
+            "{YELLOW}  (switched to {new_model}, conversation could not be preserved){RESET}\n"
+        );
+    }
+    cfg.print_thinking_clamp_notes()
 }
 
 /// Handles all `/`-prefixed commands, returning a [`CommandResult`] that tells

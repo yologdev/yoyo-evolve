@@ -582,17 +582,19 @@ yoyo --provider {}{} --model <id>\n  (or set provider{keys} in .yoyo.toml)\n{las
     ))
 }
 
+/// Switch the session to `new_provider` (its default model), or refuse.
+/// Returns the thinking clamp notes it printed (#1390), empty on a refusal.
 pub fn handle_provider_switch(
     new_provider: &str,
     agent_config: &mut crate::AgentConfig,
     agent: &mut Agent,
-) {
+) -> Vec<String> {
     // A retired name (#1166) is unlisted but falls through to its own refusal.
     let retired = crate::providers::retired_provider_refusal(new_provider).is_some();
     if !KNOWN_PROVIDERS.contains(&new_provider) && !retired {
         eprintln!("{RED}  unknown provider: '{new_provider}'{RESET}");
         eprintln!("{DIM}  available: {}{RESET}\n", KNOWN_PROVIDERS.join(", "));
-        return;
+        return Vec::new();
     }
     // #1166: same refusal as startup for a retired provider (GitHub Models);
     // a session already pointed at a base URL keeps that choice.
@@ -602,11 +604,11 @@ pub fn handle_provider_switch(
         .is_some_and(|u| !u.trim().is_empty());
     if let Some(msg) = crate::providers::unknown_provider_refusal(new_provider, url_given) {
         eprintln!("{RED}  {}{RESET}\n", msg.replace('\n', "\n  "));
-        return;
+        return Vec::new();
     }
     if let Some(msg) = provider_switch_refusal(new_provider, agent_config) {
         eprintln!("{RED}  {}{RESET}\n", msg.replace('\n', "\n  "));
-        return;
+        return Vec::new();
     }
     agent_config.provider = new_provider.to_string();
     agent_config.model = default_model_for_provider(new_provider);
@@ -634,6 +636,8 @@ pub fn handle_provider_switch(
             agent_config.provider, agent_config.model
         );
     }
+    // #1390: the new provider's default model may not accept xhigh/max.
+    agent_config.print_thinking_clamp_notes()
 }
 
 // ── /think ───────────────────────────────────────────────────────────────
@@ -1601,6 +1605,66 @@ mod tests {
         handle_provider_switch("openai", &mut config, &mut agent);
         assert_eq!(config.provider, "openai");
         assert_eq!(config.model, "gpt-6-sol");
+    }
+
+    #[test]
+    fn provider_switch_door_prints_the_thinking_clamp_note() {
+        // #1390: `/provider google` lands on gemini-3.8-flash, which takes
+        // up to high, so an asked xhigh is clamped and said out loud.
+        let config_for = |thinking: ThinkingLevel| crate::AgentConfig {
+            model: "claude-opus-4-7".to_string(),
+            api_key: "test-key".to_string(),
+            provider: "anthropic".to_string(),
+            base_url: None,
+            skills: yoagent::skills::SkillSet::empty(),
+            system_prompt: "Test.".to_string(),
+            thinking,
+            max_tokens: None,
+            temperature: None,
+            max_turns: None,
+            auto_approve: true,
+            auto_commit: false,
+            permissions: crate::cli::PermissionConfig::default(),
+            dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+            context_strategy: crate::cli::ContextStrategy::default(),
+            context_window: None,
+            shell_hooks: vec![],
+            fallback_provider: None,
+            fallback_model: None,
+            auto_watch: true,
+            allowed_tools: vec![],
+            disallowed_tools: vec![],
+            no_tools: false,
+            lite: false,
+            bash_cwd: None,
+        };
+        let switch = |thinking: ThinkingLevel, to: &str| {
+            let mut config = config_for(thinking);
+            let mut agent = config.build_agent();
+            let notes = handle_provider_switch(to, &mut config, &mut agent);
+            (config.provider, config.model, notes)
+        };
+        let (provider, model, notes) = switch(ThinkingLevel::XHigh, "google");
+        assert_eq!(
+            (provider.as_str(), model.as_str()),
+            ("google", "gemini-3.8-flash")
+        );
+        assert_eq!(
+            notes,
+            vec![
+                "thinking: xhigh asked; sent as high (gemini-3.8-flash accepts up to high)"
+                    .to_string()
+            ]
+        );
+        // Near-misses: deepseek's default takes max; high is never clamped;
+        // off (also "nothing asked") prints no OpenRouter "off asked" note.
+        assert!(switch(ThinkingLevel::Max, "deepseek").2.is_empty());
+        assert!(switch(ThinkingLevel::High, "google").2.is_empty());
+        assert!(switch(ThinkingLevel::Off, "openrouter").2.is_empty());
+        // A refused switch changes nothing and says no note.
+        let (provider, _, notes) = switch(ThinkingLevel::XHigh, "nonexistent_provider");
+        assert_eq!(provider, "anthropic");
+        assert!(notes.is_empty());
     }
 
     #[test]

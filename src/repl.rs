@@ -778,6 +778,8 @@ async fn handle_post_prompt(mut ctx: PostPromptContext<'_>) {
                 "{DIM}  now using: {} / {}{RESET}\n",
                 ctx.agent_config.provider, ctx.agent_config.model
             );
+            // #1390: the fallback model may not accept the asked xhigh/max.
+            ctx.agent_config.print_thinking_clamp_notes();
 
             // Retry the same prompt with the fallback provider
             let retry_outcome = run_prompt_auto_retry(

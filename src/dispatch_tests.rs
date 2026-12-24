@@ -891,3 +891,66 @@ fn agents_routes_in_the_repl_and_is_not_unknown() {
     assert!(!crate::commands::is_unknown_command("/agents"));
     assert!(crate::commands::KNOWN_COMMANDS.contains(&"/agents"));
 }
+
+// ── #1390: /model prints the thinking clamp note ──
+
+fn clamp_test_config(provider: &str, model: &str, thinking: ThinkingLevel) -> AgentConfig {
+    AgentConfig {
+        model: model.to_string(),
+        api_key: "test-key".to_string(),
+        provider: provider.to_string(),
+        base_url: None,
+        skills: yoagent::skills::SkillSet::empty(),
+        system_prompt: "Test.".to_string(),
+        thinking,
+        max_tokens: None,
+        temperature: None,
+        max_turns: None,
+        auto_approve: true,
+        auto_commit: false,
+        permissions: crate::cli::PermissionConfig::default(),
+        dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+        context_strategy: crate::cli::ContextStrategy::default(),
+        context_window: None,
+        shell_hooks: vec![],
+        fallback_provider: None,
+        fallback_model: None,
+        auto_watch: true,
+        allowed_tools: vec![],
+        disallowed_tools: vec![],
+        no_tools: false,
+        lite: false,
+        bash_cwd: None,
+    }
+}
+
+#[test]
+fn model_switch_door_prints_the_thinking_clamp_note() {
+    // The #1390 specimen: `--model claude-opus-4-7 --thinking xhigh`, then
+    // `/model claude-opus-4-6`, which accepts max but not xhigh.
+    let mut cfg = clamp_test_config("anthropic", "claude-opus-4-7", ThinkingLevel::XHigh);
+    let mut agent = cfg.build_agent();
+    let notes = switch_model("claude-opus-4-6", &mut cfg, &mut agent);
+    assert_eq!(cfg.model, "claude-opus-4-6");
+    assert_eq!(
+        notes,
+        vec![
+            "thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)"
+                .to_string()
+        ]
+    );
+    // Back to a model that takes xhigh: sent as asked, so silent.
+    assert!(switch_model("claude-opus-4-7", &mut cfg, &mut agent).is_empty());
+    // Near-misses: max IS accepted by 4.6; high is never clamped.
+    for level in [ThinkingLevel::Max, ThinkingLevel::High] {
+        let mut cfg = clamp_test_config("anthropic", "claude-opus-4-7", level);
+        let mut agent = cfg.build_agent();
+        let notes = switch_model("claude-opus-4-6", &mut cfg, &mut agent);
+        assert!(notes.is_empty(), "{level:?}: {notes:?}");
+    }
+    // Nothing asked (Off is the default) on OpenRouter: the "off asked"
+    // note must not appear at a door that never saw a request.
+    let mut cfg = clamp_test_config("openrouter", "openai/gpt-5.5", ThinkingLevel::Off);
+    let mut agent = cfg.build_agent();
+    assert!(switch_model("anthropic/claude-sonnet-5.5", &mut cfg, &mut agent).is_empty());
+}
