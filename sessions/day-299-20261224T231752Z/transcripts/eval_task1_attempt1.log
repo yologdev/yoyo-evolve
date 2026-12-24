@@ -1,0 +1,39 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "mark_single_shot" src/*… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1685,1745p src/main.rs ✓ (2ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.6s (3 ✓)
+
+My verdict is PASS, written to session_plan/eval_task_1.md. I checked the diff and read the code in src/main.rs; I did not try the feature live, because this run has no API key.
+
+• What it does: the change adds a final check to -p and piped runs using yoagent's on_stop hook. When the model says it is done, the hook sends it back once with a generic "re-read the original request" instruction.
+• When it fires: only if the run wrote a file, edited a file, ran a command or renamed a symbol. The second "done" is always accepted, so a run gets at most one extra turn.
+• Non-interactive signal: it reuses the existing single-shot flag that src/main.rs already sets in the -p branch (line 1695) and the piped branch (line 1737). So src/main.rs and src/cli.rs are untouched, and the REPL never gets the pass.
+• Off switch: YOYO_NO_FINAL_CHECK=1 turns it off.
+• Tests: the new tests use the mock provider. They show exactly one extra turn after real work. They show no extra turn for a text-only answer, a read-only run, or a run with the check disabled. A table covers the cut-off answer, the second stop and the time-budget limits.
+• Size register: the entries are updated for src/agent_builder.rs (5426) and src/prompt.rs (4069).
+• Docs: single-prompt.md and piped-mode.md explain the check, when it is skipped and the off switch. The per-file notes entry for agent_builder.rs has the dated history.
+• Side effect, fixed in the same diff: attaching the hook to every agent changed what a cancelled command reports in stream-json output. A new mapping in src/prompt/stream_cancelled_tool.rs restores the documented Cancelled result, but only for yoyo's own final-check and time-budget hooks.
+• Still open: the live transcript the task asked for (item 3 of its done-when list) is not done. So #1401 should not be closed until someone posts a real run, along with the measured extra turns and time.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_1.md;… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (8 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.7s (2 ✓)
+
+The verdict is still PASS. Re-reading the request found one problem in session_plan/eval_task_1.md, which I've fixed.
+
+• Reason length: fixed. The request says the Reason should be 1–2 sentences, and mine was four. I rewrote it as two sentences and checked the file after the edit.
+• File and format: checked against the request. The file exists at session_plan/eval_task_1.md and starts with Verdict: PASS. It has exactly four Checked: lines, each with one verdict word and a reason, and no code fences or leftover <…> placeholders.
+• No code changes: checked against the request. git status shows only the verdict file as new.
+• Verdict basis: checked against the request. I judged the diff and the code it touches, and confirmed in src/main.rs that both the -p and piped branches set the flag the hook reads.
+• Trying the feature live: not checked, because there is no API key in this run. The Reason says so.
+  watch: no files changed this turn — skipping
