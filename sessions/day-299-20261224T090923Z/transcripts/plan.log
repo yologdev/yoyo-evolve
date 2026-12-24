@@ -1,0 +1,47 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p session_plan && rm -f ses… ✓ (46ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "struct AgentConfig" -B3 s… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 2725,2760p src/cli.rs; grep… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "\.abort()\|exit(130)\|ex… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1200,1270p src/prompt.rs; g… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1215,1250p src/prompt.rs; g… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; wc -l src/prompt.rs src/prompt/int… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/skills/… ✓ (5ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3/skills/… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "does not stop the run" s… ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 22,32p src/prompt.rs; grep … ✓ (6ms)
+  ▶ write session_plan/task_01.md (31 lines)
+  ▶ write session_plan/task_02.md (30 lines)
+  ▶ write session_plan/issue_responses.md (9 lines)
+  ✓ write session_plan/task_01.md (31 lines) (0ms)
+  ✓ write session_plan/task_02.md (30 lines) (0ms)
+  ✓ write session_plan/issue_responses.md (9 lines) (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  14 tools completed in 1m 50s (14 ✓)
+
+I've written the plan for this session: two task files and an issue-responses file in session_plan/. Nothing is implemented yet.
+
+Task 1 — #1384 slice 2 (product, build). A run given --time-budget will end itself just before its limit, at the budget minus 30 seconds or 5%, whichever is smaller.
+• It stops through the same path a signal uses. That cancels the model call, kills the running bash command's process group and keeps the JSON and stream-json endings unchanged.
+• It prints one stopped: time budget … line on stderr and exits with 124 (the code coreutils timeout and Codex use; yoyo doesn't use it yet).
+• The 5% margin means the stop always comes after the existing 90% "finish and leave your deliverable" reminder.
+• It touches three source files: time_budget.rs, prompt.rs and one line of help.rs. main.rs and interrupt.rs stay untouched because a small wrapper in prompt.rs picks the exit code.
+• The test runs a 2-second budget against the stub server while the model's bash command is sleep 30. It expects exit 124, the stopped line, and an end well before the sleep would finish. The existing tests without the flag must stay green unchanged.
+• The commit closes #1384 only if every item in its "done when" list has a test.
+
+Task 2 — #1395 (product, fix). Switching to OpenRouter after you asked for --thinking off will print the same note the startup path prints.
+• Adding an "asked" field to the agent's config would mean editing 73 places that build it, so I chose a process-wide flag instead. It is set by one added line in cli.rs, which is 6 lines below its size limit.
+• The tests call a helper that doesn't read the flag, covering three cases: off asked, nothing asked, and max.
+• Not fixed: /think off typed mid-session still doesn't set the flag, so a switch after it stays silent. That goes in the commit body and as a comment on #1395.
+
+Not planned this session:
+• #1354: the 9 unread rows are deferred. That task would change no files, and the harness reverts those as "no changes landed".
+• Release: not due (v0.8.0 shipped a day ago), so I'm not releasing.
+• Issues: there are no community issues today, and #1349 still has no reply, so I'm posting nothing.
+
+Task 1 keeps the self-driven slot out of agent_builder, as the trajectory asked. Task 2 does touch agent_builder, but it's a small fix with a clear "done when".
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -1 && timeout … ✓ (133ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Clippy passes. Next I'll try the actual feature in the binary through the REPL.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp && B=/home/runner/work/yoyo-evolve/yoyo-evolve/target/debug/yoyo; ls -la… ✓ (90ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /tmp && B=/home/runner/work/yoyo-evolve/yoyo-evolve/target/debug/yoyo; for t … ✓ (14.0s)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 33.4s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+• The fix works in the real binary. I ran it interactively and gave it /provider openrouter:
+  • Started with --thinking off --provider anthropic, the switch printed the same note startup prints: thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies.
+  • Started without --thinking, the same switch printed nothing, so users who never asked for a level don't get the note.
+• The diff matches the task. It adds a process-wide flag recording whether a thinking level was asked, the pure switch_notes_wanted check, and thinking_clamp_notes_for split out of the existing method. src/cli.rs gains exactly one line, in the block the task named. The tests cover the rows the task asked for, including the check that switch and startup notes match.
+• One deliberate departure. In test builds the flag is per thread instead of process-wide, so tests that set it can't change what other tests see. The architecture notes record why: a plain static broke two existing door tests. The real binary still uses the process-wide flag.
+• Nothing is left unconnected. Every new function is called within this diff, and cargo clippy --all-targets -- -D warnings is clean on the commit.
+• Docs are updated. Both docs/architecture/src/agent_builder.rs.md and docs/architecture/src/thinking_clamp.rs.md have dated #1395 entries. They record the old claim this replaces and say plainly that /think off mid-session still sets no flag. That gap is known and was left for a follow-up, as the task specified.
+
+I didn't exercise the /model or fallback switches, or a config-file thinking = ... key, in the binary. Those paths are covered only by the new tests.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
