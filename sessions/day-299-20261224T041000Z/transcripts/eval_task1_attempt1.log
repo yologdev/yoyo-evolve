@@ -1,0 +1,26 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && cd /tmp … ✓ (93ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.4s (2 ✓)
+
+I'm passing this task, and the verdict is in session_plan/eval_task_1.md. The new --append-system-prompt and --append-system-prompt-file flags work as #1383 specifies.
+
+I ran the built binary in a scratch directory:
+• Both flags together: with the inline flag typed first, --print-system-prompt still ends with one # Additional instructions for this run heading, then the file's text, then the inline text.
+• Missing file: yoyo stops with exit 1 and error: --append-system-prompt-file: cannot read 'nope.md': No such file or directory.
+• `--help`: the two new lines sit directly under --system-file and say that sub-agents do not receive the text.
+• Unused flags: two runs without the flags printed the same prompt once the per-run marker lines were stripped.
+
+From reading the diff:
+• Lite modes: the appended text is added as the very last step of parse_args_with_config, after both the --lite swap and the automatic lite swap for small context windows. The new tests cover the automatic case and check that the text reaches the system field of a real request.
+• Nothing left unused: both flags are in KNOWN_FLAGS and FLAGS_NEEDING_VALUES, and the new heading constant and appended_prompt_block helper each have a caller in this diff.
+• Docs: docs/src/configuration/system-prompts.md covers every point the task asked for. History entries were added under docs/architecture/ for cli.rs, cli_config.rs and help.rs.
+• Product safety: both flags are opt-in, and with neither set the prompt is unchanged.
+
+I did not check that follow-up issue #1391, which the docs link to for the sub-agent limit, was actually filed.
+  watch: no files changed this turn — skipping

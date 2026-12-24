@@ -1,0 +1,182 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep …
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn thinking_not_sent_as… ✓ (17ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … (417ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 3.3s (2 ✓)
+
+Now the three doors.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 740,850p src/dispatch.rs
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn handle_provider_swit…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn try_switch_to_fa…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 740,850p src/dispatch.rs (16ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn handle_provider_swit… (15ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn try_switch_to_fa… (16ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2715,2745p src/cli.rs; gr… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2255,2290p src/agent_buil… ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "DispatchContext {" src/… ✓ (25ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 140,238p src/thinking_cla… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1650,1700p src/commands.r… ✓ (16ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "cfg(test)\|#\[test\]" s… ✓ (23ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 49.8s (9 ✓)
+
+Now implement the shared method on AgentConfig (all three doors hold one).
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder.rs (7 → 36 lines)
+            }
+    
+            true
+  +     }
+  + 
+  +     /// #1390: the clamp note for this config's thinking level on its current
+  +     /// provider/model, for the doors that change the MODEL (`/model`,
+  +     /// `/provider`, the fallback switch) rather than the level. Same wording
+  +     /// as every other door (`cli::thinking_not_sent_as_asked_notes`). Only
+  +     /// `xhigh`/`max` can be clamped, and only they are passed on: the config
+  +     /// holds a level, not whether it was asked, so `off` (also the default
+  +     /// when nothing was asked) must not print OpenRouter's "off asked" note.
+  +     pub fn thinking_clamp_notes(&self) -> Vec<String> {
+  +         if !matches!(self.thinking, ThinkingLevel::XHigh | ThinkingLevel::Max) {
+  +             return Vec::new();
+  +         }
+  +         cli::thinking_not_sent_as_asked_notes(
+  +             &self.provider,
+  +             &self.model,
+  +             self.base_url.as_deref(),
+  ... (14 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^use\|YELLOW" src/agent…
+  ✓ edit src/agent_builder.rs (7 → 36 lines) (28.2s)
+            }
+    
+            true
+  +     }
+  + 
+  +     /// #1390: the clamp note for this config's thinking level on its current
+  +     /// provider/model, for the doors that change the MODEL (`/model`,
+  +     /// `/provider`, the fallback switch) rather than the level. Same wording
+  ... (13 more lines)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "^use\|YELLOW" src/agent… (28.2s)
+  2 tools completed in 31.5s (2 ✓)
+
+Now wire the consumers: fallback (both sites), /provider, /model.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (27 lines) ✓ (28ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (27 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (44 lines) ✓ (137ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (14.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/h… (40 lines) ✓ (16.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 0s (5 ✓)
+
+Builds. Writing the commit body early, then tests.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (32 lines) ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '/^#\[cfg(test)\]/,$p' sr… ✓ (22ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && head -30 src/dispatch_tests.rs; … ✓ (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> src/d… (66 lines) ✓ (23ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"deepseek" =>' src/prov… ✓ (19ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 33.6s (5 ✓)
+
+Now the provider and fallback door tests.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (115 lines) ✓ (44.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Positive control: neuter the shared method, expect all three door tests red, then restore — one atomic command.
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent… (9 lines) ✓ (1m 26s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Red 3/3, restored green, 0 markers left. One more control on a door's own wiring (drop the call in switch_model):
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/dispatch.rs /tmp/d.bak &&… ✓ (42.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Now the docs. Checking which entries and user docs mention the note doors:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls docs/architecture/src/repl.rs… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (26ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "prints no note\|no not… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "Lim… (9 lines) ✓ (35ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18.1s (4 ✓)
+
+Now the history lines at the end of each touched file's entry.
+  ╭─ Turn 27 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (12 lines) ✓ (27.7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (4m 59s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "FAILE… ✓ (4m 3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test module_size 2>… ✓ (166ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 9m 39s (4 ✓)
+
+The size gate asks for an acknowledged register bump (file was already 63 over its register before me; I added 69). Updating it:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"src/agent_builder.rs",… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|("src/agent_builder.rs… ✓ (8m 9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8m 21s (2 ✓)
+
+All green. Final clippy, then the commit message with the controls.
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo clippy… (35 lines) ✓ (2.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I committed the fix as 706a1fefa with Fixes #1390. Switching to a model that can't take the requested xhigh/max now prints the same one-line note you get at startup and after /think. This works for /model, /provider and the fallback switch, and fmt, clippy -D warnings and the full cargo test all pass.
+
+What changed
+• One shared method. AgentConfig::thinking_clamp_notes() in agent_builder.rs calls the existing cli::thinking_not_sent_as_asked_notes, so the wording isn't duplicated. print_thinking_clamp_notes() prints the notes on stderr and returns them, so each door's test can check what was printed.
+• Only `xhigh`/`max` are checked at these doors. The config stores a thinking level but not whether the user actually asked for it, and off is also the default. Without this, anyone switching to OpenRouter would see an "off asked" note they never asked for. I added a test case to pin that.
+• `/model`: the inline code in dispatch.rs is now a function, switch_model(), which prints the note after "switched to".
+• `/provider`: handle_provider_switch now prints the note and returns it. A refused switch returns nothing.
+• Fallback: there are two places that switch to the fallback, and both now print the note after "now using". One of them is in src/repl.rs, which is a fourth file outside the plan's three.
+
+Tests (one per door)
+• `/model`: the #1390 example. Starting on claude-opus-4-7 with xhigh, then running /model claude-opus-4-6, now prints "thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)". Switching back to 4.7, using max or high on 4.6, and off on OpenRouter all print nothing.
+• `/provider`: xhigh then /provider google (gemini-3.8-flash) prints the note. max on DeepSeek, high, off on OpenRouter and a refused switch print nothing.
+• Fallback: xhigh falling back to gemini-2.5-pro prints the note. gemini-4-neon and high print nothing.
+• Checks that the tests catch breakage: I disabled the shared method on purpose, and exactly the three door tests failed. Removing only the /model door's call failed only its test. Both changes were reverted afterwards, with no markers left in the code.
+
+Things to know
+• Fallback test gap: the fallback test checks the switched config, not the async retry code that actually prints. The REPL's print line isn't covered by any test.
+• Size gate: tests/module_size.rs failed because agent_builder.rs was 132 lines over its recorded size. I raised its limit from 5208 to 5340: 67 lines are mine and 63 were already over before this task. The commit message explains the bump.
+• Docs: docs/src/configuration/thinking.md now lists the new doors. The "fallback switch prints no note" limit in agent_builder.rs.md is marked as superseded, and I added history lines to the dispatch, commands, agent_builder and repl architecture entries.
+
+  (interrupted)

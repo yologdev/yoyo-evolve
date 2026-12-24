@@ -1,0 +1,64 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (35ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Work is committed. Let me verify it's green.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (7m 59s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/test.log…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- src/dispatch_te… ✓ (17ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/test.log… (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && until ! kill -0 336480 2>/dev/nu… ✓ (8m 0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B | grep -n… ✓ (288ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 26m 16s (5 ✓, 1 ✗)
+
+The commit is unpushed and lacks the Fixes #1390 line even though all three doors print and are tested. I'll amend its message (local only, HEAD) to add that and the verification.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 -… (12 lines) ✓ (19ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+I wrote specific test claims into that body, so let me check the tests actually assert them.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -A30 "fn fallback_switch… ✓ (22ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The provider door's test uses /provider google (gemini-3.8-flash), not claude-opus-4-6. I'll fix that wording so the body doesn't overstate.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (30ms)
+
+The fix for #1390 is finished and committed. All three doors that change the model now print the thinking clamp note when the new model can't take the xhigh/max level that was asked for. The previous run had already done the work. This session I re-ran the checks and corrected the commit message. Nothing has been pushed yet.
+
+What the commit does:
+• Shared wording: a new AgentConfig::thinking_clamp_notes() calls the existing cli::thinking_not_sent_as_asked_notes, so the text is the same as at startup, /think and /config set thinking. It only passes on xhigh/max. The config can't tell an asked off from the default off, and passing it would show OpenRouter users an "off asked" note they never asked for.
+• `/model`: the switch code in dispatch.rs was moved into its own switch_model(), which prints the note after "switched to".
+• `/provider`: handle_provider_switch prints the note after "switched to provider" and returns it (empty when the switch is refused).
+• Fallback: both places that print "now using" (try_fallback_prompt and the REPL in repl.rs) now print the note too. repl.rs is one file more than the plan's three; it's where the interactive fallback announces the switch.
+
+Tests (one per door):
+• `/model`: the #1390 case. xhigh on claude-opus-4-7, then /model claude-opus-4-6, now prints the note.
+• `/provider`: switching to google's default Gemini model prints the note.
+• Fallback: a fallback model that clamps the level gets a note too.
+• No note: each test also checks that a model that accepts the level, high, and nothing asked print nothing.
+
+Checks: cargo fmt --check and cargo clippy --all-targets -D warnings are clean, and cargo test passed (76 suites, 0 failures).
+
+One gap: the fallback test calls try_switch_to_fallback and then the note function directly. It doesn't go through the async retry path that does the printing.
+
+Commit message: the committed message didn't have Fixes #1390 even though all three doors were done and tested. I amended it to add that line and the test and check results. I also corrected a sentence I'd first written that wrongly said the /provider test used claude-opus-4-6.
+  watch: no files changed this turn — skipping
