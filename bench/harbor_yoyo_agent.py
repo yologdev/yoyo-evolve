@@ -80,7 +80,7 @@ class Yoyo(BaseInstalledAgent):
         if not stats:
             return
         u = stats.get("usage") or {}
-        context.n_input_tokens = (u.get("input") or 0) + (u.get("cacheRead") or 0)
+        context.n_input_tokens = (u.get("input") or 0) + (u.get("cacheRead") or 0) + (u.get("cacheWrite") or 0)
         context.n_cache_tokens = u.get("cacheRead") or 0
         context.n_output_tokens = u.get("output") or 0
         context.cost_usd = stats.get("costUsd")

@@ -2753,14 +2753,16 @@ rec = {"board_url": "https://b/", "model": "m", "goal": "first", "listed": {"pas
        "gaps": [{"title": "T.", "cost": "2 points", "text": "X."}]}
 (d / "arena.json").write_text(json.dumps(rec)); full = rb.render(d / "latest.json", d / "h")
 (d / "arena.json").write_text('{"listed": {"passed": 1}}'); bad = rb.render(d / "latest.json", d / "h")
+rec["gaps"] = ["x"]; (d / "arena.json").write_text(json.dumps(rec)); odd = rb.render(d / "latest.json", d / "h")
 tree = rb.render_arena()
 print(none.startswith("No outside test has run yet.") and "\n" not in none, full.startswith(none + "\n\nOn the public board"),
       "passed 82 of 100 on m, 22nd of 37 entries" in full, "1st of 36 on cost per pass, 3rd of 37 on time per pass" in full,
-      "- T. (2 points) X." in full, "arena.json, is unreadable (KeyError" in bad,
+      "- T. (cost: 2 points) X." in full and "some of the 18 points not scored" in full, "arena.json, is unreadable (KeyError" in bad,
+      odd.startswith(none + "\n\nThe public board's record") and "unreadable (AttributeError" in odd,
       tree.startswith("On the public board") and "unreadable" not in tree and len(tree) <= rb.MAX_ARENA,
       [rb.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 111)])
 PY
-)" "True True True True True True True ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '111th']"
+)" "True True True True True True True True ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '111th']"
 BW="$ROOT/.github/workflows/bench.yml"
 check "bench workflow: the record job is outside the evolution group (one pending run there: it would be cancelled), and the provider keys are exported" \
     "$(awk '/^  record:/{r=1} r && /^ *group:/{print $2; exit}' "$BW") $(grep -c 'group: evolution' "$BW") $(grep -c 'DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}' "$BW") $(grep -c 'ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}' "$BW")" "bench-record 0 1 1"

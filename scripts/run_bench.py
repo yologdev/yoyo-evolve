@@ -159,9 +159,11 @@ def render_arena(path=ARENA) -> str:
     The weekly result above is a run of the harness's own; this is a listing reviewed and scored by the
     board's maintainer, and the page yoyo.meme/tests and the creator's public posts state it. Without it a
     session asked about the ranking knows only the weekly number, which is a different test. It is what
-    happened and what is known to have cost points, not a list of work: the causes are in his own code or
-    in how he was launched, and which to take is the planner's choice like any other. Absent file: nothing.
-    Unreadable or misshapen: one line that says so, because "no listing" and "could not read it" differ.
+    happened and what is known or suspected to have cost points (each cause carries its cost, or says it is
+    unmeasured), not a list of work: which to take is the planner's choice like any other. Absent file:
+    nothing. Unreadable or misshapen in any way: one line that says so, because "no listing" and "could not
+    read it" differ, and never an exception: this runs as the last step of the weekly job and in every
+    session's context, and neither may fail over an optional paragraph.
     """
     path = Path(path)
     if not path.exists():
@@ -174,16 +176,19 @@ def render_arena(path=ARENA) -> str:
                  f"{int(l['scored'])} on {a['model']}, {ordinal(int(l['rank']))} of {int(l['entries'])} entries on pass rate."]
         places = [f"{ordinal(int(p['place']))} of {int(p['of'])} on {p['what']}" for p in a.get("places") or []]
         if places:
-            lines.append(f"Other rankings on that page as of {a.get('places_date') or l['date']}: " + ", ".join(places) + ".")
+            lines.append(f"Other rankings on that page as of {a.get('places_date') or l['date']}: " + ", ".join(places) + "."
+                         + (f" {a['places_note']}" if a.get("places_note") else ""))
         if a.get("goal"):
             lines.append(f"The creator's goal: {a['goal']}.")
         gaps = [g for g in a.get("gaps") or [] if g.get("title") and g.get("text")]
         if gaps:
-            lines.append("What the public record (yoyo.meme/tests, where you are \"he\") says about the points not scored:")
-            lines += [f"- {g['title']} ({g.get('cost') or 'cost not known'}) {g['text']}" for g in gaps]
+            missed = int(l["scored"]) - int(l["passed"])
+            lines.append(f"What the public record (yoyo.meme/tests, where you are \"he\" and \"yoyo\") says about some of "
+                         f"the {missed} points not scored; it does not account for all of them:")
+            lines += [f"- {g['title']} (cost: {g.get('cost') or 'not known'}) {g['text']}" for g in gaps]
         text = "\n".join(lines)
         return text if len(text) <= MAX_ARENA else text[:MAX_ARENA - 1] + "…"
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except Exception as e:  # every shape of a hand-kept file: see the docstring
         return f"The public board's record, bench/results/arena.json, is unreadable ({type(e).__name__}: {e})."
 
 
