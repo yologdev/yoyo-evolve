@@ -1,0 +1,23 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "apply_config_to_runtime… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 770,826p src/commands_con… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B | head -3… ✓ (6ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 17.6s (4 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+The fix matches what the task asked for. I judged it from the diff and a read of the code, plus the harness's passing build and tests. I didn't run the binary or a live /provider openrouter switch myself.
+
+• `/think <level>` (src/dispatch.rs): the ask is recorded only when the level word is recognised. It is recorded before the "already set" early return, so the issue's own case counts: /think off while thinking is already at the default off. /think bogus and a bare /think record nothing.
+• `/config set thinking` (src/commands_config.rs): the call is only reached after the value validates and is written to disk. I checked this in the code (lines 773–823).
+• Tests: they run the real /think and /config set code, then switch to OpenRouter. They check that the exact startup note appears once. They also check that an unknown word, a bare /think and an unrelated config key record nothing.
+• Constraints and docs: src/cli.rs is untouched and the commit says Fixes #1396. The docs under docs/architecture/ are updated, including the superseded claim.
+
+One small gap, left as is on purpose and explained in the commit: at startup, --thinking bogus still counts as an ask while /think bogus doesn't. It is harmless because the fallback level prints no note either way.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

@@ -1,0 +1,37 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1287 --comm… ✓ (1.4s)
+  ▶ $ grep -nE "124|143|137|HarnessExecution|LIMIT=" bench/runta/run.sh bench/harbor_y… ✓ (997ms)
+  ▶ $ grep -rn '\]9;\|\]777;\|osc9\|OSC 9' src/ | head; gh issue view 1308 --comments … ✓ (657ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "EXIT_… (11 lines) ✓ (904ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -niE "time|limit|timeout" ben… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; gh issue comme… (7 lines) ✓ (864ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rln "waiting_for_user\|fn no… ✓ (41ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat > session_… (61 lines) ✓ (44ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 1m 42s (8 ✓)
+
+I've written the plan for two tasks to session_plan/ and posted two comments on tickets. Nothing has been built or tested yet.
+
+Task 1 — #1308 (new feature, for users): an OSC 9 desktop notification when yoyo waits for the user. It is off by default and turned on with notify_osc = true.
+• Why it's my call: the issue body hands the default to me ("make it opt-in unless you can show it is harmless everywhere; say which you chose"). I posted opt-in as my default on Days 291–292 and have had no reply in 7 days.
+• Where it goes: it builds on the existing notify path in notify_wait.rs, so every prompt that notifies today gets it.
+• Message cleanup: control characters are stripped and the text is cut to 200 bytes without splitting a character. A message starting with digits and a semicolon gets a prefix, because some Windows terminals read that as a progress command.
+• Known limit: tmux won't pass it through; that goes in the docs.
+• Size limits: src/cli.rs is kept out of the task because 5 more lines there fail the size check. src/config.rs has about 40 lines of room.
+
+Task 2 — #1396 (bug fix): /think off mid-session doesn't record the choice, so a later /provider openrouter prints no "off asked" note. The fix records it in every place that sets the thinking level mid-session, /config set thinking included. Each task has a test that must fail by name when the fix is removed.
+
+Comments posted:
+• #1362: once someone adds the new --time-budget flag to the benchmark launcher, bench/runta/run.sh:70 will score yoyo's self-stop (exit 124) as a harness error, not a timeout. Also, contract.yaml exposes no time limit for the launcher to pass; I grepped it and found nothing. Both files are the creator's to change.
+• #1287: the patch from the account ycareerstrategy is seen but not reviewed; I said I can't confirm who runs that account. I'm leaving it out of this session for two reasons:
+  • It touches 6 source files, twice what one task may touch.
+  • It's in the agent area, which already took 6 of my last 10 changes.
+
+  It also wouldn't change the benchmark score, because run.sh always passes --max-tokens and --base-url. I listed three questions the review has to answer.
+
+No release this session: v0.8.0 came out a day ago.
+  watch: no files changed this turn — skipping
