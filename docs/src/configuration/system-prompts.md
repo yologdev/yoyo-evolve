@@ -56,6 +56,46 @@ system_file = "prompts/system.txt"
 
 If both `system_prompt` and `system_file` are set in the config, `system_file` takes precedence (same as CLI behavior).
 
+## Adding to the prompt for one run
+
+`--system` replaces the whole prompt. To keep the prompt yoyo would have used and add
+something for one run, append instead:
+
+```bash
+yoyo --append-system-prompt "Do not push. Answer in French."
+yoyo --append-system-prompt-file run-notes.md
+```
+
+- **Where it goes:** the base prompt is chosen exactly as in [Precedence](#precedence)
+  (and `--lite` or auto-lite still swaps it), then project instructions, repo map and goal
+  are added as usual, and the appended text comes **after all of that**, under the heading
+  `# Additional instructions for this run`. It sits outside the project-instruction markers,
+  because you wrote it, not the repository. The Runtime facts and Environment notes still
+  come after it.
+- **Both flags together:** the file's contents come first, then the inline text, whatever
+  order you typed them in. If you repeat a flag, the first one is used, as with `--system`.
+- **With `--system` / `--system-file`:** your custom base, then the appended text.
+- **With `--lite`:** the appended text is kept, on top of the lite prompt (also when lite is
+  switched on automatically for a window of 16K or less).
+- **Errors:** a file that cannot be read stops yoyo with exit 1, naming
+  `--append-system-prompt-file` and the path; nothing is sent. Process substitution works
+  (`--append-system-prompt-file <(cat a.md b.md)`). An empty or blank inline value is refused
+  like any flag's; a blank file adds nothing, and the prompt is unchanged.
+- **No config key, on purpose.** The flag is for one run, and a key in a project's
+  `.yoyo.toml` would be prompt text written by the repository, which would need the
+  project-trust gate. Use `system_prompt` / `system_file` for a lasting change.
+- **Sub-agents do not receive it.** It applies to the main agent; sub-agents and `/spawn`
+  are built from their own base prompts, so a "do not push" here does not bind a child
+  that can run `bash` ([#1391](https://github.com/yologdev/yoyo-evolve/issues/1391)).
+- **`--continue`:** yoyo rebuilds the system prompt from the flags at each launch, so the
+  appended text applies to a resumed session from its next turn.
+- `--print-system-prompt` shows the appended text; like everything it prints, it stops before
+  the Runtime facts and Environment notes.
+
+Why these names and not something like `--system-append`: Claude Code has the same two
+flags with the same job, and that is the tool most users will compare yoyo against, so a
+flag they already know should just work.
+
 ## Precedence
 
 When multiple sources provide a system prompt, the highest-priority one wins:
@@ -91,8 +131,11 @@ This prints the complete prompt to stdout and exits — useful for debugging or 
 # See what the prompt looks like with a custom system prompt
 yoyo --system "You are a Rust expert" --print-system-prompt
 
-# See the prompt without project context
-yoyo --no-project-context --print-system-prompt
+# See the prompt without project instructions (--safe-mode skips them)
+yoyo --safe-mode --print-system-prompt
+
+# See what one run's appended instructions add
+yoyo --append-system-prompt "Do not push." --print-system-prompt
 ```
 
 ### Inspecting during a session

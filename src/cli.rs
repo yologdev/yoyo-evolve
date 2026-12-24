@@ -768,6 +768,8 @@ pub(crate) const KNOWN_FLAGS: &[&str] = &[
     "--skills",
     "--system",
     "--system-file",
+    "--append-system-prompt",
+    "--append-system-prompt-file",
     "--prompt",
     "-p",
     "--output",
@@ -860,6 +862,8 @@ pub(crate) const FLAGS_NEEDING_VALUES: &[&str] = &[
     "--skills",
     "--system",
     "--system-file",
+    "--append-system-prompt",
+    "--append-system-prompt-file",
     "--prompt",
     "-p",
     "--output",
@@ -2637,6 +2641,17 @@ directory ({e}); this run is trusted, later runs will not be."
             })
         });
 
+    // #1383: added after every base swap, at the end of this fn (file first).
+    let append_file = flag_value(args, &["--append-system-prompt-file"]).map(|path| {
+        std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            eprintln!("{RED}error:{RESET} --append-system-prompt-file: cannot read '{path}': {e}");
+            crate::dispatch_sub::exit_process(1);
+        })
+    });
+    let append_inline = flag_value(args, &["--append-system-prompt"]);
+    let appended =
+        crate::cli_config::appended_prompt_block(append_file.as_deref(), append_inline.as_deref());
+
     // Precedence: CLI --system-file > CLI --system > config system_file > config system_prompt > default
     let mut system_prompt = resolve_system_prompt(
         system_from_file,
@@ -3016,6 +3031,10 @@ directory ({e}); this run is trusted, later runs will not be."
                 }
             }
         }
+    }
+
+    if let (Some(config), Some(block)) = (result.as_mut(), appended) {
+        config.system_prompt.push_str(&block);
     }
 
     result
