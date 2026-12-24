@@ -2739,6 +2739,28 @@ check "protected set: has the benchmark (bench/) and its runner" \
     "$(printf '%s\n' "$PP_ARR" | grep -cE '(^| )bench/( |$)') $(printf '%s\n' "$PP_ARR" | grep -c 'scripts/run_bench.py')" "1 1"
 check "context: the outside-tests block is in both contexts" \
     "$(mp_ctx 'cp "$RB" "$d/scripts/"' | grep -cE '^=== OUTSIDE TESTS ===$|^No outside test has run yet\.') $( ( d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$RB" "$d/scripts/"; YOYO_REPO="$d"; source "$CTX" 2>/dev/null; printf '%s\n' "$YOYO_CONTEXT_LEAN" | grep -c '^=== OUTSIDE TESTS ===$'; rm -rf "$d" ) )" "2 1"
+# The public board's listing (bench/results/arena.json) is part of the same note since 2026-12-24: without it a
+# session asked about the ranking knew only the weekly number. No file: the note is unchanged. A misshapen file
+# says so and is not silence. The tree's own record must render.
+check "bench render: the board's listing follows the weekly note; absent is silent, misshapen is said, the tree's record renders" \
+    "$(python3 - "$ROOT" <<'PY'
+import json, pathlib, sys, tempfile
+sys.path.insert(0, sys.argv[1] + "/scripts")
+import run_bench as rb
+d = pathlib.Path(tempfile.mkdtemp()); none = rb.render(d / "latest.json", d / "h")
+rec = {"board_url": "https://b/", "model": "m", "goal": "first", "listed": {"passed": 82, "scored": 100, "rank": 22, "entries": 37, "date": "2026-12-23"},
+       "places_date": "2026-12-24", "places": [{"what": "cost per pass", "place": 1, "of": 36}, {"what": "time per pass", "place": 3, "of": 37}],
+       "gaps": [{"title": "T.", "cost": "2 points", "text": "X."}]}
+(d / "arena.json").write_text(json.dumps(rec)); full = rb.render(d / "latest.json", d / "h")
+(d / "arena.json").write_text('{"listed": {"passed": 1}}'); bad = rb.render(d / "latest.json", d / "h")
+tree = rb.render_arena()
+print(none.startswith("No outside test has run yet.") and "\n" not in none, full.startswith(none + "\n\nOn the public board"),
+      "passed 82 of 100 on m, 22nd of 37 entries" in full, "1st of 36 on cost per pass, 3rd of 37 on time per pass" in full,
+      "- T. (2 points) X." in full, "arena.json, is unreadable (KeyError" in bad,
+      tree.startswith("On the public board") and "unreadable" not in tree and len(tree) <= rb.MAX_ARENA,
+      [rb.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 111)])
+PY
+)" "True True True True True True True ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '111th']"
 BW="$ROOT/.github/workflows/bench.yml"
 check "bench workflow: the record job is outside the evolution group (one pending run there: it would be cancelled), and the provider keys are exported" \
     "$(awk '/^  record:/{r=1} r && /^ *group:/{print $2; exit}' "$BW") $(grep -c 'group: evolution' "$BW") $(grep -c 'DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}' "$BW") $(grep -c 'ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}' "$BW")" "bench-record 0 1 1"

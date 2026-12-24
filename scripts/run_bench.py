@@ -34,8 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "bench" / "config.toml"
 RESULTS = ROOT / "bench" / "results"
 LATEST, HISTORY = RESULTS / "latest.json", RESULTS / "history.jsonl"
+ARENA = RESULTS / "arena.json"  # the public board's listing, kept by the creator by hand (see render_arena)
 OUTCOMES = ("solved", "failed", "yoyo_error", "env_error")
 MAX_BLOCK = 1800  # characters; the block goes into every session's prompt
+MAX_ARENA = 2400  # the board's paragraph has its own cap, so a long weekly note cannot crowd it out
 # A run whose machinery failed this often says nothing about yoyo: it is refused, and the last result stays.
 MAX_ENV_SHARE = 0.5
 
@@ -135,7 +137,12 @@ def names(rows, limit):
     return ", ".join(out) + (f" and {len(rows) - limit} more" if len(rows) > limit else "")
 
 
-def render(latest=LATEST, history=HISTORY) -> str:
+def render(latest=LATEST, history=HISTORY, arena=None) -> str:
+    board = render_arena(Path(latest).parent / "arena.json" if arena is None else arena)
+    return _render_weekly(latest, history) + (f"\n\n{board}" if board else "")
+
+
+def _render_weekly(latest, history) -> str:
     if not Path(latest).exists():
         return "No outside test has run yet. The harness runs one weekly; bench/config.toml names which."
     try:
@@ -144,6 +151,44 @@ def render(latest=LATEST, history=HISTORY) -> str:
         return _render(r, c, tasks, history)
     except (OSError, ValueError, KeyError, TypeError) as e:
         return f"The last outside test's result, bench/results/latest.json, is unreadable ({type(e).__name__}: {e})."
+
+
+def render_arena(path=ARENA) -> str:
+    """yoyo's standing on the public board, from the record the creator keeps (bench/results/arena.json).
+
+    The weekly result above is a run of the harness's own; this is a listing reviewed and scored by the
+    board's maintainer, and the page yoyo.meme/tests and the creator's public posts state it. Without it a
+    session asked about the ranking knows only the weekly number, which is a different test. It is what
+    happened and what is known to have cost points, not a list of work: the causes are in his own code or
+    in how he was launched, and which to take is the planner's choice like any other. Absent file: nothing.
+    Unreadable or misshapen: one line that says so, because "no listing" and "could not read it" differ.
+    """
+    path = Path(path)
+    if not path.exists():
+        return ""
+    try:
+        a = json.loads(path.read_text(encoding="utf-8"))
+        l = a["listed"]
+        lines = [f"On the public board FrontierHarness Arena ({a['board_url']}), run on the creator's account and scored "
+                 f"by the board's maintainer, not by you or this harness: listed {l['date']}, passed {int(l['passed'])} of "
+                 f"{int(l['scored'])} on {a['model']}, {ordinal(int(l['rank']))} of {int(l['entries'])} entries on pass rate."]
+        places = [f"{ordinal(int(p['place']))} of {int(p['of'])} on {p['what']}" for p in a.get("places") or []]
+        if places:
+            lines.append(f"Other rankings on that page as of {a.get('places_date') or l['date']}: " + ", ".join(places) + ".")
+        if a.get("goal"):
+            lines.append(f"The creator's goal: {a['goal']}.")
+        gaps = [g for g in a.get("gaps") or [] if g.get("title") and g.get("text")]
+        if gaps:
+            lines.append("What the public record (yoyo.meme/tests, where you are \"he\") says about the points not scored:")
+            lines += [f"- {g['title']} ({g.get('cost') or 'cost not known'}) {g['text']}" for g in gaps]
+        text = "\n".join(lines)
+        return text if len(text) <= MAX_ARENA else text[:MAX_ARENA - 1] + "…"
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"The public board's record, bench/results/arena.json, is unreadable ({type(e).__name__}: {e})."
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 def _render(r, c, tasks, history) -> str:
