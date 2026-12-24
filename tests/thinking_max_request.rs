@@ -133,11 +133,25 @@ impl Run {
 
 /// `thinking`: `None` runs without the flag.
 fn run(provider: &str, model: &str, thinking: Option<&str>) -> Run {
+    run_with_config(provider, model, thinking, None)
+}
+
+/// `project_toml`: written as the project's `.yoyo.toml` (untrusted dir;
+/// `thinking` is a harmless key, so the run reads it).
+fn run_with_config(
+    provider: &str,
+    model: &str,
+    thinking: Option<&str>,
+    project_toml: Option<&str>,
+) -> Run {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&proj).unwrap();
     std::fs::create_dir_all(&home).unwrap();
+    if let Some(toml) = project_toml {
+        std::fs::write(proj.join(".yoyo.toml"), toml).unwrap();
+    }
     let (port, posts) = start_stub();
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let mut args = vec![
@@ -308,4 +322,44 @@ fn deepseek_max_is_sent_as_max() {
     let r = run("deepseek", "deepseek-v4-flash", Some("max"));
     assert_eq!(r.reasoning_effort().as_deref(), Some("max"), "{}", r.stderr);
     assert_eq!(r.notes(), 0, "{}", r.stderr);
+}
+
+/// #1382 config half: `thinking = "max"`/`"xhigh"` in a config file (the
+/// words `/config set thinking` now stores) reach the same clamp as the flag.
+#[test]
+fn config_file_max_and_xhigh_reach_the_same_clamp_as_the_flag() {
+    let r = run_with_config(
+        "anthropic",
+        "claude-opus-4-7",
+        None,
+        Some("thinking = \"max\"\n"),
+    );
+    assert_eq!(r.effort().as_deref(), Some("max"), "{}", r.stderr);
+    assert_eq!(r.notes(), 0, "{}", r.stderr);
+
+    let r = run_with_config(
+        "anthropic",
+        "claude-opus-4-6",
+        None,
+        Some("thinking = \"xhigh\"\n"),
+    );
+    assert_eq!(r.effort().as_deref(), Some("high"), "{}", r.stderr);
+    let note =
+        "note: thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)";
+    assert_eq!(r.stderr.matches(note).count(), 1, "{}", r.stderr);
+
+    let r = run_with_config(
+        "openrouter",
+        "openai/gpt-5.5",
+        None,
+        Some("thinking = \"max\"\n"),
+    );
+    assert_eq!(
+        r.reasoning_effort().as_deref(),
+        Some("high"),
+        "{}",
+        r.stderr
+    );
+    let note = "note: thinking: max asked; sent as high (openai/gpt-5.5 accepts up to high)";
+    assert_eq!(r.stderr.matches(note).count(), 1, "{}", r.stderr);
 }

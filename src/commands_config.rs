@@ -866,6 +866,16 @@ fn apply_config_to_runtime(
                     eprintln!("{DIM}  ⚠ could not restore conversation: {e}{RESET}");
                 }
             }
+            // #1382: same one-line note as startup and /think when the stored
+            // level (xhigh/max) is clamped for this model.
+            for note in crate::cli::thinking_not_sent_as_asked_notes(
+                &agent_config.provider,
+                &agent_config.model,
+                agent_config.base_url.as_deref(),
+                value,
+            ) {
+                println!("{DIM}  note: {note}{RESET}");
+            }
         }
         "temperature" => {
             if let Ok(t) = value.parse::<f32>() {

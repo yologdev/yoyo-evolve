@@ -1072,8 +1072,9 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             let mut compat = OpenAiCompat::openrouter();
             // #1369: yoagent 0.28.3's `openrouter()` leaves this false, so
             // `--thinking` sent nothing; OpenRouter takes a top-level
-            // `reasoning_effort`. The default ceiling (high) keeps xhigh/max off
-            // the wire. Upstream ask #1371; delete this line under #1372.
+            // `reasoning_effort`. The default ceiling (high) clamps xhigh/max
+            // to high, and yoyo says so in one note (`thinking_clamp`, #1382).
+            // Upstream ask #1371; delete this line under #1372.
             compat.supports_reasoning_effort = true;
             // #1369 (read half): OpenRouter streams reasoning as
             // `delta.reasoning`, and yoagent 0.28.3 reads that field only
