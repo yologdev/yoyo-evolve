@@ -1572,7 +1572,14 @@ impl AgentConfig {
                 &self.model,
             ))
             .with_api_key(&self.api_key)
-            .with_thinking(self.thinking)
+            // #1382: xhigh/max clamped to what this model accepts.
+            .with_thinking(
+                crate::thinking_clamp::effective_thinking_level(
+                    &create_model_config(&self.provider, &self.model, self.base_url.as_deref()),
+                    self.thinking,
+                )
+                .0,
+            )
             .with_skills(self.skills.clone());
 
         // When --no-tools is active, skip all tool construction (build_tools,

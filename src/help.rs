@@ -77,7 +77,7 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
-        "  --thinking <lvl>  Enable extended thinking (off, minimal, low, medium, high)"
+        "  --thinking <lvl>  Enable extended thinking (off, minimal, low, medium, high, xhigh, max)"
     );
     let _ = writeln!(
         s,

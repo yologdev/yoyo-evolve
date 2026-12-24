@@ -190,7 +190,7 @@ pub const KNOWN_MODELS: &[&str] = &[
 ];
 
 /// Thinking level names for `/think <Tab>` completion.
-pub const THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high"];
+pub const THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// Git subcommand names for `/git <Tab>` completion.
 pub const GIT_SUBCOMMANDS: &[&str] = &["status", "log", "add", "stage", "diff", "branch", "stash"];
@@ -1799,15 +1799,22 @@ mod tests {
     #[test]
     fn test_arg_completions_think_empty() {
         let candidates = command_arg_completions("/think", "");
-        assert_eq!(candidates.len(), 5, "Should return all 5 thinking levels");
+        // #1382: xhigh and max joined the five.
+        assert_eq!(candidates.len(), 7, "Should return all 7 thinking levels");
         assert!(candidates.contains(&"off".to_string()));
+        assert!(candidates.contains(&"xhigh".to_string()));
         assert!(candidates.contains(&"high".to_string()));
     }
 
     #[test]
     fn test_arg_completions_think_partial() {
         let candidates = command_arg_completions("/think", "m");
-        assert_eq!(candidates.len(), 2, "Should match 'minimal' and 'medium'");
+        assert_eq!(
+            candidates.len(),
+            3,
+            "Should match 'minimal', 'medium' and 'max'"
+        );
+        assert!(candidates.contains(&"max".to_string()));
         assert!(candidates.contains(&"minimal".to_string()));
         assert!(candidates.contains(&"medium".to_string()));
     }

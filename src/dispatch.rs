@@ -805,7 +805,7 @@ async fn dispatch_config_command(
             if level_str.is_empty() {
                 let current = thinking_level_name(ctx.agent_config.thinking);
                 println!("{DIM}  thinking: {current}");
-                println!("  usage: /think <off|minimal|low|medium|high>{RESET}\n");
+                println!("  usage: /think <off|minimal|low|medium|high|xhigh|max>{RESET}\n");
                 return Some(CommandResult::Continue);
             }
             let new_thinking = parse_thinking_level(level_str);
@@ -824,9 +824,13 @@ async fn dispatch_config_command(
                 println!("{YELLOW}  (thinking set to {level_name}, conversation could not be preserved){RESET}\n");
             }
             // #1373: same notes as startup when the level is not sent as asked.
-            for note in
-                crate::cli::thinking_not_sent_as_asked_notes(&ctx.agent_config.provider, level_str)
-            {
+            let cfg = &ctx.agent_config;
+            for note in crate::cli::thinking_not_sent_as_asked_notes(
+                &cfg.provider,
+                &cfg.model,
+                cfg.base_url.as_deref(),
+                level_str,
+            ) {
                 println!("{DIM}  note: {note}{RESET}\n");
             }
             Some(CommandResult::Continue)
