@@ -49,9 +49,8 @@ def run(ctx: dict) -> list[dict]:
 
     env = {**os.environ, "PYTHONPATH": f"{BENCH_DIR}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
            "YOYO_LINUX_BIN": ctx["yoyo_linux_bin"], "YOYO_MAX_TURNS": str(s.get("max_turns", 150)),
-           # A suite may name its own level (frontier-harness: the Arena's reference setting); else the benchmark's.
-           "YOYO_THINKING": s.get("thinking") or ctx.get("thinking") or "off",
-           # The Arena's rules of work in front of each task (bench/harbor_yoyo_agent.py, work_rules).
+           "YOYO_THINKING": ctx.get("thinking") or "off",  # the suite's own level if it names one (scripts/run_bench.py)
+           # The Arena's rules of work in the system prompt of each task (bench/harbor_yoyo_agent.py, work_rules).
            "YOYO_WORK_RULES": "1" if s.get("work_rules") else "0"}
     base = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",
             "-m", f"{ctx['provider']}/{ctx['model']}", "-o", str(work / "jobs"),
@@ -110,9 +109,15 @@ def run(ctx: dict) -> list[dict]:
             print(f"::warning::bench: unreadable trial result {res.relative_to(work)}: {e}", flush=True)
             continue
         row = classify(data, trial)
-        # A trial that ran yoyo says in its log whether the rules were in front of the task. It must say what
+        # A trial that ran yoyo says in its log whether the rules were given with the task. It must say what
         # this suite asked for: a run that mixes the two is not one measurement.
         said = rules_said(trial)
+        # And at the effort asked: yoyo prints a note when it sends a lower level than --thinking named. A run
+        # recorded at one level and made at another is the misreport this record exists to prevent.
+        err = trial / "agent" / "yoyo.err"
+        low = re.search(r"^note: thinking: (\S+) asked; sent as (\S+)", err.read_text(errors="replace"), re.M) if err.exists() else None
+        if low:
+            raise RuntimeError(f"{trial.name}: thinking {low.group(1)} was asked and {low.group(2)} was sent; set the level this model accepts")
         if said is not None and said != bool(s.get("work_rules")):
             raise RuntimeError(f"{trial.name}: the rules of work were {'on' if said else 'off'}, where the suite asked for {'on' if s.get('work_rules') else 'off'}")
         task = row["task"].split("/")[-1]

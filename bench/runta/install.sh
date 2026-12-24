@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs a static (musl) yoyo into /usr/local/bin: the build of main at 35cf646 (2026-12-22), published
-# as the pre-release arena-2026-12-22 because v0.7.1 has no static build. The archive is checked against
-# its SHA-256 where the image has a tool for it.
+# Installs a static (musl) yoyo into /usr/local/bin: the build of main named in YOYO_URL below, published
+# on the pre-release arena-2026-12-22 because v0.7.1 has no static build. The archive is checked against
+# its SHA-256 with whichever tool the image has; with none, the install fails.
 set -eu
 YOYO_URL="https://github.com/yologdev/yoyo-evolve/releases/download/arena-2026-12-22/yoyo-day299-b03a91f-x86_64-unknown-linux-musl.tar.gz"
 YOYO_SHA256="9f8d9b0f4b354f3e5c5d47c3ddfb63dc8227acb93ec7927add248fcacdbbb6af"
@@ -29,9 +29,12 @@ if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$YOYO_URL" -o "$d
 elif command -v wget >/dev/null 2>&1; then wget -q "$YOYO_URL" -O "$d/y.tgz" || fail "download failed (wget): $YOYO_URL"
 elif command -v python3 >/dev/null 2>&1; then python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$YOYO_URL" "$d/y.tgz" || fail "download failed (python3): $YOYO_URL"
 else fail "no curl, wget or python3 in this image, and none could be installed from its package manager"; fi
-if command -v sha256sum >/dev/null 2>&1; then
-  [ "$(sha256sum "$d/y.tgz" | cut -d' ' -f1)" = "$YOYO_SHA256" ] || fail "the downloaded archive is not the expected build (SHA-256 differs)"
-fi
+if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$d/y.tgz" | cut -d' ' -f1)
+elif command -v shasum >/dev/null 2>&1; then got=$(shasum -a 256 "$d/y.tgz" | cut -d' ' -f1)
+elif command -v openssl >/dev/null 2>&1; then got=$(openssl dgst -sha256 "$d/y.tgz" | sed 's/.*= *//')
+elif command -v python3 >/dev/null 2>&1; then got=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$d/y.tgz")
+else fail "no sha256sum, shasum, openssl or python3 in this image: the downloaded archive cannot be checked, so it is not installed"; fi
+[ "$got" = "$YOYO_SHA256" ] || fail "the downloaded archive is not the expected build (SHA-256 differs)"
 tar -xzf "$d/y.tgz" -C "$d" || fail "the downloaded archive could not be unpacked"
 bin=$(find "$d" -type f -name yoyo | head -n 1)
 [ -n "$bin" ] || fail "no yoyo binary in the archive"

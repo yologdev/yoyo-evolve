@@ -2593,6 +2593,9 @@ check "bench: the block gives the score, names what was not solved and yoyo's ow
 check "bench: the history line keeps each task's outcome, so a run can be shown after latest.json has moved on" \
     "$(python3 -c 'import json,sys; print(json.dumps(json.loads(open(sys.argv[1]).readline())["tasks"], sort_keys=True))' "$d/bench/results/history.jsonl")" \
     '{"t1": "solved", "t2": "failed", "t3": "yoyo_error", "t4": "env_error"}'
+check "bench: the effort level that ran is in the result and in the history line (the benchmark's, when the suite names none)" \
+    "$(rb_q "$d/bench/results/latest.json" 'r["thinking"]') $(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["thinking"])' "$d/bench/results/history.jsonl") $(grep -c '^thinking' "$d/bench/config.toml")" \
+    "$(awk -F'"' '/^thinking/{print $2; exit}' "$d/bench/config.toml" | grep . || echo off) $(awk -F'"' '/^thinking/{print $2; exit}' "$d/bench/config.toml" | grep . || echo off) $(grep -c '^thinking' "$d/bench/config.toml")"
 printf '{"date": "2000-01-01", "suite": "fake", "score": 0.5}\n' >> "$d/bench/results/history.jsonl"
 check "bench: earlier runs of the same suite are shown beside this one" \
     "$(python3 "$d/scripts/run_bench.py" --render | grep -c '^Earlier runs: 50% (2000-01-01)\.$')" "1"
