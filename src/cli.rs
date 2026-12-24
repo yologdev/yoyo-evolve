@@ -675,7 +675,10 @@ pub fn thinking_level_from_str(s: &str) -> Option<ThinkingLevel> {
         "minimal" | "min" => ThinkingLevel::Minimal,
         "low" => ThinkingLevel::Low,
         "medium" | "med" => ThinkingLevel::Medium,
-        "high" | "max" => ThinkingLevel::High,
+        "high" => ThinkingLevel::High,
+        // #1382: sent when asked, clamped per model by `thinking_clamp`.
+        "xhigh" | "x-high" => ThinkingLevel::XHigh,
+        "max" => ThinkingLevel::Max,
         _ => return None,
     })
 }
@@ -684,12 +687,18 @@ pub fn thinking_level_from_str(s: &str) -> Option<ThinkingLevel> {
 /// `provider` as, one sentence each; empty when it is sent as asked (#1373).
 /// Only an explicitly asked level can be "not as asked": the unset default
 /// (off) is never passed here.
-pub fn thinking_not_sent_as_asked_notes(provider: &str, asked: &str) -> Vec<String> {
+pub fn thinking_not_sent_as_asked_notes(
+    provider: &str,
+    model: &str,
+    base_url: Option<&str>,
+    asked: &str,
+) -> Vec<String> {
     let lower = asked.to_lowercase();
-    let mut notes = Vec::new();
-    if lower == "max" {
-        notes.push("thinking: max asked; sent as high (yoyo's top rung)".to_string());
-    }
+    // #1382: xhigh/max above what this model accepts (was: max always high).
+    let mut notes: Vec<String> = thinking_level_from_str(&lower)
+        .and_then(|l| crate::thinking_clamp::clamp_note(provider, model, base_url, l))
+        .into_iter()
+        .collect();
     if thinking_level_from_str(&lower) == Some(ThinkingLevel::Off)
         && provider.eq_ignore_ascii_case("openrouter")
     {
@@ -707,7 +716,7 @@ pub fn parse_thinking_level(s: &str) -> ThinkingLevel {
         None => {
             eprintln!(
                 "{YELLOW}warning:{RESET} Unknown thinking level '{s}', using 'medium'. \
-                 Valid: off, minimal, low, medium, high"
+                 Valid: off, minimal, low, medium, high, xhigh, max"
             );
             ThinkingLevel::Medium
         }
@@ -2709,7 +2718,8 @@ directory ({e}); this run is trusted, later runs will not be."
         .unwrap_or(ThinkingLevel::Off);
     // #1373: a level that is not sent as asked is said once, on stderr.
     if let Some(asked) = thinking_asked {
-        for note in thinking_not_sent_as_asked_notes(&mc.provider, asked) {
+        let url = mc.base_url.as_deref();
+        for note in thinking_not_sent_as_asked_notes(&mc.provider, &mc.model, url, asked) {
             eprintln!("{YELLOW}note:{RESET} {note}");
         }
     }
@@ -3702,27 +3712,32 @@ mod tests {
 
     #[test]
     fn thinking_not_sent_as_asked_notes_rows() {
-        // #1373: max folds on every provider; off is silent only on openrouter.
+        // #1382 (was #1373's "max folds on every provider"): xhigh/max note
+        // only where the model's ceiling is lower; off is silent except on
+        // openrouter.
+        let n = |p: &str, m: &str, a: &str| thinking_not_sent_as_asked_notes(p, m, None, a);
         assert_eq!(
-            thinking_not_sent_as_asked_notes("anthropic", "max"),
-            vec!["thinking: max asked; sent as high (yoyo's top rung)".to_string()]
+            n("anthropic", "claude-opus-4-6", "xhigh"),
+            vec![
+                "thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)"
+                    .to_string()
+            ]
         );
-        assert_eq!(
-            thinking_not_sent_as_asked_notes("openrouter", "MAX").len(),
-            1
-        );
-        let off = thinking_not_sent_as_asked_notes("openrouter", "off");
+        assert!(n("anthropic", "claude-opus-4-7", "max").is_empty());
+        assert!(n("anthropic", "claude-opus-4-7", "XHIGH").is_empty());
+        assert_eq!(n("openrouter", "openai/gpt-5.5", "MAX").len(), 1);
+        let off = n("openrouter", "openai/gpt-5.5", "off");
         assert_eq!(
             off,
             vec!["thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies".to_string()]
         );
-        assert!(thinking_not_sent_as_asked_notes("openrouter", "none")[0]
-            .starts_with("thinking: none asked; OpenRouter"));
+        assert!(n("openrouter", "x", "none")[0].starts_with("thinking: none asked; OpenRouter"));
         // Near-misses: sent as asked, so silent.
-        assert!(thinking_not_sent_as_asked_notes("anthropic", "off").is_empty());
-        assert!(thinking_not_sent_as_asked_notes("openrouter", "high").is_empty());
-        assert!(thinking_not_sent_as_asked_notes("openrouter", "minimal").is_empty());
-        assert!(thinking_not_sent_as_asked_notes("deepseek", "high").is_empty());
+        assert!(n("anthropic", "claude-opus-4-5", "off").is_empty());
+        assert!(n("openrouter", "openai/gpt-5.5", "high").is_empty());
+        assert!(n("openrouter", "openai/gpt-5.5", "minimal").is_empty());
+        assert!(n("deepseek", "deepseek-v4-flash", "high").is_empty());
+        assert!(n("deepseek", "deepseek-v4-flash", "max").is_empty());
     }
 
     #[test]
@@ -3735,7 +3750,10 @@ mod tests {
         assert_eq!(parse_thinking_level("medium"), ThinkingLevel::Medium);
         assert_eq!(parse_thinking_level("med"), ThinkingLevel::Medium);
         assert_eq!(parse_thinking_level("high"), ThinkingLevel::High);
-        assert_eq!(parse_thinking_level("max"), ThinkingLevel::High);
+        // #1382: max and xhigh are their own levels now (were folded to high).
+        assert_eq!(parse_thinking_level("max"), ThinkingLevel::Max);
+        assert_eq!(parse_thinking_level("xhigh"), ThinkingLevel::XHigh);
+        assert_eq!(parse_thinking_level("X-High"), ThinkingLevel::XHigh);
         // Case insensitive
         assert_eq!(parse_thinking_level("HIGH"), ThinkingLevel::High);
         assert_eq!(parse_thinking_level("Medium"), ThinkingLevel::Medium);

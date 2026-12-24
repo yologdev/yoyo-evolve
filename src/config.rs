@@ -1125,7 +1125,10 @@ pub fn parse_model_pricing_from_config(content: &str) -> ModelPricingOverrides {
 pub const SETTABLE_KEYS: &[(&str, &str)] = &[
     ("model", "AI model name"),
     ("provider", "AI provider"),
-    ("thinking", "thinking level (none/low/medium/high)"),
+    (
+        "thinking",
+        "thinking level (none/low/medium/high/xhigh/max)",
+    ),
     (
         "temperature",
         "sampling temperature (0.0–1.0, or 0.0–2.0 where the provider documents it)",
@@ -1206,9 +1209,13 @@ pub fn validate_config_value_for(key: &str, value: &str, provider: &str) -> Resu
                 "none" | "off" | "disabled" => Ok("none".to_string()),
                 "low" | "minimal" => Ok("low".to_string()),
                 "medium" | "med" => Ok("medium".to_string()),
-                "high" | "max" => Ok("high".to_string()),
+                "high" => Ok("high".to_string()),
+                // #1382: stored as written; the per-model clamp (with its
+                // one-line note) happens when the run builds the request.
+                "xhigh" | "x-high" => Ok("xhigh".to_string()),
+                "max" => Ok("max".to_string()),
                 _ => Err(format!(
-                    "invalid thinking level '{value}' — use none, low, medium, or high"
+                    "invalid thinking level '{value}' — use none, low, medium, high, xhigh, or max"
                 )),
             }
         }
@@ -2410,11 +2417,34 @@ env = { API_KEY = "secret" }
     }
 
     #[test]
-    fn test_validate_config_thinking_aliases() {
+    fn test_validate_config_thinking_aliases_keep_max_and_xhigh_as_written() {
+        // Unchanged folds.
         assert_eq!(validate_config_value("thinking", "off").unwrap(), "none");
         assert_eq!(validate_config_value("thinking", "minimal").unwrap(), "low");
         assert_eq!(validate_config_value("thinking", "med").unwrap(), "medium");
-        assert_eq!(validate_config_value("thinking", "max").unwrap(), "high");
+        assert_eq!(
+            validate_config_value("thinking", "medium").unwrap(),
+            "medium"
+        );
+        assert_eq!(validate_config_value("thinking", "high").unwrap(), "high");
+        // #1382: max and xhigh are their own levels (before: max -> high,
+        // xhigh rejected). The per-model clamp happens at send time.
+        assert_eq!(validate_config_value("thinking", "max").unwrap(), "max");
+        assert_eq!(validate_config_value("thinking", "MAX").unwrap(), "max");
+        assert_eq!(validate_config_value("thinking", "xhigh").unwrap(), "xhigh");
+        assert_eq!(
+            validate_config_value("thinking", "x-high").unwrap(),
+            "xhigh"
+        );
+        // Every stored word reads back as the level it names.
+        for (word, level) in [
+            ("max", yoagent::ThinkingLevel::Max),
+            ("xhigh", yoagent::ThinkingLevel::XHigh),
+            ("high", yoagent::ThinkingLevel::High),
+        ] {
+            let stored = validate_config_value("thinking", word).unwrap();
+            assert_eq!(crate::cli::thinking_level_from_str(&stored), Some(level));
+        }
     }
 
     #[test]

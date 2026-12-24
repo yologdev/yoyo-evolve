@@ -962,7 +962,7 @@ pub fn handle_provider_show(provider: &str) {
 pub fn handle_think_show(thinking: ThinkingLevel) {
     let level_str = thinking_level_name(thinking);
     println!("{DIM}  thinking: {level_str}");
-    println!("  usage: /think <off|minimal|low|medium|high>{RESET}\n");
+    println!("  usage: /think <off|minimal|low|medium|high|xhigh|max>{RESET}\n");
 }
 
 // ── /changelog ──────────────────────────────────────────────────────────

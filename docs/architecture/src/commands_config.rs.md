@@ -1,0 +1,3 @@
+# `src/commands_config.rs`
+
+**Day 298 (2026-12-23), #1382:** `/config set thinking <level>` stores `max`/`xhigh` as written (`config.rs` `validate_config_value_for`) and, after the rebuild in `apply_config_to_runtime`, prints the same one-line clamp note as startup and `/think` (`cli::thinking_not_sent_as_asked_notes`) when the model takes less than asked. Live check under a pty: `/config set thinking xhigh` on `claude-opus-4-6` printed `note: thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)`. Earlier history of this file is filed under other entries (`grep -rl commands_config.rs docs/architecture/`).
