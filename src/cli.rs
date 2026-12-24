@@ -2738,6 +2738,7 @@ directory ({e}); this run is trusted, later runs will not be."
         .unwrap_or(ThinkingLevel::Off);
     // #1373: a level that is not sent as asked is said once, on stderr.
     if let Some(asked) = thinking_asked {
+        crate::thinking_clamp::record_thinking_asked();
         let url = mc.base_url.as_deref();
         for note in thinking_not_sent_as_asked_notes(&mc.provider, &mc.model, url, asked) {
             eprintln!("{YELLOW}note:{RESET} {note}");

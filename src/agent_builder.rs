@@ -2246,19 +2246,20 @@ impl AgentConfig {
     /// #1390: the clamp note for this config's thinking level on its current
     /// provider/model, for the doors that change the MODEL (`/model`,
     /// `/provider`, the fallback switch) rather than the level. Same wording
-    /// as every other door (`cli::thinking_not_sent_as_asked_notes`). Only
-    /// `xhigh`/`max` can be clamped, and only they are passed on: the config
-    /// holds a level, not whether it was asked, so `off` (also the default
-    /// when nothing was asked) must not print OpenRouter's "off asked" note.
+    /// as every other door (`cli::thinking_not_sent_as_asked_notes`). `off`
+    /// is also the default when nothing was asked, so it gets OpenRouter's
+    /// "off asked" note only when startup recorded a request
+    /// (`thinking_clamp::record_thinking_asked`, #1395); `xhigh`/`max` are
+    /// passed on either way. Superseded (#1390): "only `xhigh`/`max` are
+    /// passed on", which left `--thinking off` then `/provider openrouter`
+    /// silent. `/think off` mid-session still sets no bit.
     pub fn thinking_clamp_notes(&self) -> Vec<String> {
-        if !matches!(self.thinking, ThinkingLevel::XHigh | ThinkingLevel::Max) {
-            return Vec::new();
-        }
-        cli::thinking_not_sent_as_asked_notes(
+        thinking_clamp_notes_for(
             &self.provider,
             &self.model,
             self.base_url.as_deref(),
-            crate::commands::thinking_level_name(self.thinking),
+            self.thinking,
+            crate::thinking_clamp::thinking_was_asked(),
         )
     }
 
@@ -2271,6 +2272,24 @@ impl AgentConfig {
         }
         notes
     }
+}
+
+/// The pure half of [`AgentConfig::thinking_clamp_notes`] (#1395): the
+/// startup wording (`cli::thinking_not_sent_as_asked_notes`) for `level` on
+/// this provider/model, gated by `thinking_clamp::switch_notes_wanted` so the
+/// nothing-asked default `off` stays silent.
+fn thinking_clamp_notes_for(
+    provider: &str,
+    model: &str,
+    base_url: Option<&str>,
+    level: ThinkingLevel,
+    asked: bool,
+) -> Vec<String> {
+    if !crate::thinking_clamp::switch_notes_wanted(level, asked) {
+        return Vec::new();
+    }
+    let name = crate::commands::thinking_level_name(level);
+    cli::thinking_not_sent_as_asked_notes(provider, model, base_url, name)
 }
 
 /// What kind of prompt to retry on fallback.
@@ -3867,6 +3886,48 @@ mod tests {
         unsafe {
             std::env::remove_var("GOOGLE_API_KEY");
         }
+    }
+
+    #[test]
+    fn switch_doors_say_off_asked_only_when_off_was_asked() {
+        // #1395: `--thinking off` then `/provider openrouter` says what
+        // startup says; the nothing-asked default `off` stays silent.
+        let notes = |p: &str, m: &str, level: ThinkingLevel, asked: bool| {
+            thinking_clamp_notes_for(p, m, None, level, asked)
+        };
+        let startup =
+            |p: &str, m: &str, a: &str| cli::thinking_not_sent_as_asked_notes(p, m, None, a);
+        let or = "openai/gpt-5.5";
+        assert_eq!(
+            notes("openrouter", or, ThinkingLevel::Off, true),
+            vec![
+                "thinking: off asked; OpenRouter gets no reasoning field, so the model's default applies"
+                    .to_string()
+            ]
+        );
+        assert_eq!(
+            notes("openrouter", or, ThinkingLevel::Off, true),
+            startup("openrouter", or, "off")
+        );
+        assert!(notes("openrouter", or, ThinkingLevel::Off, false).is_empty());
+        // xhigh/max are passed on with no bit (`/think max` sets none).
+        assert_eq!(
+            notes("openrouter", or, ThinkingLevel::Max, false),
+            startup("openrouter", or, "max")
+        );
+        assert_eq!(
+            notes("anthropic", "claude-opus-4-6", ThinkingLevel::XHigh, false),
+            vec![
+                "thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh)"
+                    .to_string()
+            ]
+        );
+        // Near-miss: an asked off on anthropic is what startup prints there.
+        assert_eq!(
+            notes("anthropic", "claude-opus-4-7", ThinkingLevel::Off, true),
+            startup("anthropic", "claude-opus-4-7", "off")
+        );
+        assert!(notes("anthropic", "claude-opus-4-7", ThinkingLevel::Off, true).is_empty());
     }
 
     #[test]

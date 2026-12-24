@@ -26,6 +26,7 @@
 //! Bedrock and Anthropic's legacy budget mode take `XHigh`/`Max` as budgets
 //! (16,384 / 30,720) and are sent as asked.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use yoagent::provider::{ApiProtocol, ModelConfig, OpenAiCompat, ReasoningEffortCeiling};
 use yoagent::ThinkingLevel;
 
@@ -252,6 +253,46 @@ pub fn clamp_note(
     effective_thinking_level(&mc, asked).1
 }
 
+/// #1395: set once at startup when a thinking level was asked (`--thinking`
+/// or a config-file `thinking = ...`), so a later switch door can tell an
+/// asked `off` from the nothing-asked default, which is also `off`.
+#[cfg(not(test))]
+static THINKING_ASKED: AtomicBool = AtomicBool::new(false);
+
+// In a test binary the bit is per thread (same reasoning as
+// `prompt_budget::AUDIT_BASE_DIR`): every test that parses `--thinking`
+// would otherwise flip what the `/model` and `/provider` door tests see,
+// in whatever order the harness runs them. The decision itself is the pure
+// `switch_notes_wanted`, tested without any global.
+#[cfg(test)]
+thread_local! {
+    static THINKING_ASKED: AtomicBool = const { AtomicBool::new(false) };
+}
+
+/// Record that the user asked for a thinking level (`src/cli.rs`, startup).
+pub(crate) fn record_thinking_asked() {
+    #[cfg(not(test))]
+    THINKING_ASKED.store(true, Ordering::Relaxed);
+    #[cfg(test)]
+    THINKING_ASKED.with(|b| b.store(true, Ordering::Relaxed));
+}
+
+/// Whether [`record_thinking_asked`] ran in this process (in a test
+/// binary: on this thread).
+pub(crate) fn thinking_was_asked() -> bool {
+    #[cfg(not(test))]
+    return THINKING_ASKED.load(Ordering::Relaxed);
+    #[cfg(test)]
+    THINKING_ASKED.with(|b| b.load(Ordering::Relaxed))
+}
+
+/// Whether a switch door (`/model`, `/provider`, fallback) should compute
+/// the "not sent as asked" notes: always when a level was asked, and for
+/// `xhigh`/`max` even when it was not (`/think max` sets no bit; #1390).
+pub(crate) fn switch_notes_wanted(level: ThinkingLevel, asked: bool) -> bool {
+    asked || matches!(level, ThinkingLevel::XHigh | ThinkingLevel::Max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +479,45 @@ mod tests {
         assert!(clamp_note("anthropic", "claude-opus-4-6", None, XHigh).is_some());
         assert!(clamp_note("anthropic", "claude-opus-4-6", None, Max).is_none());
         assert!(clamp_note("anthropic", "claude-opus-4-5", None, Max).is_none());
+    }
+
+    #[test]
+    fn switch_notes_wanted_rows() {
+        // #1395: an asked level always computes notes; unasked only xhigh/max.
+        assert!(switch_notes_wanted(ThinkingLevel::Off, true));
+        assert!(!switch_notes_wanted(ThinkingLevel::Off, false));
+        assert!(!switch_notes_wanted(High, false));
+        assert!(switch_notes_wanted(XHigh, false));
+        assert!(switch_notes_wanted(Max, false));
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn startup_thinking_flag_and_config_key_record_the_ask() {
+        // #1395: the one cli.rs line, through the real parser, each parse on
+        // a fresh thread (the bit is per thread in tests, so each starts
+        // clear). Serial and keyed like cli_flag_slot_tests: with no key the
+        // parser reaches the exit door.
+        std::env::set_var("ANTHROPIC_API_KEY", "test-key");
+        let parse = |args: &[&str], cfg: &[(&str, &str)]| {
+            let args: Vec<String> = std::iter::once("yoyo")
+                .chain(args.iter().copied())
+                .map(String::from)
+                .collect();
+            let file = cfg
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            std::thread::spawn(move || {
+                crate::cli::parse_args_with_config(&args, file, String::new())
+                    .expect("should parse");
+                thinking_was_asked()
+            })
+            .join()
+            .unwrap()
+        };
+        assert!(parse(&["--thinking", "off", "-p", "hi"], &[]));
+        assert!(parse(&["-p", "hi"], &[("thinking", "off")]));
+        assert!(!parse(&["-p", "hi"], &[])); // near-miss: nothing asked
     }
 }
