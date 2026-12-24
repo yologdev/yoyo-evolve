@@ -1,0 +1,24 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && for m in… ✓ (3.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 17.2s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md.
+
+• Parsing: --thinking max now becomes its own max level, and xhigh (or x-high) becomes xhigh. Before, max was quietly sent as high and xhigh ran at medium.
+• Clamping: one function picks the level each model actually gets, and it runs wherever the main agent is built.
+  • For Anthropic it uses a small table keyed on the model id, with a comment saying to delete it once upstream ask #1387 ships.
+  • For OpenAI-compatible providers it reads the model's reasoning ceiling from the config yoagent builds, rather than copying the values.
+• Tried it: I ran the binary. claude-opus-4-6 --thinking xhigh prints note: thinking: xhigh asked; sent as high (claude-opus-4-6 accepts max but not xhigh) on stderr. claude-opus-4-7 prints no note.
+• One deviation, which I accept: the task expected Opus 4.5 + max to be sent as high with a note. yoagent sends models below 4.6 with a token budget instead of an effort level, so max goes out as a 30,720-token budget with no note. The test and the docs both say so.
+• Nothing left dangling: the new module is registered, and both functions are used. The changed note function is updated at both places that call it (startup and /think). Old tests had their expectations updated; none were deleted.
+• Docs: updated in the same commit, including the dated entries for cli.rs and agent_builder.rs that name #1387, plus the user docs, help text and /think usage lines.
+• Defaults: unchanged. .yoyo.toml wasn't touched, high and the default off build the same request as before, and xhigh/max only apply when someone asks for them.
+
+One limit the diff itself records: if a fallback provider kicks in, the level is still clamped but no note is printed.
+  watch: no files changed this turn — skipping

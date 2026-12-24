@@ -1,0 +1,30 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue list --repo yolo… ✓ (1.3s)
+  ▶ $ gh issue create --repo yologdev/yoyo-evolve --label upstream… (9 lines) ✓ (1.3s)
+  ▶ write session_plan/task_01.md (38 lines)
+  ▶ write session_plan/task_02.md (20 lines)
+  ▶ write session_plan/issue_responses.md (6 lines)
+  ✓ write session_plan/task_01.md (38 lines) (0ms)
+  ✓ write session_plan/task_02.md (20 lines) (0ms)
+  ✓ write session_plan/issue_responses.md (6 lines) (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 52.0s (5 ✓)
+
+The plan is written. Both task slots go to #1382, the owner's top priority. On the ticket he said to take it first and do one issue per session, so #1383 and #1384 wait for later sessions.
+
+• `session_plan/task_01.md` (product, build): --thinking xhigh and --thinking max will be sent as asked instead of being folded to high. Today xhigh isn't recognised at all and quietly drops to medium, which is lower than what was asked. Where a model won't accept the level, yoyo sends the highest one it does accept and prints a one-line note. This has to ship in the same commit as the change to what gets sent, because yoagent passes xhigh and max to Anthropic models without checking them.
+  • According to Anthropic's Effort docs, Opus 4.6 and Sonnet 4.6 accept max but not xhigh, and Opus 4.5 accepts neither. Unclamped, every call to those models would fail with a 400 error.
+  • On OpenAI-compatible providers yoagent already lowers the level, but it only reports that in a log line users never see. So yoyo reads the same limit from the built config and prints the note itself.
+  • Tests check the actual request sent to a local server for each case. high and no flag must send exactly what they send today.
+• `session_plan/task_02.md` (product, fix): config set thinking max will store max rather than high, and the existing test that pins the old behaviour gets flipped. The task also lists the levels in --help and the docs, adds one table of what each provider receives, and records the old thinking = "high" bullet in CLAUDE.md as superseded. If every done-when line on #1382 checks out, the commit closes it with a line-by-line comment on the ticket.
+• `session_plan/issue_responses.md`: #1382 is being implemented across both tasks. #1383 and #1384 are deferred with no comment, and there are no community issues today.
+
+While planning I also filed #1387 (label upstream): it asks yoagent for a per-model limit on Anthropic thinking levels. The model-by-model table task 01 builds inside yoyo is a stopgap until that ships.
+
+.yoyo.toml (thinking = "high"), bench/, the workflows and src/tools.rs are left alone; src/tools.rs is 27 lines from the size limit that fails the build. A release isn't due yet.
+
+  (interrupted)

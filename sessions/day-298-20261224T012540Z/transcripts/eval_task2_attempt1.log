@@ -1,0 +1,31 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "xhigh" src/help_data.rs s… ✓ (75ms)
+  ▶ $ T=$(mktemp -d) && cd $T && printf 'thinking = "max"\n' > .yoyo.toml && HOME=$T t… ✓ (45ms)
+  ▶ read /home/runner/work/yoyo-evolve/yoyo-evolve/src/commands_config.rs:845..870 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (8 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 19.9s (4 ✓)
+
+Verdict: PASS, written to session_plan/eval_task_2.md.
+
+Checked by running the binary: with thinking = "max" in a project .yoyo.toml, yoyo config get thinking prints thinking = max. I couldn't check the task's exact step, yoyo config set thinking max from the shell. The binary refuses it with "config set requires an interactive session", which isn't from this diff, which only changes how /config set handles the thinking value. So I only read the /config set code path; I didn't run it.
+
+Checked by reading the diff:
+• Config: setting thinking now saves max and xhigh as typed, instead of turning max into high and rejecting xhigh. The old test that pinned max → high is renamed and now expects max. It also checks xhigh, keeps the rows for high, medium, off and minimal, and confirms each saved word reads back as the right level.
+• Same clamp as the flag: a new wire test, config_file_max_and_xhigh_reach_the_same_clamp_as_the_flag, shows a config-file max or xhigh gets the same per-model limit and one-line note as --thinking. /config set thinking now prints that note too.
+• Help text: --help already lists off, minimal, low, medium, high, xhigh, max (src/help.rs:80, src/help_data.rs:694); that came in with task 1.
+• Docs:
+  • The CLAUDE.md bullet keeps the old claims, marked as superseded, and the yoagent-version-claim: 0.28 marker.
+  • The user docs page no longer says config set still stores high.
+  • docs/architecture/src/config.rs.md has the per-provider table of what xhigh and max become.
+  • The OpenRouter comment in src/agent_builder.rs is updated.
+• Defaults: unchanged. If you ask for no level it's still off, and high behaves as before.
+
+Beyond the task: the diff also fixes Gemini 4.0 Neon/Hydrogen. They were being limited to high, although the library (yoagent 0.28.3) sends them xhigh. That surfaced while sourcing the per-provider table. It's tested and documented, so I didn't count it against the task.
+
+Every new function in the diff has a caller and a test, and no new enum variants were added.
+  watch: no files changed this turn — skipping
