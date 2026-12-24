@@ -319,7 +319,7 @@ pub fn build_notification_message(elapsed: Duration) -> String {
 ///
 /// Silently ignores failures (command not found, etc.).
 pub fn send_desktop_notification(elapsed: Duration) {
-    send_desktop_message(&build_notification_message(elapsed));
+    notify_wait::send_desktop_or_osc(&build_notification_message(elapsed)); // OSC 9 if notify_osc
 }
 
 /// Disable color output. Call before any formatting happens (e.g., from CLI arg parsing).

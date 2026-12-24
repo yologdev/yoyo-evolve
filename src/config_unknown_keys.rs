@@ -58,6 +58,7 @@ pub(crate) const TOP_LEVEL_KEYS: &[&str] = &[
     "no_bell",
     "no_color",
     "notify_command",
+    "notify_osc",
     "provider",
     "quiet",
     "retry_after_partial",

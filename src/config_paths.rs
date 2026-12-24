@@ -608,6 +608,9 @@ pub(crate) fn project_trust_grants(
         grants
             .push("compact_start (a one-line start-up that hides the model, cwd and config lines)");
     }
+    if crate::config::parse_notify_osc_from_config(&parsed) {
+        grants.push("notify_osc (OSC 9 escape sequences your terminal may print as text)");
+    }
 
     if goal_verify_exists {
         grants.push(".yoyo/goal_verify.md (a shell command /goal check runs)");
@@ -678,7 +681,7 @@ pub(crate) fn project_trust_grants(
 /// the per-key trust census: a newly gated key missing here fails that test by name.
 const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
 notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nauto_commit = true\nhooks.pre.bash = \"x\"\n\
-provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\ncompact_start = true\n\
+provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\ncompact_start = true\nnotify_osc = true\n\
 [permissions]\nallow = [\"x\"]\n";
 
 /// What trusting a project turns on, as one comma list (#1292): each
@@ -1101,6 +1104,7 @@ pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
         ("no_bell", H, "silences the terminal bell; display only"),
         ("no_color", H, "plain output; display only"),
         ("notify_command", T, "runs a command the project chose after every turn"),
+        ("notify_osc", T, "off by default because a terminal without OSC 9 may print it as text; a repo you just cloned should not turn that on for your terminal"),
         ("provider", T, "which provider gets the conversation, and which of your keys is sent"),
         ("quiet", H, "less output; display only"),
         ("retry_after_partial", H, "whether a cut-off reply is retried; a model knob"),

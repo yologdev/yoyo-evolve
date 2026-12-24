@@ -1424,6 +1424,7 @@ fn prompt_rows() -> Vec<(&'static str, PromptRow)> {
             "compact_start",
             Gated("compact_start = true\n", "compact_start"),
         ),
+        ("notify_osc", Gated("notify_osc = true\n", "notify_osc")),
         (
             "hooks",
             Gated("hooks.pre.bash = \"echo hi\"\n", "shell hooks"),

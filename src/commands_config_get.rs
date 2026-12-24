@@ -164,6 +164,7 @@ pub(crate) fn run_reading(key: &str, value: &str, provider: &str) -> Option<RunR
         | "hints"
         | "lite"
         | "no_bell"
+        | "notify_osc"
         | "quiet"
         | "no_color"
         | "compact_start" => {

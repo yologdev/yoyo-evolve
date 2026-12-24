@@ -78,6 +78,12 @@ const CANARY_FILES: &[(&str, &str)] = &[
 /// command and goal files still carry canaries, checked absent untrusted.
 const NOT_EXERCISED: &[(&str, &str)] = &[
     (
+        "notify_osc",
+        "OSC 9 is written only when stdin and stderr are terminals, and this test's -p runs \
+         have neither, so trusted and untrusted runs print the same; the untrusted view \
+         dropping it is pinned by untrusted_view_keeps_exactly_the_harmless_keys (#1296, #1308)",
+    ),
+    (
         "compact_start",
         "it changes only the REPL start-up banner, which a -p run never prints; \
          tests/compact_start.rs drives the REPL on a pseudo-terminal and pins the \

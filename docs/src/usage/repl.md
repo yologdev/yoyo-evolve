@@ -256,6 +256,23 @@ Details:
 - If the command fails to spawn, yoyo stays silent by default (one-line warning with `--verbose`).
 - Setting it to an empty string clears it: `/config set notify_command ""`.
 
+### Notifications through the terminal (`notify_osc`)
+
+By default the desktop notification is sent by spawning `notify-send` (Linux) or `osascript` (macOS). With the opt-in key
+
+```toml
+notify_osc = true
+```
+
+yoyo instead writes the notification to the terminal as an **OSC 9** escape sequence (`ESC ] 9 ; message ESC \`), and the terminal shows it. This reaches your own machine over SSH, where a spawned `notify-send` would fire on the remote host. It covers every place yoyo notifies: the end of a long turn and each wait for you (`ask_user`, permission prompts, a read outside the launch directory). It replaces the spawned notifier rather than adding to it, so one event shows one notification. The bell and `notify_command` are unchanged.
+
+- Terminals known to render OSC 9: iTerm2, kitty, WezTerm, Ghostty and foot.
+- **Off by default**, because a terminal that does not know OSC 9 may print the sequence as visible junk, and yoyo cannot tell which terminal it is in. Turn it on when you know yours handles it.
+- Same switches and thresholds as the desktop notification: `--no-notify` / `YOYO_NO_NOTIFY` turn it off too, it fires after 10 seconds, and only when stdin and stderr are both terminals. It also needs stdout to be a terminal that is not carrying a `yoyo -p` / `--output-format json` reply; when any of these is not so, yoyo uses the spawned notifier instead, as if `notify_osc` were off. The sequence is written to stderr, never stdout, so a piped reply never carries it.
+- The message is cleaned first: control characters are removed, whitespace collapses, it is cut to 200 bytes, and a message that starts with `<digits>;` gets a `yoyo: ` prefix so ConEmu and Windows Terminal do not read it as a progress command (`OSC 9;4`).
+- **tmux and screen:** yoyo does not wrap the sequence for passthrough, so inside tmux it does not reach the outer terminal (that needs tmux's `allow-passthrough` plus DCS wrapping, which yoyo does not do).
+- There is no command-line flag; set it in the config file or with `/config set notify_osc true` (read at start-up, so it takes effect the next time yoyo starts). A project's `.yoyo.toml` sets it only after you trust the folder.
+
 ## Inline @file mentions
 
 You can reference files directly in your prompts using `@path` syntax. The file content is automatically read and injected into the conversation — no need for a separate `/add` command.

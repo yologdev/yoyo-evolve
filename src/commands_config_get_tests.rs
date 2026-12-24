@@ -398,6 +398,7 @@ fn run_reading_census_over_every_settable_key() {
         ("hints", "false", AsWritten),
         ("lite", "true", AsWritten),
         ("no_bell", "yes", as_("true")),
+        ("notify_osc", "on", as_("true")),
         ("quiet", "maybe", Unset),
         ("no_color", "1", as_("true")),
         ("compact_start", "on", as_("true")),

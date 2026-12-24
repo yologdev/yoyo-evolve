@@ -987,6 +987,12 @@ pub fn parse_no_bell_from_config(config: &std::collections::HashMap<String, Stri
     config_flag(config, "no_bell", false)
 }
 
+/// `notify_osc = true` (#1308, opt-in): desktop notifications go to the
+/// terminal as OSC 9 instead of a spawned notifier (`format::notify_wait`).
+pub fn parse_notify_osc_from_config(config: &std::collections::HashMap<String, String>) -> bool {
+    config_flag(config, "notify_osc", false)
+}
+
 /// Check whether quiet mode is enabled in the config.
 ///
 /// Reads `quiet` from the given config map. Defaults to `false`
@@ -1170,6 +1176,7 @@ pub const SETTABLE_KEYS: &[(&str, &str)] = &[
     ),
     ("lite", "enable lite mode for small/local LLMs (true/false)"),
     ("no_bell", "suppress terminal bell (true/false)"),
+    ("notify_osc", "notify through the terminal (OSC 9) instead of notify-send/osascript (true/false, default false)"),
     (
         "notify_command",
         "command to run when a long prompt finishes (empty = disabled)",
@@ -1330,14 +1337,12 @@ pub fn validate_config_value_for(key: &str, value: &str, provider: &str) -> Resu
                 _ => Err(format!("invalid lite value '{value}' — use true or false")),
             }
         }
-        "no_bell" => {
+        "no_bell" | "notify_osc" => {
             let lower = value.to_ascii_lowercase();
             match lower.as_str() {
                 "true" | "1" | "yes" | "on" => Ok("true".to_string()),
                 "false" | "0" | "no" | "off" => Ok("false".to_string()),
-                _ => Err(format!(
-                    "invalid no_bell value '{value}' — use true or false"
-                )),
+                _ => Err(format!("invalid {key} value '{value}' — use true or false")),
             }
         }
         "notify_command" => {

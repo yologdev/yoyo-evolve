@@ -130,6 +130,8 @@ compact_start = false  # true = one-line REPL start, like --compact-start
 
 # Run a command when a long prompt finishes (opt-in; empty/absent = disabled)
 # notify_command = "notify-send 'yoyo' 'done'"
+# Send desktop notifications through the terminal (OSC 9) instead (opt-in)
+# notify_osc = true
 
 # Custom endpoint (for ollama, proxies, etc.)
 # base_url = "http://localhost:11434/v1"
