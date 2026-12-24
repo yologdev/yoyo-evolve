@@ -93,7 +93,7 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
-        "                    model at the start, time-left notes on tool results; does not stop the run"
+        "                    model at the start, time-left notes on tool results; -p ends itself just before it (exit 124)"
     );
     let _ = writeln!(
         s,

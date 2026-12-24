@@ -21,7 +21,7 @@
   - **One clock:** `prompt_budget::session_budget_remaining` returns the smaller of this budget's
     remainder and `YOYO_SESSION_BUDGET_SECS`'s, so every retry-bail reader follows the flag.
     `YOYO_SESSION_BUDGET_SECS` alone is still **not** shown to the model (the evolve loop sets it).
-  - **Limits:** it does not stop the run and does not kill a running command (slice 2 of #1384:
+  - **Limits (superseded Day 299 by slice 2, below; recorded rather than erased):** it does not stop the run and does not kill a running command (slice 2 of #1384:
     `on_before_turn` / `TurnDecision::Stop`, a final message, a distinct exit status). Notices only
     ride on tool results, so a long tool-free stretch carries none.
   - **Tests:** unit tests in the module (parse/refuse table, thresholds inclusive at each boundary,
@@ -31,3 +31,33 @@
     values → exit 2 and zero requests). Positive control, run once as mutate→run→restore: making
     `after_tool` never append turned `a_crossed_threshold_rides_on_the_next_tool_result` red by
     name; restored, 4 passed.
+
+- **Day 299, #1384 slice 2: the run stops itself.** `stop_offset(budget)` = budget − min(30s,
+  budget/20), so the stop is at or after 95% elapsed, i.e. after the 90% notice ("finish now: leave
+  your deliverable in place and stop", already general wording from slice 1). `stop_at()` adds it
+  to the start instant. `self_stop(armed)` is `std::future::pending()` without the flag or when
+  `armed` is false; otherwise `tokio::time::sleep_until(stop_at)`, then `STOPPED.swap(true)` and,
+  first time only, one stderr line `stopped: time budget of <human> nearly spent; yoyo ended the run
+  itself (exit 124)`. `exit_code()` is `Some(EXIT_CODE = 124)` once stopped.
+  - **Where it fires:** `src/prompt.rs` passes `armed = interrupt::is_single_shot()` (REPL never
+    stopped: it has no run to end, and every later turn would stop at once). Text loop: an arm
+    beside the SIGTERM arm and beside the Ctrl+C arm of the confirm-question wait, both ending
+    through `interrupt::finish_interrupted_turn` (agent.abort() → yoagent kills the running bash
+    command's process group, held text flushed, `(interrupted)` printed after the stopped line).
+    Stream-json loop: `self_stop(..), if !drain.started() => drain.start(agent)`, so the NDJSON
+    still ends on `agentEnd`. Not `ExecutionLimits.max_duration`: yoagent checks it only before a
+    turn, so it cannot end a long tool call.
+  - **Exit code:** `prompt::interrupted_exit_code` is now a wrapper in `prompt.rs` (it replaced the
+    `interrupt::interrupted_exit_code` re-export): signal code (143/129/131) first, then
+    `time_budget::exit_code()`, then Ctrl+C's 130. `interrupt.rs` and `main.rs` untouched; main reads
+    the wrapper at every exit door, so `-o` keeps the old file on a stopped run too.
+  - **Tests:** unit `the_stop_comes_at_budget_minus_five_percent_capped_at_30s` (2s→1.9s, 60s→57s,
+    10m→9m30s, 2h→1h59m30s, 1s→0.95s; `crossed(stop) >= 3` for every row). Wire, against the stub:
+    `the_run_stops_itself_before_the_limit_and_exits_124` (2s budget, model runs `sleep 30`: exit 124,
+    the stopped line, under 10s wall, one request only) and
+    `the_self_stop_keeps_the_machine_output_contracts` (`json` envelope with `is_error: true`;
+    `stream-json` last line `agentEnd`; both exit 124). `no_flag_no_budget_text_anywhere` now also
+    asserts exit 0 and no `stopped:` line. Positive control, one atomic mutate→run→restore: `armed &&
+    false` (marked NEUTERED) turned both new wire tests red by name; restored, 6 passed.
+  - **Limits:** no final model turn after the stop (the model's last clock word is the 90% notice);
+    REPL gets tell + remind only.

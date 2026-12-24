@@ -99,6 +99,7 @@ With `--output-format stream-json`, the same signals end the event stream on yoa
 | 0 | The answer is complete. Also a reply cut off at a `max_tokens` **you** set (`--max-tokens` or `max_tokens` in `.yoyo.toml`): stderr carries `warning: reply stopped at the output limit (max_tokens = N)`, and you asked for that limit. Likewise a run stopped at a turn limit **you** set (`--max-turns` or `max_turns`): stderr carries `stopped: reached the turn limit (max_turns = N, set by you); the reply is unfinished`. |
 | 1 | No complete answer: the run failed (an API error, a dead turn, a failed `--output` write), **or** the reply was cut off at an output limit you never set (a model preset or the request default; stderr names "the model's default max_tokens", or for a model with no preset the guessed or window-sized number), **or** the model refused the request (stderr says `refused this request`), **or** the run was stopped at the default turn limit of 200 that you never set (stderr says `stopped: reached the turn limit (max_turns = 200, the default)`). Whatever text was streamed stays on stdout. |
 | 2 | A `--context-strategy checkpoint` stop: the run asks to be resumed. A refused slash-command prompt (below) also exits 2. |
+| 124 | `--time-budget` was nearly spent and yoyo ended the run itself (below). Every output format, `stream-json` included, exits 124 here. |
 | 130 / 143 | Interrupted by SIGINT / SIGTERM. |
 
 A script that reads only stdout cannot see where a reply ended, which is why a cut at a
@@ -154,10 +155,19 @@ What it does:
 - **Caps `YOYO_SESSION_BUDGET_SECS`**: retry loops already bail when that budget is
   nearly spent; with both set, the smaller remaining time wins.
 
-What it does **not** do yet: it does not stop the run at the limit and does not
-kill a running command. A model that ignores the reminders keeps going until
-whatever enforces your limit ends the process. (Stopping shortly before the limit
-is planned, tracked in #1384.)
+- **Ends the run itself shortly before the limit** (`-p` and piped runs; not the
+  REPL): at the budget minus 5% of it, at most 30 seconds (so `10m` stops at 9m30s,
+  `2h` at 1h59m30s), always after the 90% reminder. The current turn is aborted, a
+  running command is killed with its whole process group, text already received is
+  printed, stderr gets one line, `stopped: time budget of 10m nearly spent; yoyo
+  ended the run itself (exit 124)`, followed by the usual `(interrupted)` note, and
+  the run exits **124** (the code coreutils `timeout` uses). `--output-format json`
+  still writes its envelope, with `"is_error": true`; `stream-json` still ends on
+  `agentEnd`; `-o` leaves an existing file as it was, as for an interrupted run.
+
+What it does **not** do: the model gets no last turn after the stop (its last word
+on the clock is the 90% reminder, so the deliverable should already be in place),
+and in the REPL the budget only informs and reminds; nothing is stopped.
 
 `YOYO_SESSION_BUDGET_SECS` on its own keeps its narrower meaning: retry loops bail
 near it, and it is **not** shown to the model.

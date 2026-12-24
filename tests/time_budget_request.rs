@@ -143,6 +143,7 @@ fn start_stub(command: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
 
 struct Run {
     bodies: Vec<String>,
+    stdout: String,
     stderr: String,
     exit: Option<i32>,
 }
@@ -187,6 +188,10 @@ impl Run {
 }
 
 fn run(budget: Option<&str>, command: &'static str) -> Run {
+    run_with(budget, command, &[])
+}
+
+fn run_with(budget: Option<&str>, command: &'static str, extra: &[&str]) -> Run {
     let tmp = tempfile::tempdir().expect("tempdir");
     let proj = tmp.path().join("proj");
     let home = tmp.path().join("home");
@@ -209,6 +214,7 @@ fn run(budget: Option<&str>, command: &'static str) -> Run {
         args.push("--time-budget".into());
         args.push(b.into());
     }
+    args.extend(extra.iter().map(|a| a.to_string()));
     args.extend(["-p".to_string(), "do the thing".into()]);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
     cmd.args(&args)
@@ -253,6 +259,7 @@ fn run(budget: Option<&str>, command: &'static str) -> Run {
     let bodies = bodies.lock().unwrap().clone();
     Run {
         bodies,
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         exit: out.status.code(),
     }
@@ -299,9 +306,54 @@ fn a_crossed_threshold_rides_on_the_next_tool_result() {
     );
 }
 
+/// Slice 2: a 2s budget stops itself at 1.9s, while the model's `sleep 30`
+/// is still running. The command's process group is killed (the run does
+/// not wait for it), one `stopped:` line is printed, and the exit is 124.
+#[test]
+fn the_run_stops_itself_before_the_limit_and_exits_124() {
+    let started = Instant::now();
+    let r = run(Some("2s"), "sleep 30");
+    let took = started.elapsed();
+    assert_eq!(r.exit, Some(124), "{}", r.ctx());
+    assert!(
+        r.stderr.contains(
+            "stopped: time budget of 2s nearly spent; yoyo ended the run itself (exit 124)"
+        ),
+        "{}",
+        r.ctx()
+    );
+    assert!(took < Duration::from_secs(10), "took {took:?}\n{}", r.ctx());
+    assert_eq!(r.bodies.len(), 1, "no request after the stop\n{}", r.ctx());
+}
+
+/// The machine formats end the way a signal ends them: `json` writes its
+/// envelope with `is_error: true`; `stream-json` ends on yoagent's agentEnd.
+#[test]
+fn the_self_stop_keeps_the_machine_output_contracts() {
+    let r = run_with(Some("2s"), "sleep 30", &["--output-format", "json"]);
+    assert_eq!(r.exit, Some(124), "{}", r.ctx());
+    let env: serde_json::Value = serde_json::from_str(r.stdout.trim())
+        .unwrap_or_else(|e| panic!("{e}: stdout {:?}\n{}", r.stdout, r.ctx()));
+    assert_eq!(env["is_error"], true, "{env}");
+
+    let r = run_with(Some("2s"), "sleep 30", &["--output-format", "stream-json"]);
+    assert_eq!(r.exit, Some(124), "{}", r.ctx());
+    assert!(r.stderr.contains("stopped: time budget"), "{}", r.ctx());
+    let last = r
+        .stdout
+        .lines()
+        .rfind(|l| !l.is_empty())
+        .unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(last)
+        .unwrap_or_else(|e| panic!("{e}: last line {last:?}\n{}", r.ctx()));
+    assert_eq!(v["type"], "agentEnd", "last line {last}\n{}", r.ctx());
+}
+
 #[test]
 fn no_flag_no_budget_text_anywhere() {
     let r = run(None, "echo hi");
+    assert_eq!(r.exit, Some(0), "{}", r.ctx());
+    assert!(!r.stderr.contains("stopped:"), "{}", r.ctx());
     assert_eq!(r.bodies.len(), 2, "{}", r.ctx());
     for body in &r.bodies {
         assert!(!body.contains("Time budget"), "{}", r.ctx());

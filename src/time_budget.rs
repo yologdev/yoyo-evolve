@@ -1,7 +1,7 @@
-//! `--time-budget <duration>` (#1384, slice 1 of 2: tell and remind).
+//! `--time-budget <duration>` (#1384: tell, remind, stop).
 //!
 //! A user with a CI timeout or a cron slot knows how long a run may take;
-//! before this flag there was no way to tell yoyo. The flag does three
+//! before this flag there was no way to tell yoyo. The flag does four
 //! things and no more:
 //!
 //! 1. **Tells the model at the start.** [`start_text`] is appended to the
@@ -21,15 +21,21 @@
 //!    takes the smaller of this budget and `YOYO_SESSION_BUDGET_SECS`, so
 //!    there is one clock, not two that disagree.
 //!
-//! What it does NOT do yet (slice 2 of #1384): stop the run before the
-//! limit, or kill a running command. A model that ignores the notices runs
-//! on; whatever enforces the caller's limit (a CI timeout) still ends it.
+//! 4. **Stops the run itself (slice 2, Day 299).** In a single-shot run,
+//!    [`self_stop`] resolves at budget − min(30s, 5%) — after the 90% notice —
+//!    and `prompt.rs`'s event loops end the turn the way a signal does: the
+//!    agent is aborted (yoagent kills a running `bash` command's whole process
+//!    group), held text is flushed, one `stopped: time budget …` line goes to
+//!    stderr, and the run exits [`EXIT_CODE`] (124). The REPL is not stopped.
+//!
+//! Superseded, recorded rather than erased: until Day 299 this said the
+//! flag did NOT stop the run or kill a running command (slice 2 of #1384).
 //!
 //! `YOYO_SESSION_BUDGET_SECS` alone is NOT shown to the model: it keeps its
 //! narrower meaning (retry loops bail near it), and the evolve loop sets it,
 //! so showing it would change every loop prompt.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -42,6 +48,15 @@ pub(crate) const FLAG: &str = "--time-budget";
 /// The budget and the instant it started counting (flag parse, i.e. process
 /// start for any practical purpose: the caller's timeout counts from there).
 static BUDGET: OnceLock<(Duration, Instant)> = OnceLock::new();
+
+/// Set once [`self_stop`] has ended the run (slice 2): read by
+/// [`exit_code`], so the exit ladder can tell the stop from a Ctrl+C.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// The exit status of a run yoyo ended itself because the budget was nearly
+/// spent: 124, as coreutils `timeout` and Codex use for a timeout; free in
+/// yoyo's table (0, 1, 2, 130, 143, 129, 131).
+pub(crate) const EXIT_CODE: i32 = 124;
 
 /// Parse a duration: plain seconds (`600`) or a number with one unit suffix
 /// `s`, `m` or `h` (`90s`, `10m`, `2h`). Zero, negatives, fractions and
@@ -109,6 +124,43 @@ pub(crate) fn remaining() -> Option<Duration> {
         .map(|(budget, start)| budget.saturating_sub(start.elapsed()))
 }
 
+/// How long before the limit the run stops itself: 5% of the budget, at
+/// most 30s. So the stop always falls at or after 95% elapsed, after the 90%
+/// "finish now" notice, and a long budget does not waste minutes of margin.
+pub(crate) fn stop_offset(budget: Duration) -> Duration {
+    budget - (budget / 20).min(Duration::from_secs(30))
+}
+
+/// The instant the run stops itself, if the flag was given.
+pub(crate) fn stop_at() -> Option<Instant> {
+    BUDGET
+        .get()
+        .map(|(budget, start)| *start + stop_offset(*budget))
+}
+
+/// Resolves when the run must stop itself: at [`stop_at`], having set the
+/// stopped flag and printed one stderr line (once per process). Never
+/// resolves without the flag, or when `armed` is false (the REPL: it has no
+/// run to end, and stopping every later turn at once would help nobody), so
+/// a `select!` arm on it changes nothing there.
+pub(crate) async fn self_stop(armed: bool) {
+    let (Some(at), Some(budget), true) = (stop_at(), configured(), armed) else {
+        return std::future::pending().await;
+    };
+    tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await;
+    if !STOPPED.swap(true, Ordering::SeqCst) {
+        eprintln!(
+            "stopped: time budget of {} nearly spent; yoyo ended the run itself (exit {EXIT_CODE})",
+            human(budget)
+        );
+    }
+}
+
+/// `Some(124)` once [`self_stop`] has ended the run.
+pub(crate) fn exit_code() -> Option<i32> {
+    STOPPED.load(Ordering::SeqCst).then_some(EXIT_CODE)
+}
+
 /// `10m`, `1h 30m`, `45s`, `2m 5s`: whole units, the two largest non-zero.
 pub(crate) fn human(d: Duration) -> String {
     let s = d.as_secs();
@@ -126,7 +178,7 @@ pub(crate) fn human(d: Duration) -> String {
 pub(crate) fn start_text(budget: Duration) -> String {
     format!(
         "Time budget: this run has {} of wall-clock time in total, counted from \
-when it started; whoever started it may end it at that limit. Put a valid \
+when it started; yoyo ends the run itself shortly before that limit. Put a valid \
 deliverable in place early and improve it in place, so that being cut off \
 leaves a working result rather than nothing. Notes on how much time is left \
 are appended to tool results as the run goes.",
@@ -282,6 +334,20 @@ mod tests {
         assert!(msg.contains("'-5'"), "{msg}");
         let msg = flag_refusal(&argv(&["--time-budget", "x\u{1b}[31m"])).unwrap();
         assert!(!msg.as_bytes().contains(&0x1b), "{msg:?}");
+    }
+
+    #[test]
+    fn the_stop_comes_at_budget_minus_five_percent_capped_at_30s() {
+        let ms = Duration::from_millis;
+        assert_eq!(stop_offset(secs(2)), ms(1900));
+        assert_eq!(stop_offset(secs(60)), secs(57));
+        assert_eq!(stop_offset(secs(600)), secs(570));
+        assert_eq!(stop_offset(secs(7200)), secs(7170));
+        assert_eq!(stop_offset(secs(1)), ms(950));
+        // Always after the 90% notice.
+        for b in [1, 2, 60, 600, 7200, 86_400] {
+            assert!(crossed(stop_offset(secs(b)), secs(b)) >= 3, "{b}s");
+        }
     }
 
     #[test]

@@ -23,10 +23,15 @@ pub(crate) mod reserved_dns;
 mod retry_after_partial;
 mod retry_safe_pipe;
 mod sigterm;
-pub use interrupt::{
-    install_panic_counter, interrupted_exit_code, mark_single_shot, stream_cut_short,
-    was_interrupted,
-};
+pub use interrupt::{install_panic_counter, mark_single_shot, stream_cut_short, was_interrupted};
+
+/// The exit code owed to an interrupted run: a terminating signal's first
+/// (143/129/131), then a `--time-budget` self-stop's 124 (#1384), then Ctrl+C's 130.
+pub fn interrupted_exit_code() -> Option<i32> {
+    sigterm::terminated_exit_code()
+        .or_else(crate::time_budget::exit_code)
+        .or_else(interrupt::interrupted_exit_code)
+}
 pub use output_limit::{
     incomplete_forces_failure, incomplete_json, note_max_turns_source, Incomplete,
 };
@@ -1164,6 +1169,7 @@ async fn handle_prompt_events(
                         tokio::select! {
                             _ = crate::format::terminal_question_closed() => {}
                             _ = tokio::signal::ctrl_c() => return interrupt::finish_interrupted_turn(state, &mut gate, agent),
+                            _ = crate::time_budget::self_stop(interrupt::is_single_shot()) => return interrupt::finish_interrupted_turn(state, &mut gate, agent),
                         }
                         state.handle_tool_execution_start(tool_call_id, tool_name, args, changes);
                     }
@@ -1285,6 +1291,10 @@ async fn handle_prompt_events(
             // #1015/#1016: SIGTERM (what `timeout` sends), SIGHUP or SIGQUIT flushes the same way;
             // armed when the gate holds text or a json envelope follows (#1221), else never resolves.
             _ = sigterm::recv(&mut term) => {
+                return interrupt::finish_interrupted_turn(state, &mut gate, agent);
+            }
+            // #1384: --time-budget ends a single-shot run itself, the same way.
+            _ = crate::time_budget::self_stop(interrupt::is_single_shot()) => {
                 return interrupt::finish_interrupted_turn(state, &mut gate, agent);
             }
         }
@@ -2216,6 +2226,7 @@ async fn handle_stream_json_events(
                 if drain.started() { break } else { drain.start(agent) } // 2nd Ctrl+C: stop waiting
             }
             signal = drain.wait() => if signal { drain.start(agent) } else { break },
+            _ = crate::time_budget::self_stop(interrupt::is_single_shot()), if !drain.started() => drain.start(agent), // #1384
         }
     }
 

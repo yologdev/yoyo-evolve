@@ -31,3 +31,13 @@
 #### `src/prompt.rs` — Day 298 (15:52): stream-json turns on the rate-limit `providerRetry` line (Fixes #1365)
 
 +4 lines: `pub(crate) mod stream_rate_limit_wait;` (its comment sits on the line above: `tests/orphan_modules.rs` did not count the declaration with a trailing `//` comment) and a `stream_rate_limit_wait::activate()` call at the top of both stream-json entry points (`run_prompt_stream_json`, `run_prompt_stream_json_with_content`), not in `handle_stream_json_events`, so its hand-fed unit tests never switch the process-wide flag on. The emitter and its rationale live in `src/prompt/stream_rate_limit_wait.rs`; the caller is the wrapper in `src/agent_builder/transient_5xx.rs` (full entry in `docs/architecture/src/agent_builder.rs.md`). Register: `tests/module_size.rs` 4053 -> 4057.
+
+#### `src/prompt.rs` — Day 299 (06:53): `--time-budget` self-stop arms and the exit-code wrapper (#1384 slice 2)
+
+Three `select!` arms on `crate::time_budget::self_stop(interrupt::is_single_shot())`: beside the
+text loop's SIGTERM arm and beside the Ctrl+C arm of its confirm-question wait (both
+`finish_interrupted_turn`), and in the stream-json loop (`if !drain.started() => drain.start(agent)`).
+The `interrupted_exit_code` re-export from `interrupt` became a wrapper here: signal code first, then
+`time_budget::exit_code()` (124), then `interrupt::interrupted_exit_code()` (130). Every reader of
+`prompt::interrupted_exit_code` (main's exit doors, the `-o` gate) now sees 124. Details and tests in
+`docs/architecture/src/time_budget.rs.md`.
