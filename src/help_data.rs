@@ -691,7 +691,7 @@ pub fn command_help(cmd: &str) -> Option<&'static str> {
              Usage:\n\
              \x20 /think             Show current thinking level\n\
              \x20 /think <level>     Set thinking level\n\n\
-             Levels: off, minimal, low, medium, high\n\n\
+             Levels: off, minimal, low, medium, high, xhigh, max\n\n\
              Higher levels give the AI more internal reasoning tokens\n\
              before responding, improving quality for complex tasks.\n\n\
              Examples:\n\

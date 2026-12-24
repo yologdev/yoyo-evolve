@@ -300,12 +300,14 @@ fn thinking_high_prints_no_not_sent_note() {
     }
 }
 
-/// Row (d): max folds to high; xhigh/max never reach the wire.
+/// Row (d): max is clamped to high, because OpenRouter's built config declares
+/// a `high` reasoning ceiling (#1382; before it, max folded to high on every
+/// provider).
 #[test]
 fn thinking_max_reaches_openrouter_as_high() {
     for model in MODELS {
         assert_effort(model, "max", "high");
-        // #1373: the fold is said, once, on stderr and never on stdout.
+        // #1373/#1382: the clamp is said, once, on stderr and never on stdout.
         let run = run_openrouter(model, "max");
         let note = "thinking: max asked; sent as high";
         assert_eq!(

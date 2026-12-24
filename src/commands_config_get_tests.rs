@@ -382,7 +382,8 @@ fn run_reading_census_over_every_settable_key() {
     let rows = [
         ("model", " ", Unset),
         ("provider", "OpenAI", as_("openai")),
-        ("thinking", "max", as_("high")),
+        // #1382: max is its own level now (was read as high).
+        ("thinking", "x-high", as_("xhigh")),
         ("temperature", "5", as_("1.0")),
         ("max_tokens", "999999999", AsWritten),
         ("max_turns", "0", AsWritten),
@@ -421,7 +422,10 @@ fn run_reading_thinking_and_temperature_rows() {
     let as_ = |s: &str| Some(As(s.to_string()));
     for (value, expected) in [
         ("", as_("medium")),
-        ("max", as_("high")),
+        // #1382: max and xhigh are read as written (were folded to high).
+        ("max", Some(AsWritten)),
+        ("xhigh", Some(AsWritten)),
+        ("X-High", as_("xhigh")),
         ("bogus", as_("medium")),
         ("med", as_("medium")),
         ("high", Some(AsWritten)),
