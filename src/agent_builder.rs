@@ -2225,6 +2225,35 @@ impl AgentConfig {
 
         true
     }
+
+    /// #1390: the clamp note for this config's thinking level on its current
+    /// provider/model, for the doors that change the MODEL (`/model`,
+    /// `/provider`, the fallback switch) rather than the level. Same wording
+    /// as every other door (`cli::thinking_not_sent_as_asked_notes`). Only
+    /// `xhigh`/`max` can be clamped, and only they are passed on: the config
+    /// holds a level, not whether it was asked, so `off` (also the default
+    /// when nothing was asked) must not print OpenRouter's "off asked" note.
+    pub fn thinking_clamp_notes(&self) -> Vec<String> {
+        if !matches!(self.thinking, ThinkingLevel::XHigh | ThinkingLevel::Max) {
+            return Vec::new();
+        }
+        cli::thinking_not_sent_as_asked_notes(
+            &self.provider,
+            &self.model,
+            self.base_url.as_deref(),
+            crate::commands::thinking_level_name(self.thinking),
+        )
+    }
+
+    /// Print [`Self::thinking_clamp_notes`] on stderr, one `note:` line each,
+    /// and return them (so a door's test can see what it printed).
+    pub fn print_thinking_clamp_notes(&self) -> Vec<String> {
+        let notes = self.thinking_clamp_notes();
+        for note in &notes {
+            eprintln!("{YELLOW}  note:{RESET} {note}");
+        }
+        notes
+    }
 }
 
 /// What kind of prompt to retry on fallback.
@@ -2278,6 +2307,8 @@ pub(crate) async fn try_fallback_prompt(
         "{DIM}  now using: {} / {}{RESET}",
         agent_config.provider, agent_config.model
     );
+    // #1390: the fallback model may not accept the asked xhigh/max.
+    agent_config.print_thinking_clamp_notes();
 
     // Retry with the fallback provider
     let retry_response = match retry {
@@ -3815,6 +3846,44 @@ mod tests {
         assert!(config.try_switch_to_fallback());
         assert_eq!(config.provider, "google");
         assert_eq!(config.model, "gemini-2.0-flash");
+        // SAFETY: Test runs serially (#[serial]), no concurrent env var access.
+        unsafe {
+            std::env::remove_var("GOOGLE_API_KEY");
+        }
+    }
+
+    #[test]
+    #[serial]
+    fn fallback_switch_door_prints_the_thinking_clamp_note() {
+        // #1390: the fallback model may not take the asked xhigh; both
+        // callers of try_switch_to_fallback print thinking_clamp_notes()
+        // after "now using", so the switched config must yield the note.
+        // SAFETY: Test runs serially (#[serial]), no concurrent env var access.
+        unsafe {
+            std::env::set_var("GOOGLE_API_KEY", "test-google-key");
+        }
+        let switched = |thinking: ThinkingLevel, fallback_model: &str| {
+            let mut config = AgentConfig {
+                thinking,
+                fallback_provider: Some("google".to_string()),
+                fallback_model: Some(fallback_model.to_string()),
+                ..test_agent_config("anthropic", "claude-opus-4-7")
+            };
+            // Before the switch, opus 4.7 takes xhigh and max: no note.
+            assert!(config.thinking_clamp_notes().is_empty());
+            assert!(config.try_switch_to_fallback());
+            config.thinking_clamp_notes()
+        };
+        assert_eq!(
+            switched(ThinkingLevel::XHigh, "gemini-2.5-pro"),
+            vec![
+                "thinking: xhigh asked; sent as high (gemini-2.5-pro accepts up to high)"
+                    .to_string()
+            ]
+        );
+        // Near-misses: gemini-4-neon takes xhigh; high is never clamped.
+        assert!(switched(ThinkingLevel::XHigh, "gemini-4-neon").is_empty());
+        assert!(switched(ThinkingLevel::High, "gemini-2.5-pro").is_empty());
         // SAFETY: Test runs serially (#[serial]), no concurrent env var access.
         unsafe {
             std::env::remove_var("GOOGLE_API_KEY");
