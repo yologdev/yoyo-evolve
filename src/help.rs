@@ -99,6 +99,14 @@ pub fn cli_help_text() -> String {
     let _ = writeln!(s, "  --system-file <f> Read system prompt from file");
     let _ = writeln!(
         s,
+        "  --append-system-prompt <text>       Add to the system prompt for this run (main agent;"
+    );
+    let _ = writeln!(
+        s,
+        "  --append-system-prompt-file <f>     sub-agents do not receive it); file text goes first"
+    );
+    let _ = writeln!(
+        s,
         "  --prompt, -p <t>  Run a single prompt and exit (no REPL)"
     );
     let _ = writeln!(

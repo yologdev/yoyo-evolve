@@ -177,6 +177,30 @@ pub const LITE_TOOLS: &[&str] = &["bash", "read_file", "write_file", "edit_file"
 /// Default context window for --lite mode (suitable for 4B-8B parameter models).
 pub const LITE_DEFAULT_CONTEXT_WINDOW: u32 = 8_000;
 
+/// Heading over `--append-system-prompt[-file]` text (#1383). Operator-authored,
+/// so it sits after (outside) the repo-authored `# Project Instructions` block.
+pub const APPENDED_PROMPT_HEADING: &str = "# Additional instructions for this run";
+
+/// The block `--append-system-prompt-file` (`file`) and `--append-system-prompt`
+/// (`inline`) add to the end of the system prompt: file first, then inline, as
+/// Claude Code orders them. `None` when both are absent or blank, so an unused
+/// or empty flag leaves the prompt byte-identical.
+pub(crate) fn appended_prompt_block(file: Option<&str>, inline: Option<&str>) -> Option<String> {
+    let parts: Vec<&str> = [file, inline]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim_start_matches(['\n', '\r']).trim_end())
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "\n\n{APPENDED_PROMPT_HEADING}\n\n{}",
+        parts.join("\n\n")
+    ))
+}
+
 /// Context management strategy.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum ContextStrategy {
@@ -616,6 +640,30 @@ pub(crate) fn unknown_flags_among(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appended_prompt_block_orders_file_first_and_skips_blanks() {
+        let h = APPENDED_PROMPT_HEADING;
+        let rows: &[(Option<&str>, Option<&str>, Option<String>)] = &[
+            (None, None, None),
+            (Some(""), Some(" \n\t"), None),
+            (None, Some("X"), Some(format!("\n\n{h}\n\nX"))),
+            (Some("\nF\n"), None, Some(format!("\n\n{h}\n\nF"))),
+            (Some("F\n"), Some("X"), Some(format!("\n\n{h}\n\nF\n\nX"))),
+            (
+                Some("  indented\n"),
+                Some(""),
+                Some(format!("\n\n{h}\n\n  indented")),
+            ),
+        ];
+        for (file, inline, want) in rows {
+            assert_eq!(
+                &appended_prompt_block(*file, *inline),
+                want,
+                "{file:?} {inline:?}"
+            );
+        }
+    }
 
     /// #1109: the refusal names each unknown flag, suggests the nearest
     /// known one, and is None for every input the old path accepted.
