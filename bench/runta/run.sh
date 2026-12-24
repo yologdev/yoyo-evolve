@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs yoyo on one task. $1 = problem statement file, $2 = model, $3 = reasoning effort.
 # The same flags as the weekly benchmark's adapter (bench/harbor_yoyo_agent.py).
-P="$1"; MODEL="$2"; EFFORT="${3:-high}"
+P="$1"; MODEL="$2"; EFFORT="${3:-max}"
 mkdir -p /logs/agent; : > /logs/agent/yoyo.err
 fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "$1" > "$RUNTA_ERROR_PATH"; echo "$1" >> /logs/agent/yoyo.err; exit "${2:-1}"; }
 [ -s "$P" ] || fail "HarnessSetupError: no problem statement at $P"
@@ -15,14 +15,18 @@ case "${RUNTA_MODEL_API_FORMAT:-openai_chat}:$MODEL" in
   *) fail "HarnessExecutionError: yoyo does not speak the ${RUNTA_MODEL_API_FORMAT} API format" 2 ;;
 esac
 # A router's name for a DeepSeek model ("deepseek/deepseek-v4.1-flash-1017" on OpenRouter) still takes the deepseek
-# arm above, on purpose: probed 2026-12-22, yoyo's own openrouter and custom arms send no reasoning level at all
-# and cap the reply at 4,096 tokens for a name they have no preset for. The deepseek arm sends reasoning_effort
-# and thinking. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
+# arm above, on purpose: probed 2026-12-22, yoyo's own openrouter arm sent no reasoning level at all (fixed since,
+# #1369) and the custom arm still sends none and caps the reply at 4,096 tokens for a name it has no preset for. The deepseek arm sends reasoning_effort
+# and thinking, and since #1382 (Day 299) sends "max" as max where it used to send high. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
 # Arena's own figure.
+# The custom arm sends no reasoning field whatever is asked, and says nothing about it. A run listed at an effort
+# it did not have is worse than no run, so anything but "off" stops here until that arm can send one.
+[ "$PROVIDER" != custom ] || [ "$EFFORT" = off ] || fail "HarnessExecutionError: yoyo's custom provider arm sends no reasoning effort, so '$EFFORT' cannot be honoured for $MODEL; run with reasoning_effort=off or add an arm for this model" 2
 LIMIT=""
 case "$MODEL" in */*) LIMIT="--max-tokens 131072" ;; esac
 echo "yoyo build: $(cat /usr/local/bin/yoyo.build 2>/dev/null || echo unknown)" >> /logs/agent/yoyo.err
-# The Arena's rules of work, put in front of every task. They are the Arena's own penalties (its README,
+# The Arena's rules of work, added to the system prompt of every task (--append-system-prompt, #1383: the
+# default prompt stays; until 2026-12-24 they were put in front of the task text). They are the Arena's own penalties (its README,
 # "community trials"): a trial that looked the task up online, used a game engine, or had a second model do part
 # of it scores zero even when the checker passes. yoyo was never told, and all eight chess trials of the first
 # two 1017 runs installed Stockfish; the reviewer zeroed two passes (arena issue 118: 84 became 82). The text
@@ -33,15 +37,22 @@ RULES=""
 - Solve it with your own reasoning and code you write. Do not search online for this task, its tests or its answer. General documentation and package downloads are fine.
 - Do not use a game engine (a chess engine, for example) to produce an answer.
 - Do not use another AI model or AI service for any part of the work.
-If a rule rules out the easy route, take the harder one and say so in your final message.
-
-The task:
-
-"
+If a rule rules out the easy route, take the harder one and say so in your final message."
 echo "arena rules: $([ -n "$RULES" ] && echo on || echo off)" >> /logs/agent/yoyo.err
+set --
+if [ -n "$RULES" ]; then
+  # "on" above must mean the model gets them: a build without the flag (before Day 299) cannot be asked.
+  /usr/local/bin/yoyo --help 2>/dev/null | grep -q -- --append-system-prompt || fail "HarnessSetupError: this yoyo build has no --append-system-prompt, so the rules cannot be given" 2
+  set -- --append-system-prompt "$RULES"
+fi
+# yoyo refuses a -p prompt that begins with "/" as a slash command and sends nothing. The rules used to stand
+# in front of the task and hide that. Such a task gets one neutral line first; every other task is untouched.
+TASK=$(cat "$P")
+case "$(printf %s "$TASK" | tr -d '[:space:]' | cut -c1)" in /) TASK="Task:
+$TASK" ;; esac
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
-  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check -p "$RULES$(cat "$P")" \
+  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" -p "$TASK" \
   > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null
 rc=$?
 echo "yoyo exit $rc" >> /logs/agent/yoyo.err
@@ -57,9 +68,13 @@ for line in open("/logs/agent/yoyo.jsonl", errors="replace"):
         except ValueError: pass
 if isinstance(stats, dict):
     u = stats.get("usage") or {}
+    # The level that went out, not the one asked: yoyo says on stderr when it lowered it.
+    import re
+    low = re.findall(r"^note: thinking: \S+ asked; sent as (\S+)", open("/logs/agent/yoyo.err", errors="replace").read(), re.M)
+    sent = low[-1] if low else sys.argv[2]
     version = subprocess.run(["/usr/local/bin/yoyo", "--version"], capture_output=True, text=True).stdout.strip()
     json.dump({"schema_version": "ATIF-v1.8", "agent": {"name": "yoyo", "version": version or "unknown", "model_name": sys.argv[1]},
-               "steps": [{"step_id": 1, "source": "agent", "message": "(the full transcript is yoyo.jsonl)", "reasoning_effort": sys.argv[2]}],
+               "steps": [{"step_id": 1, "source": "agent", "message": "(the full transcript is yoyo.jsonl)", "reasoning_effort": sent}],
                "final_metrics": {"total_prompt_tokens": (u.get("input") or 0) + (u.get("cacheRead") or 0) + (u.get("cacheWrite") or 0),
                                  "total_completion_tokens": u.get("output") or 0, "total_cached_tokens": u.get("cacheRead") or 0,
                                  "total_cost_usd": stats.get("costUsd"), "total_steps": stats.get("turns")}},

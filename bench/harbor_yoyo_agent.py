@@ -60,6 +60,8 @@ class Yoyo(BaseInstalledAgent):
                   "ls /etc/ssl/certs/*.pem >/dev/null 2>&1; }; "
                   f"then export SSL_CERT_FILE={CA_IN_IMAGE}; "
                   "echo 'bench: no system CA store in this image; using the bundled one' >> /logs/agent/yoyo.err; fi; ")
+        # yoyo refuses a -p prompt that begins with "/" as a slash command (bench/runta/run.sh has the same line).
+        prompt = "Task:\n" + instruction if instruction.lstrip().startswith("/") else instruction
         await self.exec_as_agent(
             environment,
             env={var: os.environ.get(var, ""), "YOYO_NO_UPDATE_CHECK": "1", "YOYO_NO_NOTIFY": "1", "YOYO_NO_BELL": "1", "NO_COLOR": "1"},
@@ -69,7 +71,7 @@ class Yoyo(BaseInstalledAgent):
                 f"/usr/local/bin/yoyo --provider {shlex.quote(provider)} --model {shlex.quote(model)} "
                 f"--thinking {shlex.quote(os.environ.get('YOYO_THINKING', 'off'))} --yes "
                 f"--max-turns {int(os.environ.get('YOYO_MAX_TURNS', '150'))} --disallowed-tools web_search "
-                f"--output-format stream-json --no-update-check -p {shlex.quote(rules + instruction)} "
+                f"--output-format stream-json --no-update-check {'--append-system-prompt ' + shlex.quote(rules) + ' ' if rules else ''}-p {shlex.quote(prompt)} "
                 "> /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null; "
                 "echo \"yoyo exit $?\" >> /logs/agent/yoyo.err"
             ),

@@ -95,7 +95,9 @@ def cmd_run(args: dict) -> int:
     work.mkdir(parents=True, exist_ok=True)
     transcripts.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today()
-    ctx = {"provider": cfg["provider"], "model": cfg["model"], "thinking": cfg.get("thinking"), "settings": settings,
+    # One level for the run and for its record: the suite's own if it names one, else the benchmark's.
+    thinking = settings.get("thinking") or cfg.get("thinking") or "off"
+    ctx = {"provider": cfg["provider"], "model": cfg["model"], "thinking": thinking, "settings": settings,
            "yoyo_bin": args.get("yoyo_bin"), "yoyo_linux_bin": args.get("yoyo_linux_bin"),
            "work_dir": str(work), "transcripts_dir": str(transcripts),
            "seed": int(today.strftime("%G%V"))}  # one sample per ISO week: a rerun the same week draws the same tasks
@@ -111,7 +113,7 @@ def cmd_run(args: dict) -> int:
     sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     result = {"suite": suite, "date": today.isoformat(), "provider": cfg["provider"], "model": cfg["model"],
               "yoyo": yoyo_version(args.get("yoyo_bin") or args.get("yoyo_linux_bin")), "commit": sha or None,
-              "settings": settings, "run_url": args.get("run_url"), **s,
+              "thinking": thinking, "settings": settings, "run_url": args.get("run_url"), **s,
               "tasks": sorted(rows, key=lambda r: (OUTCOMES.index(r["outcome"]), r["task"]))}
     RESULTS.mkdir(parents=True, exist_ok=True)
     # latest.json is the weekly suite's (bench/config.toml): every session reads it as OUTSIDE TESTS. A run
@@ -120,10 +122,11 @@ def cmd_run(args: dict) -> int:
     latest.write_text(json.dumps(result, indent=1) + "\n")
     with open(HISTORY, "a") as f:
         line = {k: result[k] for k in ("date", "suite", "provider", "model", "yoyo", "commit", "counts", "score", "cost_usd", "run_url")}
-        # Whether the rules of work were in front of each task (bench/yoyo_stats.py, work_rules). latest-*.json is
+        # Whether the rules of work were given with each task (bench/yoyo_stats.py, work_rules), and at what effort. latest-*.json is
         # replaced by the next run, so this line is the only lasting record of it; runs before 2026-12-24 have
         # no key and ran without the rules.
         line["work_rules"] = bool(settings.get("work_rules"))
+        line["thinking"] = thinking
         # Each task's outcome is kept per run: latest.json holds only the newest run, and a sampled run's
         # tasks differ by week, so the page of runs (scripts/build_site.py) needs every run's own list.
         line["tasks"] = {r["task"]: r["outcome"] for r in result["tasks"]}
