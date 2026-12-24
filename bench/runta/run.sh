@@ -15,14 +15,15 @@ case "${RUNTA_MODEL_API_FORMAT:-openai_chat}:$MODEL" in
   *) fail "HarnessExecutionError: yoyo does not speak the ${RUNTA_MODEL_API_FORMAT} API format" 2 ;;
 esac
 # A router's name for a DeepSeek model ("deepseek/deepseek-v4.1-flash-1017" on OpenRouter) still takes the deepseek
-# arm above, on purpose: probed 2026-12-22, yoyo's own openrouter and custom arms send no reasoning level at all
+# arm above, on purpose: probed 2026-12-22, yoyo's own openrouter and custom arms sent no reasoning level at all
 # and cap the reply at 4,096 tokens for a name they have no preset for. The deepseek arm sends reasoning_effort
-# and thinking. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
+# and thinking, and since #1382 (Day 299) sends "max" as max where it used to send high. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
 # Arena's own figure.
 LIMIT=""
 case "$MODEL" in */*) LIMIT="--max-tokens 131072" ;; esac
 echo "yoyo build: $(cat /usr/local/bin/yoyo.build 2>/dev/null || echo unknown)" >> /logs/agent/yoyo.err
-# The Arena's rules of work, put in front of every task. They are the Arena's own penalties (its README,
+# The Arena's rules of work, added to the system prompt of every task (--append-system-prompt, #1383: the
+# default prompt stays; until 2026-12-24 they were put in front of the task text). They are the Arena's own penalties (its README,
 # "community trials"): a trial that looked the task up online, used a game engine, or had a second model do part
 # of it scores zero even when the checker passes. yoyo was never told, and all eight chess trials of the first
 # two 1017 runs installed Stockfish; the reviewer zeroed two passes (arena issue 118: 84 became 82). The text
@@ -33,15 +34,12 @@ RULES=""
 - Solve it with your own reasoning and code you write. Do not search online for this task, its tests or its answer. General documentation and package downloads are fine.
 - Do not use a game engine (a chess engine, for example) to produce an answer.
 - Do not use another AI model or AI service for any part of the work.
-If a rule rules out the easy route, take the harder one and say so in your final message.
-
-The task:
-
-"
+If a rule rules out the easy route, take the harder one and say so in your final message."
 echo "arena rules: $([ -n "$RULES" ] && echo on || echo off)" >> /logs/agent/yoyo.err
+set --; [ -z "$RULES" ] || set -- --append-system-prompt "$RULES"
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
-  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check -p "$RULES$(cat "$P")" \
+  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" -p "$(cat "$P")" \
   > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null
 rc=$?
 echo "yoyo exit $rc" >> /logs/agent/yoyo.err

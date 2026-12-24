@@ -2804,7 +2804,7 @@ def said(text):
     d = pathlib.Path(tempfile.mkdtemp()) / "t__x"; (d / "agent").mkdir(parents=True); (d / "agent" / "yoyo.err").write_text(text)
     try: return rules_said(d)
     except RuntimeError: return "raises"
-print(work_rules() == expanded and len(expanded) > 300, work_rules().endswith("The task:\n\n"),
+print(work_rules() == expanded and len(expanded) > 300, work_rules().endswith("say so in your final message."),
       repr(stderr_tail("arena rules: off\nyoyo exit 137\n")), repr(stderr_tail("arena rules: on\nboom\nyoyo exit 1\n")),
       said("arena rules: on\nyoyo exit 0\n"), said("arena rules: off\nyoyo exit 1\n"), said(""), said("yoyo exit 0\n"))
 PY

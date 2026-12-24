@@ -49,7 +49,8 @@ def run(ctx: dict) -> list[dict]:
 
     env = {**os.environ, "PYTHONPATH": f"{BENCH_DIR}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
            "YOYO_LINUX_BIN": ctx["yoyo_linux_bin"], "YOYO_MAX_TURNS": str(s.get("max_turns", 150)),
-           "YOYO_THINKING": ctx.get("thinking") or "off",
+           # A suite may name its own level (frontier-harness: the Arena's reference setting); else the benchmark's.
+           "YOYO_THINKING": s.get("thinking") or ctx.get("thinking") or "off",
            # The Arena's rules of work in front of each task (bench/harbor_yoyo_agent.py, work_rules).
            "YOYO_WORK_RULES": "1" if s.get("work_rules") else "0"}
     base = [harbor, "run", "-d", s["dataset"], "-a", "harbor_yoyo_agent:Yoyo",

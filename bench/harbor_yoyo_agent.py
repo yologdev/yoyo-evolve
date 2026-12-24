@@ -69,7 +69,7 @@ class Yoyo(BaseInstalledAgent):
                 f"/usr/local/bin/yoyo --provider {shlex.quote(provider)} --model {shlex.quote(model)} "
                 f"--thinking {shlex.quote(os.environ.get('YOYO_THINKING', 'off'))} --yes "
                 f"--max-turns {int(os.environ.get('YOYO_MAX_TURNS', '150'))} --disallowed-tools web_search "
-                f"--output-format stream-json --no-update-check -p {shlex.quote(rules + instruction)} "
+                f"--output-format stream-json --no-update-check {'--append-system-prompt ' + shlex.quote(rules) + ' ' if rules else ''}-p {shlex.quote(instruction)} "
                 "> /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null; "
                 "echo \"yoyo exit $?\" >> /logs/agent/yoyo.err"
             ),
