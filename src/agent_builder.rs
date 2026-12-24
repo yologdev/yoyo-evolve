@@ -1575,12 +1575,14 @@ impl AgentConfig {
         // Single choke point for every system-prompt source (default, --system,
         // --system-file, config): resolve_system_prompt has already picked one,
         // so appending the grounding note here covers all of them (#664).
+        // #1384: `--time-budget` is stated in the main agent's prompt only
+        // (sub-agents start later and would read it as their own).
         agent = agent
-            .with_system_prompt(compose_system_prompt(
+            .with_system_prompt(crate::time_budget::with_start_text(compose_system_prompt(
                 &self.system_prompt,
                 &self.provider,
                 &self.model,
-            ))
+            )))
             .with_api_key(&self.api_key)
             // #1382: xhigh/max clamped to what this model accepts.
             .with_thinking(
@@ -1810,6 +1812,12 @@ impl AgentConfig {
         // #999: the token and wall-clock caps are unbounded on purpose; see
         // `main_agent_execution_limits` for the decision and its reason.
         agent = agent.with_execution_limits(main_agent_execution_limits(self.max_turns));
+        // #1384: remaining-time notices, appended to the next tool result
+        // after each threshold. Absent without `--time-budget`.
+        if let Some(hooks) = crate::time_budget::TimeBudgetHooks::from_flag() {
+            agent =
+                agent.with_extension(yoagent::extension::ClonedHooks::new("time-budget", hooks));
+        }
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).
         crate::prompt::note_max_turns_source(self.max_turns.is_some());

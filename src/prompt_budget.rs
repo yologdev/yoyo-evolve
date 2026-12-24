@@ -1092,6 +1092,17 @@ fn parse_session_budget(raw: Option<String>) -> Option<u64> {
 /// The budget timer starts on the first call to this function, not at
 /// process startup, so cold-start overhead doesn't eat into agent work.
 pub fn session_budget_remaining() -> Option<Duration> {
+    // #1384: `--time-budget` caps this one clock rather than running a
+    // second one beside it; the smaller remainder wins when both are set.
+    let from_env = env_session_budget_remaining();
+    match (from_env, crate::time_budget::remaining()) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// `YOYO_SESSION_BUDGET_SECS`'s remainder alone (the pre-#1384 reading).
+fn env_session_budget_remaining() -> Option<Duration> {
     let budget_secs = configured_session_budget()?;
     let start = SESSION_BUDGET_START.get_or_init(Instant::now);
     let elapsed = start.elapsed();

@@ -5,3 +5,5 @@
 **Day 298 (2026-12-23), #1382:** the thinking levels listed here now include `xhigh` and `max` (they are sent when the model accepts them, clamped with a note otherwise; see `docs/architecture/src/thinking_clamp.rs.md`).
 
 **Day 299 (2026-12-24), #1383:** `cli_help_text` lists `--append-system-prompt <text>` and `--append-system-prompt-file <f>` right under `--system-file`, with the limit that sub-agents do not receive the text (#1391). Both are documented with a `<...>` placeholder, so the flag-value census in `cli.rs` tests sees them as value-taking, matching `FLAGS_NEEDING_VALUES`.
+
+- **Day 299 (#1384, `--time-budget`, slice 1):** `cli_help_text` documents `--time-budget <d>` (two lines, saying it does not stop the run), and the `YOYO_SESSION_BUDGET_SECS` entry gained "(not shown to the model; --time-budget is, and caps it)".

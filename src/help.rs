@@ -89,6 +89,14 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
+        "  --time-budget <d> Wall-clock budget for the whole run (600, 90s, 10m, 2h): stated to the"
+    );
+    let _ = writeln!(
+        s,
+        "                    model at the start, time-left notes on tool results; does not stop the run"
+    );
+    let _ = writeln!(
+        s,
         "  --temperature <f> Sampling temperature (0.0-1.0; 0.0-2.0 where the provider documents it)"
     );
     let _ = writeln!(s, "  --skills <dir>    Directory containing skill files");
@@ -831,6 +839,10 @@ pub fn cli_help_text() -> String {
     let _ = writeln!(
         s,
         "                            early when <30s remain (default: unbounded)"
+    );
+    let _ = writeln!(
+        s,
+        "                            (not shown to the model; --time-budget is, and caps it)"
     );
     let _ = writeln!(
         s,

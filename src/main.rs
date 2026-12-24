@@ -176,6 +176,7 @@ mod spawn_write_tap;
 mod sub_agent_guidance_tests;
 mod subprocess_env;
 mod thinking_clamp;
+mod time_budget;
 #[cfg(test)]
 mod tool_wrappers_cancel_tests;
 #[cfg(test)]

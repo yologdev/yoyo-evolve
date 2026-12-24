@@ -764,6 +764,7 @@ pub(crate) const KNOWN_FLAGS: &[&str] = &[
     "--thinking",
     "--max-tokens",
     "--max-turns",
+    "--time-budget",
     "--temperature",
     "--skills",
     "--system",
@@ -858,6 +859,7 @@ pub(crate) const FLAGS_NEEDING_VALUES: &[&str] = &[
     "--thinking",
     "--max-tokens",
     "--max-turns",
+    "--time-budget",
     "--temperature",
     "--skills",
     "--system",
@@ -2543,10 +2545,13 @@ directory ({e}); this run is trusted, later runs will not be."
 
     // Warn about unknown flags
     warn_unknown_flags(args, flags_needing_values);
-    if let Some(msg) = crate::cli_config::bad_numeric_flag_refusal(args) {
+    if let Some(msg) = crate::cli_config::bad_numeric_flag_refusal(args)
+        .or_else(|| crate::time_budget::flag_refusal(args))
+    {
         eprintln!("{RED}error:{RESET} {msg}");
         crate::dispatch_sub::exit_process(2); // before any agent or request (Day 244)
     }
+    crate::time_budget::init_from_args(args); // #1384: the clock starts here
 
     // Parse prompt and image flags early so we can validate --image before API key check
     // Bare positional prompts (`yoyo "fix this bug"`) when -p is absent; words

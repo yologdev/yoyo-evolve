@@ -130,6 +130,38 @@ warning, the turn-limit line, or the refusal notice) is printed to **stderr** wh
 refused; stdout stays pure JSON lines, and the final `agentEnd` message still carries the
 raw `stopReason`.
 
+## Telling the run how long it has: `--time-budget`
+
+If whatever runs yoyo has a time limit (a CI job timeout, a cron slot, a
+benchmark's per-task limit), pass it with `--time-budget`:
+
+```bash
+yoyo --time-budget 10m -p "fix the failing test"
+```
+
+The value is plain seconds (`600`) or a whole number with `s`, `m` or `h`
+(`90s`, `10m`, `2h`). Zero, negatives, fractions and anything else are refused
+with exit code **2** before any request is made. The clock starts when yoyo
+starts, and the budget covers the whole process (in the REPL, the whole session).
+
+What it does:
+
+- **States the budget to the model at the start**, in the system prompt, with the
+  advice to put a valid deliverable in place early and improve it in place.
+- **Reminds it as time passes**: when 50%, 75%, 90% and 100% of the budget have
+  elapsed, one short line (`[time budget] …`) is appended to the next tool result.
+  Each threshold is sent once; at 90% the line says to finish now.
+- **Caps `YOYO_SESSION_BUDGET_SECS`**: retry loops already bail when that budget is
+  nearly spent; with both set, the smaller remaining time wins.
+
+What it does **not** do yet: it does not stop the run at the limit and does not
+kill a running command. A model that ignores the reminders keeps going until
+whatever enforces your limit ends the process. (Stopping shortly before the limit
+is planned, tracked in #1384.)
+
+`YOYO_SESSION_BUDGET_SECS` on its own keeps its narrower meaning: retry loops bail
+near it, and it is **not** shown to the model.
+
 ## Slash commands are not expanded here
 
 A prompt whose first non-space character is `/` is treated as a REPL command, not as
