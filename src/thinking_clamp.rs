@@ -14,7 +14,8 @@
 //! - **DeepSeek-style arms** (`supports_thinking_control` +
 //!   `supports_reasoning_effort`): yoagent's ladder is low/high/max, so
 //!   `xhigh` goes out as `high` (types.rs, footnote ²).
-//! - **Gemini**: every generation tops out at `high`/24,576 (footnote ³).
+//! - **Gemini**: tops out at `high`/24,576 (footnote ³), except Gemini 4.0
+//!   Neon/Hydrogen, which take `XHIGH` (yoagent google.rs).
 //! - **Anthropic adaptive**: yoagent 0.28.3 passes `xhigh`/`max` through
 //!   unclamped and "has no per-model effort table", so a model with a shorter
 //!   ladder answers 400 on every call. The id ladder below is yoyo's stopgap,
@@ -186,15 +187,51 @@ pub fn effective_thinking_level(
             }
         }
         ApiProtocol::GoogleGenerativeAi | ApiProtocol::GoogleVertex => {
-            let sent = ThinkingLevel::High;
-            (
-                sent,
-                note(asked, sent, format!("{model} accepts up to high")),
-            )
+            // Gemini 4.0 Neon/Hydrogen take XHIGH (yoagent sends XHigh and
+            // Max there as `XHIGH`); every other Gemini tops out at high.
+            let (top, top_name) = if gemini_takes_xhigh(model) {
+                (ThinkingLevel::XHigh, "xhigh")
+            } else {
+                (ThinkingLevel::High, "high")
+            };
+            if asked == top {
+                (asked, None)
+            } else {
+                (
+                    top,
+                    note(asked, top, format!("{model} accepts up to {top_name}")),
+                )
+            }
         }
         // Bedrock (and any protocol a later yoagent adds): sent as asked.
         _ => (asked, None),
     }
+}
+
+/// Whether yoagent 0.28.3 sends Gemini's `XHIGH` rung to `model`: Gemini
+/// 4.0 Neon and Hydrogen, not their image models. Mirrors the private
+/// `gemini_thinking_param` (provider/google.rs: last `/` segment, `@` version
+/// dropped, `gemini-4` with no minor or `.0`, variant `-neon`/`-hydrogen`).
+/// Delete with the Anthropic ladder when upstream ask #1387 exposes a
+/// per-model ceiling.
+fn gemini_takes_xhigh(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model);
+    let name = name.split('@').next().unwrap_or(name).to_ascii_lowercase();
+    let Some(rest) = name.strip_prefix("gemini-4") else {
+        return false;
+    };
+    let variant = match rest.strip_prefix('.') {
+        Some(tail) => {
+            let len = tail.bytes().take_while(u8::is_ascii_digit).count();
+            if len == 0 || tail[..len].parse::<u32>() != Ok(0) {
+                return false;
+            }
+            &tail[len..]
+        }
+        None => rest,
+    };
+    !variant.contains("-image")
+        && (variant.starts_with("-neon") || variant.starts_with("-hydrogen"))
 }
 
 /// The note for `asked` on the arm `provider`/`model`/`base_url` builds,
@@ -337,6 +374,38 @@ mod tests {
         let (lvl, note) = sent("google", "gemini-2.5-pro", Max);
         assert_eq!(lvl, High);
         assert!(note.unwrap().contains("gemini-2.5-pro accepts up to high"));
+    }
+
+    /// yoagent 0.28.3 sends `XHIGH` to Gemini 4.0 Neon and Hydrogen
+    /// (google.rs `gemini_4_neon_and_hydrogen_reach_xhigh`); clamping them to
+    /// high here would under-send what the model accepts.
+    #[test]
+    fn gemini_4_neon_and_hydrogen_keep_xhigh() {
+        for model in [
+            "gemini-4-neon",
+            "gemini-4-hydrogen",
+            "models/gemini-4-neon",
+            "gemini-4-neon@001",
+            "gemini-4-neon-cyber-permissive",
+        ] {
+            assert_eq!(sent("google", model, XHigh), (XHigh, None), "{model}");
+            let (lvl, note) = sent("google", model, Max);
+            assert_eq!(lvl, XHigh, "{model}");
+            let note = note.unwrap();
+            assert!(note.contains("max asked; sent as xhigh"), "{note}");
+            assert!(note.contains("accepts up to xhigh"), "{note}");
+        }
+        // Near misses yoagent caps at HIGH.
+        for model in [
+            "gemini-4-neon-image",
+            "gemini-4.1-neon",
+            "gemini-3.8-neon",
+            "gemini-4-carbon",
+        ] {
+            let (lvl, note) = sent("google", model, XHigh);
+            assert_eq!(lvl, High, "{model}");
+            assert!(note.unwrap().contains("accepts up to high"), "{model}");
+        }
     }
 
     #[test]
