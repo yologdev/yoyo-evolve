@@ -800,6 +800,13 @@ async fn dispatch_config_command(
                 println!("  usage: /think <off|minimal|low|medium|high|xhigh|max>{RESET}\n");
                 return Some(CommandResult::Continue);
             }
+            // #1396: an accepted word is an ask, even when it equals the
+            // current level (`/think off` at the default off), so a later
+            // switch door can say "off asked". An unknown word (which falls
+            // back to medium with a warning) records nothing.
+            if crate::cli::thinking_level_from_str(level_str).is_some() {
+                crate::thinking_clamp::record_thinking_asked();
+            }
             let new_thinking = parse_thinking_level(level_str);
             if new_thinking == ctx.agent_config.thinking {
                 let current = thinking_level_name(ctx.agent_config.thinking);

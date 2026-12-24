@@ -954,3 +954,95 @@ fn model_switch_door_prints_the_thinking_clamp_note() {
     let mut agent = cfg.build_agent();
     assert!(switch_model("anthropic/claude-sonnet-5.5", &mut cfg, &mut agent).is_empty());
 }
+
+/// #1396: drive one REPL line through the real `dispatch_command` from a
+/// config at `start`, then `/provider openrouter`, on a fresh thread (the
+/// was-asked bit is thread-local in a test binary). Returns that switch's
+/// notes and whether the line recorded an ask.
+fn notes_after_line_then_openrouter(
+    start: ThinkingLevel,
+    line: &'static str,
+) -> (Vec<String>, bool) {
+    std::thread::spawn(move || {
+        let mut cfg = clamp_test_config("anthropic", "claude-opus-5-5", start);
+        let mut agent = cfg.build_agent();
+        let mut session_total = Usage::default();
+        let session_changes = SessionChanges::new();
+        let mut turn_history = TurnHistory::new();
+        let bg_tracker = commands::BackgroundJobTracker::new();
+        let spawn_tracker = commands::SpawnTracker::new();
+        let mut undo_context = None;
+        let mut last_input = None;
+        let mut last_error = None;
+        let mut last_error_tool = None;
+        let mut bookmarks = commands::Bookmarks::new();
+        let mut checkpoint_store = commands::CheckpointStore::new();
+        let mut ctx = DispatchContext {
+            input: line,
+            agent: &mut agent,
+            agent_config: &mut cfg,
+            session_total: &mut session_total,
+            session_changes: &session_changes,
+            turn_history: &mut turn_history,
+            bg_tracker: &bg_tracker,
+            spawn_tracker: &spawn_tracker,
+            undo_context: &mut undo_context,
+            last_input: &mut last_input,
+            last_error: &mut last_error,
+            last_error_tool: &mut last_error_tool,
+            bookmarks: &mut bookmarks,
+            checkpoint_store: &mut checkpoint_store,
+            session_start: Instant::now(),
+            turn_count: 0,
+            cwd: ".",
+            mcp_cli_servers: &[],
+            mcp_server_configs: &[],
+            mcp_count: 0,
+            openapi_count: 0,
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let result = rt.block_on(dispatch_command(&mut ctx));
+        assert!(matches!(result, CommandResult::Continue), "{line}");
+        let asked = crate::thinking_clamp::thinking_was_asked();
+        let notes = commands::handle_provider_switch("openrouter", &mut cfg, &mut agent);
+        (notes, asked)
+    })
+    .join()
+    .unwrap()
+}
+
+#[test]
+fn think_door_records_the_ask_so_openrouter_says_off_asked() {
+    // The #1396 specimen: start on anthropic with nothing asked, `/think off`
+    // (equal to the default, so the "already set" branch), then
+    // `/provider openrouter`: exactly the note startup prints for
+    // `--thinking off --provider openrouter`, once.
+    let off_note = "thinking: off asked; OpenRouter gets no reasoning field, \
+                    so the model's default applies"
+        .to_string();
+    let off = ThinkingLevel::Off;
+    assert_eq!(
+        notes_after_line_then_openrouter(off, "/think off"),
+        (vec![off_note.clone()], true)
+    );
+    // The level-changing branch (high -> off), with the `none` spelling.
+    assert_eq!(
+        notes_after_line_then_openrouter(ThinkingLevel::High, "/think none"),
+        (vec![off_note], true)
+    );
+    // Near-misses: an unknown word falls back to medium with a warning and
+    // records nothing (asserted on the bit, since medium prints no note
+    // either way); a bare `/think` (show) asks nothing, and the switch from
+    // the nothing-asked default stays silent.
+    assert_eq!(
+        notes_after_line_then_openrouter(off, "/think bogus"),
+        (vec![], false)
+    );
+    assert_eq!(
+        notes_after_line_then_openrouter(off, "/think"),
+        (vec![], false)
+    );
+}

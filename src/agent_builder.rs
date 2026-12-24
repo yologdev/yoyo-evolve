@@ -2252,7 +2252,8 @@ impl AgentConfig {
     /// (`thinking_clamp::record_thinking_asked`, #1395); `xhigh`/`max` are
     /// passed on either way. Superseded (#1390): "only `xhigh`/`max` are
     /// passed on", which left `--thinking off` then `/provider openrouter`
-    /// silent. `/think off` mid-session still sets no bit.
+    /// silent. `/think <level>` and `/config set thinking` set the bit too
+    /// (#1396).
     pub fn thinking_clamp_notes(&self) -> Vec<String> {
         thinking_clamp_notes_for(
             &self.provider,

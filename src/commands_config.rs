@@ -853,6 +853,9 @@ fn apply_config_to_runtime(
         "thinking" => {
             let level = crate::cli::parse_thinking_level(value);
             agent_config.thinking = level;
+            // #1396: `value` passed `validate_config_value` and was written,
+            // so it is an ask; a later `/provider openrouter` says "off asked".
+            crate::thinking_clamp::record_thinking_asked();
             let saved = match agent.save_messages() {
                 Ok(json) => Some(json),
                 Err(e) => {

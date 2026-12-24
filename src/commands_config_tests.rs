@@ -846,3 +846,63 @@ fn test_read_mode_set_and_check() {
     set_read_mode(false);
     assert!(!is_read_mode());
 }
+
+/// #1396: `/config set thinking off` is an ask, so a later
+/// `/provider openrouter` prints the same "off asked" note as startup's
+/// `--thinking off --provider openrouter`. Drives the runtime half
+/// (`apply_config_to_runtime`, reached only after the value validated and
+/// was written) so no config file is touched; fresh thread per row, since
+/// the was-asked bit is thread-local in a test binary.
+#[test]
+fn config_set_thinking_records_the_ask_so_openrouter_says_off_asked() {
+    let run = |key: &'static str, value: &'static str| {
+        std::thread::spawn(move || {
+            let mut cfg = crate::AgentConfig {
+                model: "claude-opus-5-5".to_string(),
+                api_key: "test-key".to_string(),
+                provider: "anthropic".to_string(),
+                base_url: None,
+                skills: yoagent::skills::SkillSet::empty(),
+                system_prompt: "Test.".to_string(),
+                thinking: ThinkingLevel::Off,
+                max_tokens: None,
+                temperature: None,
+                max_turns: None,
+                auto_approve: true,
+                auto_commit: false,
+                permissions: crate::cli::PermissionConfig::default(),
+                dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+                context_strategy: crate::cli::ContextStrategy::default(),
+                context_window: None,
+                shell_hooks: vec![],
+                fallback_provider: None,
+                fallback_model: None,
+                auto_watch: true,
+                allowed_tools: vec![],
+                disallowed_tools: vec![],
+                no_tools: false,
+                lite: false,
+                bash_cwd: None,
+            };
+            let mut agent = cfg.build_agent();
+            apply_config_to_runtime(key, value, &mut cfg, &mut agent);
+            let asked = crate::thinking_clamp::thinking_was_asked();
+            let notes = crate::commands::handle_provider_switch("openrouter", &mut cfg, &mut agent);
+            (notes, asked)
+        })
+        .join()
+        .unwrap()
+    };
+    // `none` is the canonical form `validate_config_value` stores for off.
+    assert_eq!(
+        run("thinking", "none"),
+        (
+            vec!["thinking: off asked; OpenRouter gets no reasoning field, \
+                  so the model's default applies"
+                .to_string()],
+            true
+        )
+    );
+    // Near-miss: another key applied at runtime asks no thinking level.
+    assert_eq!(run("max_turns", "5"), (vec![], false));
+}

@@ -253,8 +253,9 @@ pub fn clamp_note(
     effective_thinking_level(&mc, asked).1
 }
 
-/// #1395: set once at startup when a thinking level was asked (`--thinking`
-/// or a config-file `thinking = ...`), so a later switch door can tell an
+/// #1395: set when a thinking level was asked (`--thinking` or a config-file
+/// `thinking = ...` at startup; `/think <level>` or `/config set thinking`
+/// mid-session, #1396), so a later switch door can tell an
 /// asked `off` from the nothing-asked default, which is also `off`.
 #[cfg(not(test))]
 static THINKING_ASKED: AtomicBool = AtomicBool::new(false);
@@ -269,7 +270,9 @@ thread_local! {
     static THINKING_ASKED: AtomicBool = const { AtomicBool::new(false) };
 }
 
-/// Record that the user asked for a thinking level (`src/cli.rs`, startup).
+/// Record that the user asked for a thinking level (`src/cli.rs` at startup;
+/// `src/dispatch.rs`'s `/think` and `src/commands_config.rs`'s `/config set
+/// thinking` mid-session, #1396).
 pub(crate) fn record_thinking_asked() {
     #[cfg(not(test))]
     THINKING_ASKED.store(true, Ordering::Relaxed);
