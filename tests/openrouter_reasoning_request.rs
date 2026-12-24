@@ -300,25 +300,26 @@ fn thinking_high_prints_no_not_sent_note() {
     }
 }
 
-/// Row (d): max is clamped to high, because OpenRouter's built config declares
-/// a `high` reasoning ceiling (#1382; before it, max folded to high on every
-/// provider).
+/// Row (d): max is sent as max. OpenRouter translates `xhigh`/`max` to each
+/// model's own supported efforts (its reasoning-tokens guide), so yoyo sets
+/// the openrouter arm's ceiling to Max (#1382, reopened 2026-12-24). Until
+/// then this row was `max -> high` with a note that blamed the model for
+/// yoagent's default ceiling.
 #[test]
-fn thinking_max_reaches_openrouter_as_high() {
+fn thinking_max_reaches_openrouter_as_max() {
     for model in MODELS {
-        assert_effort(model, "max", "high");
-        // #1373/#1382: the clamp is said, once, on stderr and never on stdout.
+        assert_effort(model, "max", "max");
+        // Sent as asked: no clamp note on either stream.
         let run = run_openrouter(model, "max");
-        let note = "thinking: max asked; sent as high";
         assert_eq!(
-            run.stderr.matches(note).count(),
-            1,
-            "{model} --thinking max: expected one stderr line containing `{note}`\n{}",
+            run.stderr.matches("thinking: max asked").count(),
+            0,
+            "{model} --thinking max: no clamp note expected\n{}",
             run.ctx()
         );
         assert!(
             !run.stdout.contains("thinking:"),
-            "{model}: the thinking note leaked to stdout: {:?}",
+            "{model}: a thinking note leaked to stdout: {:?}",
             run.stdout
         );
     }

@@ -172,6 +172,7 @@ fn run_with_config(
     let key_var = match provider {
         "anthropic" => "ANTHROPIC_API_KEY",
         "deepseek" => "DEEPSEEK_API_KEY",
+        "openai" => "OPENAI_API_KEY",
         _ => "OPENROUTER_API_KEY",
     };
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_yoyo"));
@@ -304,17 +305,62 @@ fn high_and_no_flag_are_unchanged() {
     assert_eq!(or_high.notes(), 0, "{}", or_high.stderr);
 }
 
+/// #1382 (reopened 2026-12-24): OpenRouter translates `xhigh`/`max` to the
+/// model's own supported efforts, so both are sent as asked, with no note.
+/// The creator's reproduction: this exact pair sent `high` and a note saying
+/// the model "accepts up to high" while OpenRouter lists `max` for it.
 #[test]
-fn openai_compat_default_ceiling_clamps_max_with_a_note() {
+fn openrouter_sends_max_and_xhigh_as_asked() {
+    let model = "deepseek/deepseek-v4.1-flash-1017";
+    for (level, want) in [("max", "max"), ("xhigh", "xhigh")] {
+        let r = run("openrouter", model, Some(level));
+        assert_eq!(
+            r.reasoning_effort().as_deref(),
+            Some(want),
+            "{level}\n{}",
+            r.stderr
+        );
+        assert_eq!(r.notes(), 0, "{level}\n{}", r.stderr);
+    }
     let r = run("openrouter", "openai/gpt-5.5", Some("max"));
+    assert_eq!(r.reasoning_effort().as_deref(), Some("max"), "{}", r.stderr);
+    assert_eq!(r.notes(), 0, "{}", r.stderr);
+}
+
+/// Near-miss: `high` and no flag on the same OpenRouter pair are what they
+/// were before the ceiling moved.
+#[test]
+fn openrouter_high_and_no_flag_are_unchanged() {
+    let model = "deepseek/deepseek-v4.1-flash-1017";
+    let r = run("openrouter", model, Some("high"));
     assert_eq!(
         r.reasoning_effort().as_deref(),
         Some("high"),
         "{}",
         r.stderr
     );
-    let note = "note: thinking: max asked; sent as high (openai/gpt-5.5 accepts up to high)";
+    assert_eq!(r.notes(), 0, "{}", r.stderr);
+    let r = run("openrouter", model, None);
+    assert_eq!(r.reasoning_effort(), None, "{}", r.stderr);
+    assert_eq!(r.notes(), 0, "{}", r.stderr);
+}
+
+/// An OpenAI-compatible model with no entry of its own still gets yoagent's
+/// default `high` ceiling, and the note says what yoyo knows (it has no
+/// entry) rather than claiming the model accepts only high.
+#[test]
+fn openai_compat_default_ceiling_clamps_max_with_an_honest_note() {
+    let r = run("openai", "house-reasoner", Some("max"));
+    assert_eq!(
+        r.reasoning_effort().as_deref(),
+        Some("high"),
+        "{}",
+        r.stderr
+    );
+    let note =
+        "note: thinking: max asked; sent as high (yoyo has no entry for house-reasoner and sends at most high)";
     assert_eq!(r.stderr.matches(note).count(), 1, "{}", r.stderr);
+    assert!(!r.stderr.contains("accepts up to"), "{}", r.stderr);
 }
 
 #[test]
@@ -350,16 +396,10 @@ fn config_file_max_and_xhigh_reach_the_same_clamp_as_the_flag() {
 
     let r = run_with_config(
         "openrouter",
-        "openai/gpt-5.5",
+        "deepseek/deepseek-v4.1-flash-1017",
         None,
         Some("thinking = \"max\"\n"),
     );
-    assert_eq!(
-        r.reasoning_effort().as_deref(),
-        Some("high"),
-        "{}",
-        r.stderr
-    );
-    let note = "note: thinking: max asked; sent as high (openai/gpt-5.5 accepts up to high)";
-    assert_eq!(r.stderr.matches(note).count(), 1, "{}", r.stderr);
+    assert_eq!(r.reasoning_effort().as_deref(), Some("max"), "{}", r.stderr);
+    assert_eq!(r.notes(), 0, "{}", r.stderr);
 }

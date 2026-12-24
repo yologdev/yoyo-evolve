@@ -174,14 +174,17 @@ pub fn effective_thinking_level(
             let over = asked == ThinkingLevel::Max && ceiling != ThinkingLevel::Max
                 || asked == ThinkingLevel::XHigh && ceiling == ThinkingLevel::High;
             if over {
-                (
-                    ceiling,
-                    note(
-                        asked,
-                        ceiling,
-                        format!("{model} accepts up to {ceiling_name}"),
-                    ),
-                )
+                // `High` is `OpenAiCompat`'s default: every yoagent 0.28.3
+                // preset that declares a ceiling declares XHigh or Max (xai,
+                // gpt-5.5, gpt-6), so a High here is the default, not a fact
+                // about the model. Say what yoyo knows; only a declared
+                // ceiling may be worded as what the model accepts.
+                let why = if ceiling == ThinkingLevel::High {
+                    format!("yoyo has no entry for {model} and sends at most high")
+                } else {
+                    format!("{model} accepts up to {ceiling_name}")
+                };
+                (ceiling, note(asked, ceiling, why))
             } else {
                 (asked, None)
             }
@@ -346,23 +349,44 @@ mod tests {
     #[test]
     fn openai_compat_reads_the_built_ceiling() {
         // The ceiling comes from the built config, not a copied table: a
-        // config whose compat says Max sends max, the default (High) clamps.
-        let mut mc = create_model_config("openrouter", "openai/gpt-5.5", None);
+        // config whose compat says Max sends max, the default (High) clamps,
+        // and the note for the default says what yoyo knows, not what the
+        // model accepts (#1382, reopened 2026-12-24).
+        let mut mc = create_model_config("openai", "house-reasoner", Some("http://127.0.0.1:9"));
         let (lvl, note) = effective_thinking_level(&mc, Max);
         assert_eq!(lvl, High);
         assert_eq!(
             note.as_deref(),
-            Some("thinking: max asked; sent as high (openai/gpt-5.5 accepts up to high)")
+            Some(
+                "thinking: max asked; sent as high \
+                 (yoyo has no entry for house-reasoner and sends at most high)"
+            )
         );
         let compat = mc.compat.as_mut().unwrap();
         compat.max_reasoning_effort = ReasoningEffortCeiling::XHigh;
+        // A declared ceiling (xai, gpt-5.5) may say what the model accepts.
         assert_eq!(
             effective_thinking_level(&mc, Max).1.as_deref(),
-            Some("thinking: max asked; sent as xhigh (openai/gpt-5.5 accepts up to xhigh)")
+            Some("thinking: max asked; sent as xhigh (house-reasoner accepts up to xhigh)")
         );
         assert_eq!(effective_thinking_level(&mc, XHigh), (XHigh, None));
         mc.compat.as_mut().unwrap().max_reasoning_effort = ReasoningEffortCeiling::Max;
         assert_eq!(effective_thinking_level(&mc, Max), (Max, None));
+    }
+
+    /// OpenRouter translates xhigh/max to each model's supported efforts, so
+    /// its arm's ceiling is Max: both are sent as asked, for any routed id.
+    #[test]
+    fn openrouter_sends_xhigh_and_max_as_asked() {
+        for model in [
+            "deepseek/deepseek-v4.1-flash-1017",
+            "openai/gpt-5.5",
+            "anthropic/claude-opus-4-5",
+            "some-lab/unknown-model",
+        ] {
+            assert_eq!(sent("openrouter", model, Max), (Max, None), "{model}");
+            assert_eq!(sent("openrouter", model, XHigh), (XHigh, None), "{model}");
+        }
     }
 
     #[test]

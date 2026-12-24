@@ -3744,7 +3744,7 @@ mod tests {
         );
         assert!(n("anthropic", "claude-opus-4-7", "max").is_empty());
         assert!(n("anthropic", "claude-opus-4-7", "XHIGH").is_empty());
-        assert_eq!(n("openrouter", "openai/gpt-5.5", "MAX").len(), 1);
+        assert!(n("openrouter", "openai/gpt-5.5", "MAX").is_empty()); // OpenRouter maps max
         let off = n("openrouter", "openai/gpt-5.5", "off");
         assert_eq!(
             off,
