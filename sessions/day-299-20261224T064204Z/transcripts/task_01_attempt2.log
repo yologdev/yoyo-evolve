@@ -1,0 +1,36 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (58ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1382 --json state,… ✓ (621ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5.1s (2 ✓)
+
+The commit and the #1382 comment are both already in place. Before I stop, I'll re-run the checks on the committed state.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (3.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo test > /tmp/fulltest.log … ✓ (7m 41s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 7m 55s (2 ✓)
+
+The OpenRouter fix is finished: --thinking max with --provider openrouter --model deepseek/deepseek-v4.1-flash-1017 now sends "reasoning_effort":"max" instead of "high". The earlier attempt of this session had already made the commit, filed the two issues and posted on #1382. All I did this time was re-run the checks on that commit. It's titled "Day 299 (04:32): Send max thinking to OpenRouter as asked, and make the clamp note say what yoyo knows instead of what the model accepts (Task 1)", its body says Fixes #1382, and the working tree has nothing uncommitted.
+
+What changed:
+• OpenRouter: max and xhigh are sent as asked, from the flag or from a config file (thinking = "max"), with no clamp note. high and "no flag" send the same body as before. OpenRouter maps the level to what each model supports. If a model rejects it with a 400, that error is shown, not retried at a lower level.
+• The note: other OpenAI-compatible models with no entry of their own are still capped at high. The note now says "yoyo has no entry for <model> and sends at most high" instead of claiming that's all the model accepts. "accepts up to" stays only where a model's preset really declares a limit.
+• Changed test rows: the old max -> high row in tests/openrouter_reasoning_request.rs now expects max, and an older OpenRouter row in tests/thinking_max_request.rs was replaced, because both had pinned the bug.
+
+Checks this time: cargo fmt -- --check and cargo clippy --all-targets -- -D warnings are clean, the two targeted test files pass (6 and 9 tests), and the full cargo test exits 0. The commit body says the new tests failed on HEAD before the fix. It also says that disabling the OpenRouter line (then restoring it in the same command) turned those tests red. I didn't repeat either of those runs.
+
+Issues (from the earlier attempt):
+• #1393 asks yoagent to default OpenRouter's limit to max.
+• #1394 tracks deleting yoyo's override once that ships.
+• The #1382 comment goes through the done-when rows, records the trade-off (358 of 359 OpenRouter models accepted max in LiteLLM's test), and says to close once the commit, cited by title, is on main.
+
+Left for later: AgentConfig::thinking_clamp_notes (src/agent_builder.rs:2245) only prints notes for xhigh and max. So --thinking off followed by /provider openrouter prints nothing, while starting up with the same pair prints the "OpenRouter gets no reasoning field" note. It's noted on #1382 for the next session.
+  watch: no files changed this turn — skipping

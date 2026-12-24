@@ -1,0 +1,225 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && wc -l te…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && Y=~/.cargo/registry/src/index.cr… ✓ (11ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && wc -l te… (34ms)
+  ▶ read src/thinking_clamp.rs
+  ▶ read src/agent_builder.rs:1060..1120
+  ✓ read src/thinking_clamp.rs (2ms)
+  ✓ read src/agent_builder.rs:1060..1120 (3ms)
+  ▶ read src/thinking_clamp.rs:98..370 ✓ (1ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3 && grep… ✓ (12ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3 && grep… ✓ (10ms)
+  ▶ read /tmp/mre.txt ✓ (0ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3 && sed … ✓ (15ms)
+  ▶ read tests/thinking_max_request.rs ✓ (2ms)
+  ▶ read tests/thinking_max_request.rs:100..316 ✓ (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '/^pub fn create_model_co… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '/^pub fn create_model_co… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '"max"\|"xhigh"\|accepts… ✓ (44ms)
+  ▶ read tests/openrouter_reasoning_request.rs:300..330 ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "MODELS" tests/openroute… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  16 tools completed in 38.6s (16 ✓)
+
+Now update that row to max -> max:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (33 lines) ✓ (18ms)
+
+Now the thinking_max_request.rs rows.
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (81 lines) ✓ (994ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test thinking_max_r… ✓ (740ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.2s (2 ✓)
+
+New rows fail on HEAD as expected. Now the fix in agent_builder.rs:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder.rs (5 → 14 lines)
+                // `--thinking` sent nothing; OpenRouter takes a top-level
+  -             // `reasoning_effort`. The default ceiling (high) clamps xhigh/max
+  -             // to high, and yoyo says so in one note (`thinking_clamp`, #1382).
+  -             // Upstream ask #1371; delete this line under #1372.
+  +             // `reasoning_effort`. Upstream ask #1371; delete this line under #1372.
+                compat.supports_reasoning_effort = true;
+  +             // #1382 (reopened 2026-12-24): OpenRouter translates `xhigh`/`max`
+  +             // to each model's own supported efforts (its reasoning-tokens
+  +             // guide), so the ceiling is Max and both go out as asked. Under
+  +             // yoagent's default (High) `max` went out as `high` and the clamp
+  +             // note blamed the model. Measured by LiteLLM PR #60631
+  +             // (2026-12-22): `max` to every non-free OpenRouter text model,
+  +             // 358 of 359 answered 200, one 400; that 400 stays loud (the
+  +             // provider names the level), no silent retry. No per-model
+  +             // table, no startup model-list fetch. Upstream ask #UPSTREAM;
+  +             // delete this line under #WATCHER.
+  +             compat.max_reasoning_effort = yoagent::provider::ReasoningEffortCeiling::Max;
+  ▶ edit src/thinking_clamp.rs (16 → 19 lines)
+                let over = asked == ThinkingLevel::Max && ceiling != ThinkingLevel::Max
+                    || asked == ThinkingLevel::XHigh && ceiling == ThinkingLevel::High;
+                if over {
+  -                 (
+  -                     ceiling,
+  -                     note(
+  -                         asked,
+  -                         ceiling,
+  -                         format!("{model} accepts up to {ceiling_name}"),
+  -                     ),
+  -                 )
+  +                 // `High` is `OpenAiCompat`'s default: every yoagent 0.28.3
+  +                 // preset that declares a ceiling declares XHigh or Max (xai,
+  +                 // gpt-5.5, gpt-6), so a High here is the default, not a fact
+  +                 // about the model. Say what yoyo knows; only a declared
+  +                 // ceiling may be worded as what the model accepts.
+  +                 let why = if ceiling == ThinkingLevel::High {
+  +                     format!("yoyo has no entry for {model} and sends at most high")
+  +                 } else {
+  +                     format!("{model} accepts up to {ceiling_name}")
+  ... (2 more lines)
+  ✓ edit src/agent_builder.rs (5 → 14 lines) (3m 43s)
+                // `--thinking` sent nothing; OpenRouter takes a top-level
+  -             // `reasoning_effort`. The default ceiling (high) clamps xhigh/max
+  -             // to high, and yoyo says so in one note (`thinking_clamp`, #1382).
+  -             // Upstream ask #1371; delete this line under #1372.
+  +             // `reasoning_effort`. Upstream ask #1371; delete this line under #1372.
+                compat.supports_reasoning_effort = true;
+  +             // #1382 (reopened 2026-12-24): OpenRouter translates `xhigh`/`max`
+  +             // to each model's own supported efforts (its reasoning-tokens
+  ... (9 more lines)
+  ✓ edit src/thinking_clamp.rs (16 → 19 lines) (6m 25s)
+                let over = asked == ThinkingLevel::Max && ceiling != ThinkingLevel::Max
+                    || asked == ThinkingLevel::XHigh && ceiling == ThinkingLevel::High;
+                if over {
+  -                 (
+  -                     ceiling,
+  -                     note(
+  -                         asked,
+  -                         ceiling,
+  ... (13 more lines)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3 && sed … ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 6m 36s (3 ✓)
+
+Claim verified (those two are test code). Now update the unit test in thinking_clamp.rs:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (52 lines) ✓ (51.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3720,3770p src/cli.rs ✓ (4ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 57.3s (2 ✓)
+
+Edit in place (cli.rs is near its size gate, so no added lines):
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|        assert_eq!(n("… ✓ (46ms)
+
+Now docs. Let me read the thinking.md table and the architecture entry tail.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "openrouter\|accepts … ✓ (15ms)
+
+Now file the upstream issue and the watcher, so the comment can name real numbers.
+  ╭─ Turn 24 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1372 --json title,… ✓ (1.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i -A12 "^## Filing Issu… ✓ (462ms)
+  ▶ $ cd ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28.3 && grep… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/u… (19 lines) ✓ (1.2s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/w… (12 lines) ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/Upstream ask #UPSTREAM… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 40.9s (6 ✓)
+
+Now the docs.
+  ╭─ Turn 30 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (26 lines) ✓ (33ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i "s/(a model that rejects … ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "fn is_retriable\|fn is… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 15.3s (3 ✓)
+
+400 is in NON_RETRIABLE_STATUS_CODES (src/prompt_retry.rs:359), so the "no retry" claim holds at yoyo's layer. Now the agent_builder entry:
+  ╭─ Turn 33 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (5 lines) ✓ (25.6s)
+
+Commit message early, then the full test run.
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (55 lines) ✗ (2m 0s)
+    │ Command timed out after 120s
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/test.log… ✓ (2.0s)
+  2 tools completed in 2m 5s (1 ✓, 1 ✗)
+
+While that runs, the positive control: neuter the openrouter override and confirm the rows go red by name, restore in the same command.
+  ╭─ Turn 36 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && until ! kill -0 120338 2>/dev/nu… ✓ (7m 30s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+All 76 test binaries green, no failures. Now the positive control (atomic: mutate, run, restore):
+  ╭─ Turn 37 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (14.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test thinking_max_r… ✓ (1m 6s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/^Tests (new wire rows … ✓ (34ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 40s (3 ✓)
+
+Now the comment on #1382 (citing the commit by title), and a note on #1372, whose done-when row changed:
+  ╭─ Turn 40 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (18 lines) ✓ (2.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Quick check that the residue claim points at real code:
+  ╭─ Turn 41 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -A6 "fn thinking_clamp_n… ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+--thinking max on OpenRouter now goes out as max, and the clamp note no longer claims a model accepts only high when yoyo simply has no entry for it. The full cargo test run (76 test binaries), clippy with -D warnings, fmt --check and tests/harness_logic.sh all pass. Committed as Day 299 (04:32): Send max thinking to OpenRouter as asked, … (Task 1); the body says Fixes #1382 because every done-when row is met.
+
+What changed
+• `src/agent_builder.rs`: the openrouter arm now sets the reasoning ceiling to Max, next to the two existing #1369 overrides. On your exact pair, --thinking max sends "max" and xhigh sends "xhigh", with no note. high and running with no flag send the same body as before. The code comment cites OpenRouter's reasoning-tokens guide and the 358-of-359 LiteLLM measurement. Those sources came from the plan's research; I didn't fetch them again this session.
+• `src/thinking_clamp.rs`: a clamp to the default high ceiling now prints sent as high (yoyo has no entry for <model> and sends at most high). I checked yoagent 0.28.3: every preset that sets a ceiling sets xhigh (xai, gpt-5.5) or max (gpt-6), and the only other places that set it are test code. So a high ceiling always means "no entry", never the model's real limit. A declared xhigh keeps the "accepts up to xhigh" wording. The Anthropic and Gemini notes are unchanged, because they come from real tables.
+• A model that rejects `max` gets an error it can see. 400 is in yoyo's non-retriable codes (src/prompt_retry.rs:359), so the provider's error is shown and nothing quietly retries at a lower level.
+
+Tests
+• The three new wire tests failed on HEAD before the fix.
+• Positive control: I commented out the override line, three wire tests failed by name, and restoring it in the same command made them pass again.
+• Changed tests:
+  • In tests/openrouter_reasoning_request.rs, the old max -> high test is now thinking_max_reaches_openrouter_as_max.
+  • The old openrouter openai/gpt-5.5 max -> high test in tests/thinking_max_request.rs was replaced, because it was pinning the bug.
+  • One assertion in src/cli.rs was edited in place, since that file is near its size gate.
+• New tests: the remaining clamp is checked with --provider openai --model house-reasoner, which still sends high and prints the new note.
+
+Filed and posted
+• #1393 (label upstream): ask yoagent's openrouter() to default to Max. It replaces the "leave it at high" line in #1371.
+• #1394: a ticket to delete yoyo's override once yoagent ships #1393.
+• A comment on #1382 with each done-when row checked by test name, the decision with its numbers, and "close once [commit title] is on main".
+• A note on #1372 that the max -> high test it names now expects max.
+• Docs: docs/src/configuration/thinking.md, plus dated entries in the architecture notes for thinking_clamp.rs and agent_builder.rs, with the old false claim kept and marked as superseded.
+
+Left for next session: AgentConfig::thinking_clamp_notes (src/agent_builder.rs:2245) returns early unless the level is xhigh or max. So --thinking off followed by /provider openrouter prints nothing, while starting with the same pair prints the "no reasoning field" note. It's listed as leftover work on #1382.
+
+  (interrupted)
