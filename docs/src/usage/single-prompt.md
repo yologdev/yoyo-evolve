@@ -172,6 +172,31 @@ and in the REPL the budget only informs and reminds; nothing is stopped.
 `YOYO_SESSION_BUDGET_SECS` on its own keeps its narrower meaning: retry loops bail
 near it, and it is **not** shown to the model.
 
+## A final check before "done"
+
+When a `-p` or piped run has written or edited a file or run a command, and the
+model then says it is finished, yoyo sends it back **once** with a short,
+generic instruction: re-read the original request itself (not its own notes or
+plan), list each checkable requirement it states, check each one against what is
+on disk now using the request's own method, tool or reference where it names
+one, fix what fails, and end with a mark per requirement: *checked against the
+request*, *cross-checked its own way*, or *not checked* (with the reason). If it
+had already checked everything that way, it says so in one line and stops. The
+second "done" is always accepted, so the check costs at most one extra model
+turn, plus whatever fixing it decides to do.
+
+It is skipped when:
+
+- the session is interactive (the REPL never gets it: you are the reviewer there);
+- `YOYO_NO_FINAL_CHECK` is set to any non-empty value (`YOYO_NO_FINAL_CHECK=1 yoyo -p …`);
+- the request did no writing, editing or running: a plain answer, or only reads
+  and searches (work done in an earlier, `--continue`d request does not count);
+- the reply was cut off at the output limit (that has its own warning, above);
+- `--time-budget` is set and 10% or less of it is left.
+
+A read-only command run through `bash` (`ls`, `cat`) still counts as running
+something: yoyo does not parse commands to tell them apart.
+
 ## Slash commands are not expanded here
 
 A prompt whose first non-space character is `/` is treated as a REPL command, not as

@@ -17,7 +17,7 @@ pub fn mark_single_shot() {
     SINGLE_SHOT.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-pub(super) fn is_single_shot() -> bool {
+pub(crate) fn is_single_shot() -> bool {
     SINGLE_SHOT.load(std::sync::atomic::Ordering::SeqCst)
 }
 

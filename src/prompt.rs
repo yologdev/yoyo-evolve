@@ -14,7 +14,7 @@ use crate::session::{ChangeKind, SessionChanges};
 
 #[cfg(test)]
 mod cancel_mid_tool_tests;
-mod interrupt;
+pub(crate) mod interrupt;
 mod loopback_refused;
 pub(crate) mod network_error_summary;
 mod output_limit;
@@ -37,6 +37,7 @@ pub use output_limit::{
 };
 pub use sigterm::mark_json_envelope;
 mod stream_aborted_text;
+mod stream_cancelled_tool;
 mod stream_external_servers;
 #[cfg(test)]
 mod stream_json_retry_tests;
@@ -2071,7 +2072,7 @@ async fn handle_stream_json_events(
                 // the wire contract. Serialize a reference so we keep ownership for the
                 // bookkeeping match below (AgentEvent's serde shape is the source of truth).
                 aborted_text.observe(&event);
-                emit_agent_event(&aborted_text.fill(&event));
+                emit_agent_event(&stream_cancelled_tool::restore(&aborted_text.fill(&event))); // #1401: `Cancelled`, not an extension's withhold
                 match &event {
                     AgentEvent::ToolExecutionStart { tool_call_id, tool_name, args } => {
                         // #786: record write_file / edit_file through the same

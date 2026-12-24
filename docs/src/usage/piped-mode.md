@@ -188,6 +188,14 @@ yoyo                              # interactive REPL
 ```
 
 
+## A final check before "done"
+
+Piped runs get the same one-time final check as `-p` runs: after a run that
+wrote, edited or ran something, the model is sent back once to re-check the
+request requirement by requirement. See
+[Single-Prompt Mode](single-prompt.md#a-final-check-before-done) for when it is
+skipped; `YOYO_NO_FINAL_CHECK=1` turns it off.
+
 ## Saving the session
 
 Add `--save-session <path>` to write the run's session to `<path>` when it ends (even after a failed turn), in the format `/save` writes: `echo "fix the test" | yoyo --save-session run.json`. A missing parent directory or unwritable path exits non-zero with `error: --save-session: could not write <path>: <reason>`.

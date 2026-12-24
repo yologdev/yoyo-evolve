@@ -14,6 +14,7 @@ use yoagent::provider::{
 };
 use yoagent::tools::SharedStateTool;
 
+pub(crate) mod final_check;
 pub(crate) mod transient_5xx;
 use yoagent::*;
 
@@ -1818,6 +1819,12 @@ impl AgentConfig {
             agent =
                 agent.with_extension(yoagent::extension::ClonedHooks::new("time-budget", hooks));
         }
+        // #1401: one requirement-by-requirement check before a -p/piped "done".
+        let final_check = final_check::FinalCheckHooks::new();
+        agent = agent.with_extension(yoagent::extension::ClonedHooks::new(
+            final_check::EXTENSION_NAME,
+            final_check,
+        ));
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).
         crate::prompt::note_max_turns_source(self.max_turns.is_some());
