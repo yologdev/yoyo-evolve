@@ -1,0 +1,97 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; grep … ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p src/format/notify_…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 887,960p src/commands_con…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p src/format/notify_… (6ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 887,960p src/commands_con… (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 786,826p src/commands_con… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1330,1360p src/config.rs;… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 850,920p src/commands_con… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn notify_enabled" -B5 … ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 37.9s (7 ✓)
+
+Now implement the override in notify_wait.rs.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (105 lines) ✓ (12ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "mod notify_wait\|pub us… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (23 lines) ✓ (11.4s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1399 --comments 2>… ✓ (520ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1399 --comments 2>… ✓ (539ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (54 lines) ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (115 lines) ✓ (35.2s)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 42s (7 ✓)
+
+Now the positive control, atomic mutate→run→restore:
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/comma… (9 lines) ✓ (1m 11s)
+
+Control holds both ways. Now docs, then write the commit message and run the full gates.
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (15ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (66 lines) ✓ (23.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✓ (7m 53s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 590 cargo test 2>&1 | gr… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18m 49s (3 ✓, 1 ✗)
+
+The full test run reported no test result line with a failure (the second command was only a pass-count recount, and it hit the timeout). Committing.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "NEUTERED POSITIVE" src… ✓ (26ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+/config set notify_osc now takes effect in the running session, starting with the next notification. Committed as c35d5995a with Fixes #1399. Clippy (-D warnings) and cargo fmt -- --check are clean, and the full cargo test run had no failures. My second run, meant only to count the passes, hit the 600s timeout, so I don't have a total.
+
+What changed
+• `src/format/notify_wait.rs`: a new override, set by set_notify_osc_override(bool). osc9_enabled() checks it before the value read at start-up. In tests it also comes before the test stand-in, so tests get the same order of precedence as production. In tests the override is stored per thread, so tests can't leak into each other. osc9_enabled() is the only place the notification path reads notify_osc, so both the "waiting for you" notifications and the end-of-turn one follow the override. If you never use /config set, nothing changes.
+• `src/commands_config.rs`: apply_config_to_runtime now handles notify_osc. It parses the value with config::config_flag, the same function the config file goes through, so true/on/yes/1 and false/off/no/0 all work. An unrecognised value changes nothing rather than counting as "off". handle_config_set is now a thin wrapper over handle_config_set_with(.., write), so a test can run the real path into a temp file.
+• Docs: I replaced the "takes effect the next time yoyo starts" sentence in docs/src/usage/repl.md, and added dated entries to both architecture files, marking the old "next start" limit as superseded.
+• No line of src/cli.rs changed.
+
+Tests, each on its own thread:
+• `config_set_notify_osc_true_sends_exactly_one_osc9_this_session`: start-up value off, then /config set notify_osc true through the full path (parse, validate, write to a temp file, apply), then one wait. It asserts the exact list holds one sequence.
+• `config_set_notify_osc_false_over_a_true_file_sends_none`: start-up value on, then false and off each send zero.
+• Positive control: I disabled the new setter call, with the marker, in one mutate→run→restore command. Both tests failed, then passed after the restore, and no marker is left in src.
+• One caveat: if --no-notify / YOYO_NO_NOTIFY is set in the test process, the first test expects zero sequences, because that switch turns OSC 9 off too.
+
+ycareerstrategy's patch on #1399: I read it hunk by hunk but didn't run it. I took the override shape and the handle_config_set_with seam, and the commit body credits both. I left out its value == "true" arm, which only works because the caller hands it the canonical value; mine parses the value itself. I also left out its widening of osc9_enabled and send_desktop_or_osc to pub(crate), since my tests don't need it. The end-of-turn notification isn't tested through /config set here. It reads the same osc9_enabled(), which the existing end-of-turn test covers. There is still no --notify-osc flag, which #1399 didn't ask for.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 21 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | grep -c "… ✓ (9ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff --name-only HEAD~1 HEAD ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.5s (2 ✓)
+
+I re-read the task and checked each requirement against the commit on disk (c35d5995a). Everything holds and nothing needed fixing.
+
+• Override in `notify_wait.rs`: checked against the request. It is an AtomicU8 using 0 for unset, 1 for false and 2 for true. It has a setter, and notify_osc_override() -> Option<bool>. osc9_enabled() consults it before the start-up value in both the test branch and the real branch.
+• The `notify_osc` arm in `apply_config_to_runtime`: checked. It parses with config::config_flag, the function parse_notify_osc_from_config itself calls, so it accepts the same true/false/on/off values.
+• No line of `src/cli.rs`: checked with git diff --name-only HEAD~1 HEAD, which lists six files, none of them cli.rs. A first grep said otherwise, but only because the commit message mentions src/cli.rs.
+• Test that `/config set notify_osc true` sends exactly one OSC 9: checked. It runs the real path (parse, validate, write to a temp file, apply) and then notify_waiting_for_user, and compares the whole list of sent sequences against a list of exactly one. One condition: if --no-notify or YOYO_NO_NOTIFY is set in the test process, it expects zero, because that switch turns OSC 9 off too.
+• Near-miss test: checked. With the start-up value true, typing false and typing off each send zero sequences.
+• No leaks between tests: checked. Each test runs on its own thread, and the override and stand-ins are per-thread in tests.
+• No writes to the real user config: checked. The tests write only through write_config_value_to into a temp directory.
+• Positive control: I disabled the setter call, ran the tests and restored it in one command. Both tests failed, then passed after the restore, and no marker is left in src.
+• Docs: checked. docs/src/usage/repl.md:274 now describes the live behaviour, and both docs/architecture files have a new dated entry at the end.
+• Commit message: checked. It says Fixes #1399 and the title ends in (Task 2). The body credits ycareerstrategy by name for the two parts I took (the override shape and the test seam). It names the two I declined, with reasons, and says its test results are its own.
+• Gates: cargo clippy --all-targets -- -D warnings and cargo fmt -- --check are clean. In the full cargo test run, no result line reported a failure. A second run, only to total the passes, hit the 600s timeout, so I don't have a pass count.
+
+The end-of-turn notification is not tested through /config set. It uses the same osc9_enabled() check, which the existing end-of-turn test covers.
+  watch: no files changed this turn — skipping
