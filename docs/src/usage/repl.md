@@ -271,7 +271,7 @@ yoyo instead writes the notification to the terminal as an **OSC 9** escape sequ
 - Same switches and thresholds as the desktop notification: `--no-notify` / `YOYO_NO_NOTIFY` turn it off too, it fires after 10 seconds, and only when stdin and stderr are both terminals. It also needs stdout to be a terminal that is not carrying a `yoyo -p` / `--output-format json` reply; when any of these is not so, yoyo uses the spawned notifier instead, as if `notify_osc` were off. The sequence is written to stderr, never stdout, so a piped reply never carries it.
 - The message is cleaned first: control characters are removed, whitespace collapses, it is cut to 200 bytes, and a message that starts with `<digits>;` gets a `yoyo: ` prefix so ConEmu and Windows Terminal do not read it as a progress command (`OSC 9;4`).
 - **tmux and screen:** yoyo does not wrap the sequence for passthrough, so inside tmux it does not reach the outer terminal (that needs tmux's `allow-passthrough` plus DCS wrapping, which yoyo does not do).
-- There is no command-line flag; set it in the config file or with `/config set notify_osc true` (read at start-up, so it takes effect the next time yoyo starts). A project's `.yoyo.toml` sets it only after you trust the folder.
+- There is no command-line flag; set it in the config file or with `/config set notify_osc true`, which also takes effect in the running session from the next notification on (`/config set notify_osc false` or `off` turns it off the same way). A project's `.yoyo.toml` sets it only after you trust the folder; a value you type with `/config set` applies to the running session either way, since you typed it.
 
 ## Inline @file mentions
 

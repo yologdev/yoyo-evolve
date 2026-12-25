@@ -761,6 +761,23 @@ fn strip_one_quote_layer(value: &str) -> String {
 /// live `AgentConfig` so the change takes effect immediately within the
 /// current session.
 pub fn handle_config_set(input: &str, agent_config: &mut crate::AgentConfig, agent: &mut Agent) {
+    handle_config_set_with(
+        input,
+        agent_config,
+        agent,
+        crate::config::write_config_value,
+    );
+}
+
+/// [`handle_config_set`] with the file write as a parameter, so a test can
+/// drive the whole path (parse, validate, write, apply) into a temp file
+/// without `set_current_dir` (#780, #1399).
+pub(crate) fn handle_config_set_with(
+    input: &str,
+    agent_config: &mut crate::AgentConfig,
+    agent: &mut Agent,
+    write: impl FnOnce(&str, &str, bool) -> Result<std::path::PathBuf, String>,
+) {
     let (key, value, is_global) = match parse_config_set_args(input) {
         Ok(parsed) => parsed,
         Err(msg) => {
@@ -785,7 +802,7 @@ pub fn handle_config_set(input: &str, agent_config: &mut crate::AgentConfig, age
     // blinds the shadow guard to the inverse direction (#735).
     let before_write = existing_config_paths();
     let project_local = !is_global;
-    match crate::config::write_config_value(&key, &canonical, project_local) {
+    match write(&key, &canonical, project_local) {
         Ok(path) => {
             println!(
                 "{GREEN}  ✓ Set {key} = {canonical} in {}{RESET}",
@@ -893,6 +910,18 @@ fn apply_config_to_runtime(
         "max_turns" => {
             if let Ok(n) = value.parse::<usize>() {
                 agent_config.max_turns = Some(n);
+            }
+        }
+        // #1399: the start-up read is a snapshot, so the live value goes to an
+        // override the notifier consults first. Parsed by the file's own
+        // `config_flag`; a value it doesn't recognise (both defaults disagree)
+        // leaves the session as it was rather than guessing "off".
+        "notify_osc" => {
+            let map =
+                std::collections::HashMap::from([(key.to_string(), value.to_ascii_lowercase())]);
+            let on = crate::config::config_flag(&map, key, true);
+            if on == crate::config::config_flag(&map, key, false) {
+                crate::format::notify_wait::set_notify_osc_override(on);
             }
         }
         _ => {}

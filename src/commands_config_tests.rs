@@ -906,3 +906,100 @@ fn config_set_thinking_records_the_ask_so_openrouter_says_off_asked() {
     // Near-miss: another key applied at runtime asks no thinking level.
     assert_eq!(run("max_turns", "5"), (vec![], false));
 }
+
+/// #1399: drive the real `/config set` path (parse, validate, write into a
+/// temp file, `apply_config_to_runtime`) with the start-up `notify_osc` value
+/// `file_value`, then one wait. Returns the OSC 9 sequences that wait sent.
+/// On its own thread: the override, the stand-ins and the sent record are
+/// thread-local in a test binary, so nothing leaks into another test.
+fn config_set_notify_osc_then_wait(file_value: bool, typed: &'static str) -> Vec<String> {
+    std::thread::spawn(move || {
+        use crate::format::notify_wait as nw;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, format!("notify_osc = {file_value}\n")).unwrap();
+        let mut cfg = crate::AgentConfig {
+            model: "claude-opus-5-5".to_string(),
+            api_key: "test-key".to_string(),
+            provider: "anthropic".to_string(),
+            base_url: None,
+            skills: yoagent::skills::SkillSet::empty(),
+            system_prompt: "Test.".to_string(),
+            thinking: ThinkingLevel::Off,
+            max_tokens: None,
+            temperature: None,
+            max_turns: None,
+            auto_approve: true,
+            auto_commit: false,
+            permissions: crate::cli::PermissionConfig::default(),
+            dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+            context_strategy: crate::cli::ContextStrategy::default(),
+            context_window: None,
+            shell_hooks: vec![],
+            fallback_provider: None,
+            fallback_model: None,
+            auto_watch: true,
+            allowed_tools: vec![],
+            disallowed_tools: vec![],
+            no_tools: false,
+            lite: false,
+            bash_cwd: None,
+        };
+        let mut agent = cfg.build_agent();
+        // The start-up snapshot, as the file said it.
+        nw::set_osc_standin(file_value);
+        nw::set_terminal_standin(true);
+        let p = path.clone();
+        handle_config_set_with(
+            &format!("/config set notify_osc {typed}"),
+            &mut cfg,
+            &mut agent,
+            move |k, v, _| crate::config::write_config_value_to(k, v, &p),
+        );
+        // The write really happened (the file is the container, #1399's
+        // complaint was that it was the only thing that changed).
+        let written = std::fs::read_to_string(&path).unwrap();
+        let want = if crate::config::config_flag(
+            &std::collections::HashMap::from([("k".to_string(), typed.to_string())]),
+            "k",
+            false,
+        ) {
+            "notify_osc = true"
+        } else {
+            "notify_osc = false"
+        };
+        assert!(written.contains(want), "{written:?}");
+        nw::take_osc_sent();
+        nw::backdate_turn_start(std::time::Duration::from_secs(60));
+        nw::notify_waiting_for_user("Which branch?");
+        nw::take_fired_waits();
+        nw::take_osc_sent()
+    })
+    .join()
+    .unwrap()
+}
+
+#[test]
+fn config_set_notify_osc_true_sends_exactly_one_osc9_this_session() {
+    // Start-up value off; the user types it on mid-session.
+    let sent = config_set_notify_osc_then_wait(false, "true");
+    // `--no-notify` / YOYO_NO_NOTIFY is a process-wide switch another test
+    // may have set; it turns OSC 9 off too, by design.
+    if crate::format::notify_enabled() {
+        assert_eq!(
+            sent,
+            vec!["\x1b]9;yoyo is waiting: Which branch?\x1b\\".to_string()]
+        );
+    } else {
+        assert!(sent.is_empty(), "{sent:?}");
+    }
+}
+
+#[test]
+fn config_set_notify_osc_false_over_a_true_file_sends_none() {
+    // Near-miss: start-up value on; typed `false` or `off` turns it off now.
+    for typed in ["false", "off"] {
+        let sent = config_set_notify_osc_then_wait(true, typed);
+        assert!(sent.is_empty(), "{typed}: {sent:?}");
+    }
+}

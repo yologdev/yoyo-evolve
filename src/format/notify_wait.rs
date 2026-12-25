@@ -128,16 +128,56 @@ pub(crate) fn osc9_sequence(message: &str) -> String {
     format!("\x1b]9;{body}\x1b\\")
 }
 
-/// Whether OSC 9 goes out: `notify_osc = true` in the loaded (trust-filtered)
-/// config, a human at the terminal (the waits' own check), and, as #1308's
-/// body asks, stdout a terminal that is not reserved for a `-p`/json payload.
+/// #1399: `/config set notify_osc <v>` in the running session. 0 = never
+/// set (the start-up snapshot decides), 1 = false, 2 = true. Production:
+/// process-wide; tests: per-thread, so parallel tests cannot see each other's.
+#[cfg(not(test))]
+static NOTIFY_OSC_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(test)]
+thread_local! {
+    static NOTIFY_OSC_OVERRIDE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Record a live `notify_osc` value; it outranks the start-up config
+/// snapshot for every later notification in this process.
+pub(crate) fn set_notify_osc_override(on: bool) {
+    let v = if on { 2 } else { 1 };
+    #[cfg(not(test))]
+    NOTIFY_OSC_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    NOTIFY_OSC_OVERRIDE.with(|c| c.set(v));
+}
+
+/// The live `notify_osc` value, if `/config set` gave one this session.
+fn notify_osc_override() -> Option<bool> {
+    #[cfg(not(test))]
+    let v = NOTIFY_OSC_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let v = NOTIFY_OSC_OVERRIDE.with(|c| c.get());
+    match v {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether OSC 9 goes out: `notify_osc` on (a live `/config set` value
+/// first, #1399, else the loaded, trust-filtered config), a human at the
+/// terminal (the waits' own check), and, as #1308's body asks, stdout a
+/// terminal that is not reserved for a `-p`/json payload.
 fn osc9_enabled() -> bool {
+    // The stand-in replaces only the start-up snapshot: the live value
+    // outranks it here exactly as it outranks the snapshot below.
     #[cfg(test)]
     if let Some(on) = OSC_STANDIN.with(|c| c.get()) {
+        let on = notify_osc_override().unwrap_or(on);
         return osc9_allowed(on, human_at_terminal(), super::stdout_reserved(), true);
     }
     osc9_allowed(
-        crate::config::parse_notify_osc_from_config(&crate::repl::effective_file_config()),
+        notify_osc_override().unwrap_or_else(|| {
+            crate::config::parse_notify_osc_from_config(&crate::repl::effective_file_config())
+        }),
         human_at_terminal(),
         super::stdout_reserved(),
         std::io::IsTerminal::is_terminal(&std::io::stdout()),
