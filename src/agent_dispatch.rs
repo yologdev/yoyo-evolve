@@ -576,6 +576,7 @@ pub(crate) fn build_worker_agent(config: &AgentConfig) -> yoagent::agent::Agent 
 const NAMED_AGENT_FLAVOR: crate::tools::DispatchFlavor = crate::tools::DispatchFlavor {
     name: AGENT_TOOL_NAME,
     description: "A named agent from an agent file.",
+    max_turns: crate::tools::SUB_AGENT_MAX_TURNS,
 };
 
 /// One child for one def, assembled from the same pieces `sub_agent` uses:

@@ -33,6 +33,10 @@
 //! Trigger, the final check's: `-p`/piped, the current request used a work
 //! tool, and time allows: skipped when 25% or less of `--time-budget` is left,
 //! and the child gets at most half of what is left. Off: `YOYO_NO_REVIEW=1`.
+//!
+//! The child is `tools::build_review_agent_tool`: the `explore_agent` child
+//! with its own turn cap, [`REVIEWER_MAX_TURNS`]. A missing verdict prints
+//! [`missing_verdict_note`]: the child's stop line, turns and last lines.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,6 +62,19 @@ const MIN_TIME_LEFT_FRACTION: f64 = 0.25;
 
 /// The tools whose `path` argument names a file the run wrote.
 const WRITE_TOOLS: &[&str] = &["write_file", "edit_file", "rename_symbol"];
+
+/// The reviewer child's turn cap. `explore_agent` has 25
+/// (`tools::SUB_AGENT_MAX_TURNS`); the owner's by-hand reviewer runs on
+/// #1402, which never lost a verdict (12/12), ran top-level with
+/// `--max-turns 40`. A child stopped by its cap ends on yoagent's
+/// `[Agent stopped: …]` line, never on a verdict (see `review_tests.rs`).
+pub(crate) const REVIEWER_MAX_TURNS: usize = 40;
+
+/// How many of the child's last non-empty lines a missing verdict shows.
+const MISSING_TAIL_LINES: usize = 5;
+
+/// Each shown line is cut to this many characters (not bytes).
+const MISSING_LINE_MAX_CHARS: usize = 200;
 
 /// The verdict lines the child must end with.
 const PASS_LINE: &str = "VERDICT: PASS";
@@ -185,6 +202,61 @@ pub(crate) fn parse_verdict(text: &str) -> Verdict {
     }
 }
 
+/// The stderr note for [`Verdict::Missing`]: why the child stopped, how many
+/// turns it took, and its last lines, so the next missing verdict can be
+/// diagnosed (#1402, the owner's ask 1). `turns` is the child's own count
+/// (`SessionStats::turns` from the tool result), `None` when it reported none.
+/// Every shown line is sanitized for the terminal and cut on a char boundary.
+pub(crate) fn missing_verdict_note(text: &str, turns: Option<u32>) -> String {
+    let body = text
+        .strip_prefix(crate::tool_wrappers::SUB_AGENT_OUTPUT_HEADER)
+        .unwrap_or(text);
+    let lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
+    let stop = match lines.last() {
+        Some(l)
+            if l.trim()
+                .starts_with(yoagent::agent_loop::AGENT_STOPPED_PREFIX) =>
+        {
+            crate::cli::sanitize_for_display(l.trim())
+        }
+        _ => "ended normally (no stop marker)".to_string(),
+    };
+    let turns = match turns {
+        Some(n) => format!("{n} (cap {REVIEWER_MAX_TURNS})"),
+        None => "not reported".to_string(),
+    };
+    let mut out = format!(
+        "review gave no verdict; the answer stands unreviewed\n  \
+         reviewer stop: {stop}\n  reviewer turns: {turns}\n  reviewer's last lines:"
+    );
+    if lines.is_empty() {
+        out.push_str(" (none: it wrote no text)");
+    }
+    for line in &lines[lines.len().saturating_sub(MISSING_TAIL_LINES)..] {
+        let shown = crate::cli::sanitize_for_display(line.trim_end());
+        let mut cut: String = shown.chars().take(MISSING_LINE_MAX_CHARS).collect();
+        if cut.len() < shown.len() {
+            cut.push('…');
+        }
+        out.push_str("\n    | ");
+        out.push_str(&cut);
+    }
+    out
+}
+
+/// The child's text blocks, joined the way the verdict is read from them.
+pub(crate) fn result_text(result: &yoagent::types::ToolResult) -> String {
+    result
+        .content
+        .iter()
+        .filter_map(|c| match c {
+            Content::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The continuation a `FAIL` sends back to the run.
 pub(crate) fn findings_message(findings: &str) -> String {
     let findings = if findings.trim().is_empty() {
@@ -290,7 +362,7 @@ pub(crate) struct ReviewExtension {
 
 impl ReviewExtension {
     /// `child` must be read-only by construction and carry neither this
-    /// extension nor the final check (`build_explore_agent_tool` does neither).
+    /// extension nor the final check (`build_review_agent_tool` does neither).
     pub(crate) fn new(child: Box<dyn AgentTool>) -> Self {
         Self {
             child: Arc::from(child),
@@ -374,15 +446,7 @@ impl ReviewHooks {
         // `-p --output-format json`), the same record an `explore_agent` call
         // makes; `usage`/`cost_usd` stay the run's own, as for every child.
         crate::prompt::record_sub_agent_spend("yoyo-review", &result);
-        let text = result
-            .content
-            .iter()
-            .filter_map(|c| match c {
-                Content::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = result_text(&result);
         match parse_verdict(&text) {
             Verdict::Pass => {
                 note("review: PASS");
@@ -393,7 +457,8 @@ impl ReviewHooks {
                 StopDecision::Continue(findings_message(&findings))
             }
             Verdict::Missing => {
-                note("review gave no verdict; the answer stands unreviewed");
+                let turns = yoagent::SessionStats::from_sub_agent_result(&result).map(|s| s.turns);
+                note(&missing_verdict_note(&text, turns));
                 StopDecision::Accept
             }
         }

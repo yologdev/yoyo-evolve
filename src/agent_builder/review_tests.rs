@@ -525,3 +525,250 @@ async fn a_run_with_no_work_is_not_reviewed() {
     let (_, tasks) = run(vec![MockResponse::Text("4".into())], "VERDICT: FAIL", false).await;
     assert!(tasks.is_empty());
 }
+
+// --- the real child path (#1402: 3 of 25 owner runs had no verdict) -------
+
+/// An `AgentConfig` with nothing configured, for dressing the real child.
+fn child_config() -> crate::agent_builder::AgentConfig {
+    crate::agent_builder::AgentConfig {
+        model: "mock".to_string(),
+        api_key: "test-key".to_string(),
+        provider: "mock".to_string(),
+        base_url: None,
+        skills: yoagent::skills::SkillSet::empty(),
+        system_prompt: "Test prompt.".to_string(),
+        thinking: yoagent::ThinkingLevel::Off,
+        max_tokens: None,
+        temperature: None,
+        max_turns: None,
+        auto_approve: true,
+        auto_commit: false,
+        permissions: crate::cli::PermissionConfig::default(),
+        dir_restrictions: crate::cli::DirectoryRestrictions::default(),
+        context_strategy: crate::cli::ContextStrategy::default(),
+        context_window: None,
+        shell_hooks: vec![],
+        fallback_provider: None,
+        fallback_model: None,
+        auto_watch: false,
+        allowed_tools: vec![],
+        disallowed_tools: vec![],
+        no_tools: false,
+        lite: false,
+        bash_cwd: None,
+        appended_prompt: None,
+    }
+}
+
+/// The mock's answer, with each tool-calling turn also carrying this text
+/// in front of its calls (MockProvider has no text-plus-call response).
+struct Narrating {
+    inner: MockProvider,
+    say: Option<&'static str>,
+}
+
+#[async_trait::async_trait]
+impl yoagent::provider::StreamProvider for Narrating {
+    async fn stream(
+        &self,
+        config: yoagent::provider::StreamConfig,
+        tx: tokio::sync::mpsc::UnboundedSender<yoagent::provider::StreamEvent>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Message, yoagent::provider::ProviderError> {
+        let mut message = self.inner.stream(config, tx, cancel).await?;
+        if let (
+            Some(say),
+            Message::Assistant {
+                content,
+                stop_reason: StopReason::ToolUse,
+                ..
+            },
+        ) = (self.say, &mut message)
+        {
+            content.insert(0, Content::Text { text: say.into() });
+        }
+        Ok(message)
+    }
+}
+
+/// `checks` tool-calling turns (each a different command, so loop detection
+/// stays out of it), then the reviewer's final message ending on a verdict.
+fn reviewer_script(checks: usize) -> Vec<MockResponse> {
+    let mut script: Vec<MockResponse> = (0..checks)
+        .map(|i| {
+            call(
+                "bash",
+                serde_json::json!({ "command": format!("check {i}") }),
+            )
+        })
+        .collect();
+    script.push(MockResponse::Text(
+        "1. out.txt says hi: ran cat, saw hi\nVERDICT: PASS".into(),
+    ));
+    script
+}
+
+/// The reviewer's child as production builds it: `tools::dress_sub_agent`
+/// with `REVIEW_AGENT_FLAVOR` (the turn cap under test), inside the two
+/// wrappers `dispatch_tool_with_fallback` puts around it. Only the provider
+/// is the mock's. `cap` overrides the flavor's turn cap for the control row.
+async fn run_real_child(
+    checks: usize,
+    say: Option<&'static str>,
+    cap: Option<usize>,
+) -> yoagent::types::ToolResult {
+    let mut flavor = crate::tools::REVIEW_AGENT_FLAVOR;
+    if let Some(cap) = cap {
+        flavor.max_turns = cap;
+    }
+    let provider = Narrating {
+        inner: MockProvider::new(reviewer_script(checks)),
+        say,
+    };
+    let child = crate::tools::dress_sub_agent(
+        yoagent::SubAgentTool::from_provider(flavor.name, Arc::new(provider), ModelConfig::mock()),
+        &child_config(),
+        "mock",
+        "mock",
+        vec![Arc::new(Noop("bash")) as Arc<dyn AgentTool>],
+        &yoagent::SharedState::new(),
+        &flavor,
+    )
+    .with_api_key("test-key");
+    let child = crate::tool_wrappers::SubAgentOutputMarkerTool::new(Box::new(
+        crate::tool_wrappers::DiagnosticSubAgentTool::new(Box::new(child), "mock"),
+    ));
+    let task = reviewer_task(
+        "make out.txt say hi",
+        &ReviewInput {
+            cwd: "/w".into(),
+            written: vec!["out.txt".into()],
+        },
+    );
+    child
+        .execute(
+            serde_json::json!({ "task": task }),
+            ToolContext::new("review-1", "explore_agent"),
+        )
+        .await
+        .expect("the child run itself succeeds")
+}
+
+fn child_turns(result: &yoagent::types::ToolResult) -> Option<u32> {
+    yoagent::SessionStats::from_sub_agent_result(result).map(|s| s.turns)
+}
+
+/// The mechanism, reproduced through the real child: a reviewer still
+/// checking at its turn cap returns its last text plus yoagent's
+/// `[Agent stopped: …]` line, and the verdict reader sees no verdict. 30
+/// checks overran the old explore cap of 25, in both shapes: tool-only
+/// turns, and turns that narrate before each call.
+#[tokio::test]
+async fn a_reviewer_stopped_by_the_old_cap_has_no_verdict() {
+    for say in [None, Some("Checking the next requirement.")] {
+        let result = run_real_child(30, say, Some(crate::tools::SUB_AGENT_MAX_TURNS)).await;
+        let text = result_text(&result);
+        assert_eq!(parse_verdict(&text), Verdict::Missing, "{say:?}: {text}");
+        let last = text.lines().rfind(|l| !l.trim().is_empty()).unwrap();
+        assert!(
+            last.starts_with(yoagent::agent_loop::AGENT_STOPPED_PREFIX),
+            "{say:?}: the last line is the stop marker: {last}"
+        );
+        assert_eq!(child_turns(&result), Some(25), "{say:?}");
+    }
+}
+
+/// The fix: the reviewer child's own cap (40, the owner's measured by-hand
+/// setting) lets the same 30-check review reach its verdict.
+#[tokio::test]
+async fn the_reviewer_cap_lets_a_30_check_review_reach_its_verdict() {
+    assert_eq!(
+        crate::tools::REVIEW_AGENT_FLAVOR.max_turns,
+        REVIEWER_MAX_TURNS
+    );
+    for say in [None, Some("Checking the next requirement.")] {
+        let result = run_real_child(30, say, None).await;
+        let text = result_text(&result);
+        assert_eq!(parse_verdict(&text), Verdict::Pass, "{say:?}: {text}");
+        assert_eq!(child_turns(&result), Some(31), "{say:?}");
+    }
+}
+
+/// Past even the new cap, the verdict is still missing, and the note now
+/// says why: the stop marker, the turn count and the last lines.
+#[tokio::test]
+async fn past_the_new_cap_the_note_carries_the_diagnosis() {
+    let result = run_real_child(50, Some("Checking requirement 7 of 9."), None).await;
+    let text = result_text(&result);
+    assert_eq!(parse_verdict(&text), Verdict::Missing);
+    let note = missing_verdict_note(&text, child_turns(&result));
+    assert!(
+        note.starts_with("review gave no verdict; the answer stands unreviewed"),
+        "{note}"
+    );
+    assert!(
+        note.contains(&format!(
+            "reviewer stop: {} Max turns reached ({REVIEWER_MAX_TURNS}/{REVIEWER_MAX_TURNS})]",
+            yoagent::agent_loop::AGENT_STOPPED_PREFIX
+        )),
+        "{note}"
+    );
+    assert!(
+        note.contains(&format!(
+            "reviewer turns: {REVIEWER_MAX_TURNS} (cap {REVIEWER_MAX_TURNS})"
+        )),
+        "{note}"
+    );
+    assert!(
+        note.contains("\n    | Checking requirement 7 of 9."),
+        "{note}"
+    );
+}
+
+#[test]
+fn missing_verdict_note_table() {
+    // Ended normally, verdict mid-text: says so, and shows only the last 5.
+    let text = "a\n\nb\nc\nd\ne\nVERDICT: PASS (mostly)\n";
+    let note = missing_verdict_note(text, Some(3));
+    assert_eq!(
+        note,
+        "review gave no verdict; the answer stands unreviewed\n  \
+         reviewer stop: ended normally (no stop marker)\n  \
+         reviewer turns: 3 (cap 40)\n  reviewer's last lines:\n    \
+         | b\n    | c\n    | d\n    | e\n    | VERDICT: PASS (mostly)",
+    );
+    // No text, no stats.
+    let note = missing_verdict_note("", None);
+    assert!(note.contains("reviewer turns: not reported"), "{note}");
+    assert!(note.contains("(none: it wrote no text)"), "{note}");
+    // Control characters are escaped; a long multi-byte line is cut on a
+    // char boundary, never a byte index.
+    let long = "✓".repeat(500);
+    let note = missing_verdict_note(&format!("\x1b[31mred\n{long}"), Some(1));
+    assert!(note.contains("| \\x1b[31mred"), "{note}");
+    assert!(
+        note.contains(&format!("| {}…", "✓".repeat(MISSING_LINE_MAX_CHARS))),
+        "{note}"
+    );
+}
+
+/// The extension is wired to the reviewer's child, not the plain
+/// `explore_agent` child (which keeps the 25-turn cap). A source check: the
+/// tests above dress the child the way `build_review_agent_tool` does, but
+/// only this line says production uses it.
+#[test]
+fn the_review_extension_gets_the_review_child() {
+    let src = include_str!("../agent_builder.rs");
+    let at = src
+        .find("agent.with_extension(review::ReviewExtension::new(child))")
+        .expect("the review extension is attached");
+    let before = &src[..at];
+    let child_line = before
+        .rfind("let child = ")
+        .map(|i| &before[i..])
+        .expect("the child is built just above");
+    assert!(
+        child_line.contains("build_review_agent_tool("),
+        "{child_line}"
+    );
+}

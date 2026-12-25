@@ -2075,6 +2075,24 @@ pub(crate) fn build_explore_agent_tool(
     config: &AgentConfig,
     shared_state: &SharedState,
 ) -> Box<dyn AgentTool> {
+    build_read_only_dispatch_tool(config, shared_state, &EXPLORE_AGENT_FLAVOR)
+}
+
+/// The #1402 reviewer's child: the `explore_agent` child exactly, with the
+/// reviewer's own turn cap ([`REVIEW_AGENT_FLAVOR`]).
+pub(crate) fn build_review_agent_tool(
+    config: &AgentConfig,
+    shared_state: &SharedState,
+) -> Box<dyn AgentTool> {
+    build_read_only_dispatch_tool(config, shared_state, &REVIEW_AGENT_FLAVOR)
+}
+
+/// The one read-only child builder both doors above share.
+fn build_read_only_dispatch_tool(
+    config: &AgentConfig,
+    shared_state: &SharedState,
+    flavor: &DispatchFlavor,
+) -> Box<dyn AgentTool> {
     // The ONE fold. A second literal list of write-class names here is what
     // `build_explore_agent_tool_folds_the_read_only_list_rather_than_re_spelling_it`
     // exists to catch.
@@ -2086,7 +2104,7 @@ pub(crate) fn build_explore_agent_tool(
         !config.auto_approve,
         config.bash_cwd.as_deref(),
     );
-    dispatch_tool_with_fallback(config, &EXPLORE_AGENT_FLAVOR, child_tools, shared_state)
+    dispatch_tool_with_fallback(config, flavor, child_tools, shared_state)
 }
 
 /// Build one `SubAgentTool` bound to an explicit `(provider, model, api_key)`.
@@ -2171,7 +2189,14 @@ pub(crate) fn build_explore_agent_tool(
 pub(crate) struct DispatchFlavor {
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
+    /// The child's turn cap per delegation ([`SUB_AGENT_MAX_TURNS`] for the
+    /// two model-facing doors; the #1402 reviewer has its own).
+    pub(crate) max_turns: usize,
 }
+
+/// The turn cap of a `sub_agent`/`explore_agent` delegation (yoagent's own
+/// default is 10).
+pub(crate) const SUB_AGENT_MAX_TURNS: usize = 25;
 
 /// #1277 Q3: when to use `sub_agent` and when a shell-started `yoyo -p` fits.
 /// It lives in the `sub_agent` tool's own description, not the system prompt,
@@ -2205,6 +2230,7 @@ const SUB_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
              It starts with a clean context and returns a summary of what it did. ",
         sub_agent_vs_shell_yoyo!()
     ),
+    max_turns: SUB_AGENT_MAX_TURNS,
 };
 
 /// The Q3 guidance as a value, for tests that check where it reaches.
@@ -2236,6 +2262,15 @@ const EXPLORE_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
              this is a narrowing, not a sandbox), and this child is a LEAF with no \
              sub_agent tool of its own, so dispatch the sub-questions from here rather \
              than expecting it to recurse.",
+    max_turns: SUB_AGENT_MAX_TURNS,
+};
+
+/// The #1402 reviewer: the `explore_agent` child (same name, description and
+/// read-only tool set), with its own turn cap. Never offered to the model:
+/// `review::ReviewExtension` calls it directly.
+pub(crate) const REVIEW_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
+    max_turns: crate::agent_builder::review::REVIEWER_MAX_TURNS,
+    ..EXPLORE_AGENT_FLAVOR
 };
 
 /// Assemble one dispatch tool: the primary attempt on the session's model, its
@@ -2358,17 +2393,39 @@ pub(crate) fn sub_agent_tool_for(
         ),
         _ => Arc::new(Transient5xxRetry::new(OpenAiCompatProvider)),
     };
-    SubAgentTool::from_provider(flavor.name, provider, model_config)
-        .with_description(flavor.description)
+    dress_sub_agent(
+        SubAgentTool::from_provider(flavor.name, provider, model_config),
+        config,
+        provider_name,
+        model,
+        child_tools,
+        shared_state,
+        flavor,
+    )
+    .with_api_key(api_key)
+}
+
+/// Everything [`sub_agent_tool_for`] sets on the child except its provider
+/// and key: split out so a test can put the real configuration (turn cap
+/// included, #1402) over yoagent's `MockProvider`.
+pub(crate) fn dress_sub_agent(
+    tool: SubAgentTool,
+    config: &AgentConfig,
+    provider_name: &str,
+    model: &str,
+    child_tools: Vec<Arc<dyn AgentTool>>,
+    shared_state: &SharedState,
+    flavor: &DispatchFlavor,
+) -> SubAgentTool {
+    tool.with_description(flavor.description)
         .with_system_prompt(sub_agent_system_prompt(
             provider_name,
             model,
             config.appended_prompt.as_deref(),
         ))
-        .with_api_key(api_key)
         .with_tools(child_tools)
         .with_thinking(config.thinking)
-        .with_max_turns(25)
+        .with_max_turns(flavor.max_turns)
         .with_shared_state(shared_state.clone())
         .with_skills(config.skills.clone())
 }
@@ -5203,8 +5260,10 @@ mod tests {
         let src = include_str!("tools.rs");
 
         let start = src
-            .find(&format!("fn build_{}_tool(", "explore_agent"))
-            .expect("build_explore_agent_tool not found — did it get renamed?");
+            // Since #1402 the body is shared by `build_explore_agent_tool`
+            // and `build_review_agent_tool`; the fold lives here.
+            .find(&format!("fn build_{}_tool(", "read_only_dispatch"))
+            .expect("build_read_only_dispatch_tool not found — did it get renamed?");
         let rest = &src[start..];
         let end = rest
             .find("\n}\n")

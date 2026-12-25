@@ -238,7 +238,11 @@ commands, and ends with `VERDICT: PASS` or `VERDICT: FAIL`. On `FAIL` its findin
 go back to the model **once**, which either fixes them or says in its final
 message what was found and why it left it; the next "done" is accepted without
 another review. On `PASS` the answer stands. A reply with no verdict line is
-treated as no review, and stderr says `review gave no verdict`.
+treated as no review, and stderr says `review gave no verdict`, followed by why
+the reviewer stopped (its `[Agent stopped: …]` line, or `ended normally`), how
+many turns it took, and its last five lines. The reviewer may take up to 40
+turns (other sub-agents get 25); one still checking at 40 is stopped there and
+gives no verdict.
 
 When it runs: at the first "done" the final check lets through, so after the
 final-check round, or at the first "done" when the final check is off or did not

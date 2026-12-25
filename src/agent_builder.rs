@@ -1833,7 +1833,7 @@ impl AgentConfig {
             final_check,
         ));
         // #1402: then a read-only reviewer that sees only the request and the files.
-        let child = build_explore_agent_tool(self, &yoagent::SharedState::new());
+        let child = crate::tools::build_review_agent_tool(self, &yoagent::SharedState::new());
         agent = agent.with_extension(review::ReviewExtension::new(child));
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).
