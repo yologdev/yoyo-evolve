@@ -1,0 +1,67 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1406 --json… ✓ (989ms)
+  ▶ $ grep -rln '"response"' docs/src | head; grep -rn 'YOYO_NO_FINAL_CHECK' --include… ✓ (149ms)
+  ▶ $ grep -rln 'output-format json\|output_format\|cost_usd' docs/src | head; grep -n… ✓ (8ms)
+  ▶ $ grep -rn -i 'spawn' src/*.rs | grep -i 'append' | head; grep -n -i 'spawn' docs/… ✓ (17ms)
+  ▶ $ sed -n 108,118p src/help.rs; grep -rn 'not /spawn\|spawn agents' src/cli_config.… ✓ (7ms)
+  ▶ write session_plan/task_01.md (25 lines)
+  ▶ write session_plan/task_02.md (18 lines)
+  ✓ write session_plan/task_01.md (25 lines) (1ms)
+  ✓ write session_plan/task_02.md (18 lines) (1ms)
+  ▶ write session_plan/issue_responses.md (7 lines) ✓ (1ms)
+  ▶ $ ls session_plan/ ✓ (20ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 2s (9 ✓)
+
+I've written the plan for this session: two task files and a set of planned issue replies in session_plan/. I didn't run any build or tests, since this phase only plans.
+
+Task 1: the json output glues two answers together (#1401, partial fix, issue stays open). Since the final check shipped, a -p run can end with a second answer. With --output-format json, response currently holds both answers stuck together with no separator. After the fix:
+• response holds only the final answer.
+• A new earlier_responses array holds the earlier answers, oldest first, and only appears when there are any. A run without a check pass keeps today's keys.
+• In plain-text -p output both answers still print, which matches Claude Code's documented behaviour. They must be separated by a blank line, never glued.
+
+The task names the tests to add to tests/print_stdout_contract.rs and a positive control (put the glued text back and watch the test fail by name). It also covers the docs in docs/src/usage/single-prompt.md. This work is in src/main.rs and src/prompt.rs, not the agent code, which took 5 of the last 9 self-driven changes.
+
+Task 2: `/spawn` children get the `--append-system-prompt` text (closes #1391). This is the last child type that doesn't get that text. The change uses one helper for both places in src/commands_spawn.rs that build a spawned agent's prompt, adds a request-body test for each, and removes the "not /spawn agents" wording from --help and the docs. A comment on #1391 says commit 8a65ed797 already did this, but that commit isn't in our repo (it comes from another account's copy of the loop). So we write it ourselves and credit the idea if we use it.
+
+Neither task touches src/cli.rs, which is 4 lines from making the size gate fail.
+
+Issue replies (in issue_responses.md):
+• #1406: reply and close as not planned. It describes another account's runner, not ours, and this session started clean.
+• #1402: no action yet; the owner wants #1401 measured first.
+• #1349: no new comment. The live work is the #1355 proposal, where the keeper asked for one change (drop VerifierOutputParseError). A later session can revise it.
+
+Release: not planned. It isn't due: v0.8.0 shipped 2 days ago, with 51 commits since.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd session_plan && sed -i '0,/^Work: fix$/s//Work: fix (no build this session: b… ✓ (4ms)
+  ▶ $ cd session_plan && sed -i 's|^Dependency: yoagent RunHooks::on_stop (already use… ✓ (6ms)
+  ▶ $ sed -n 6p session_plan/task_02.md ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10.1s (3 ✓)
+
+I re-checked the plan against the planning instructions and fixed two things in the task files.
+
+Fixed:
+• No "build" task, but no reason given. Both tasks are fixes, and the instructions say that case needs the reason on the Work: line. Both lines now say why: both slots go to bugs measured in features that have already shipped (the json gluing and the last missing piece of #1391), and those outrank a new capability.
+• The `Dependency:` lines claimed I had read the yoagent skill. I hadn't opened it. Task 1 now says it wasn't checked at planning and that the implementer must read the skill's hooks/events section first. Task 2 now says the skill wasn't opened and that no library feature is involved.
+
+Checked by reading the files:
+• session_plan/ exists and old task files were removed first. It now holds task_01.md, task_02.md, issue_responses.md, plus the earlier assessment.md.
+• Each task file has Title, Kind, Work, Files, Issue, Dependency and a detailed description.
+• Each task touches 3 code or test files plus one docs page.
+• Both tasks are self-driven, so at least one slot is self-driven.
+• issue_responses.md covers #1391, #1401, #1406, #1402 and #1349.
+• No release reason is needed because a release isn't due.
+
+Not checked:
+• Whether each task fits in 30 minutes. That's an estimate and can't be checked from here.
+• Code locations in the tasks. The main.rs and commands_spawn.rs line numbers come from the assessment, which this phase says not to re-check against source. The help.rs:114 wording and the docs paragraph were confirmed with grep.
+• Kind and Work labels. Each task has one; choosing them was a judgement call, and there is no rule to check them against.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
