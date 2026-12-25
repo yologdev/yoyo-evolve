@@ -222,7 +222,7 @@ After some turns yoyo prints one dim tip on stderr (for example, suggesting `/wa
 
 ## Interrupting
 
-Press **Ctrl+C** to cancel the current response. The agent will stop and you can type a new prompt. Press Ctrl+C again to exit.
+Press **Ctrl+C** to cancel the current response. The agent will stop, the text it had already streamed stays in the conversation, and you can type a new prompt. To exit, press Ctrl+C twice at the prompt (the first press only shows `(press Ctrl+C again to exit)`), or use Ctrl+D or `/quit`.
 
 ## Completion notifications
 

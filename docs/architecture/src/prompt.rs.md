@@ -41,3 +41,7 @@ The `interrupted_exit_code` re-export from `interrupt` became a wrapper here: si
 `time_budget::exit_code()` (124), then `interrupt::interrupted_exit_code()` (130). Every reader of
 `prompt::interrupted_exit_code` (main's exit doors, the `-o` gate) now sees 124. Details and tests in
 `docs/architecture/src/time_budget.rs.md`.
+
+### `src/prompt/interrupt.rs` — Day 300 (01:48), #1336 row 13: the REPL interrupt note stops promising a one-press exit
+
+**Superseded claim, recorded rather than erased:** `interrupt_note`'s doc said the REPL row is "the historical hint, byte for byte", `(interrupted — press Ctrl+C again to exit)`. That text was false: after an interrupted turn one more Ctrl+C only draws the idle hint (the turn began from a typed line, which disarms `ctrl_c_armed` in `src/repl.rs`) and the third press exits. The note now reads `(interrupted — press Ctrl+C twice to exit)`; the behaviour is unchanged on purpose. Found and pinned by `tests/repl_ctrl_c_turn_pty.rs`; see `docs/architecture/tests/repl_ctrl_c_turn_pty.rs.md`.

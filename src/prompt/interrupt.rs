@@ -191,14 +191,19 @@ pub(super) fn finish_interrupted_turn(
     }
 }
 
-/// #993: the note printed when Ctrl+C interrupts a turn. The REPL row is the
-/// historical hint, byte for byte; a single-shot run has already exited, so
-/// it gets a plain note (the caller writes it to stderr).
+/// #993: the note printed when Ctrl+C interrupts a turn. A single-shot run
+/// has already exited, so it gets a plain note (the caller writes it to
+/// stderr). The REPL row says exit takes two presses (#1336 row 13, Day 300):
+/// it read "press Ctrl+C again to exit", but the turn began from a typed line,
+/// which disarms the REPL's double-press (`ctrl_c_armed`, `src/repl.rs`), so
+/// the next press only draws the idle hint and the third one exits. The
+/// behaviour is the safe side for a person who taps Ctrl+C twice to stop a
+/// turn; the text was the defect.
 pub(super) fn interrupt_note(single_shot: bool) -> String {
     if single_shot {
         format!("\n{DIM}  (interrupted){RESET}\n")
     } else {
-        format!("\n{DIM}  (interrupted — press Ctrl+C again to exit){RESET}\n")
+        format!("\n{DIM}  (interrupted — press Ctrl+C twice to exit){RESET}\n")
     }
 }
 
@@ -207,11 +212,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interrupt_note_repl_row_is_the_old_hint_and_single_shot_drops_again() {
+    fn interrupt_note_repl_row_says_two_presses_and_single_shot_drops_the_exit() {
+        // #1336 row 13: one more press does not exit (it draws the idle
+        // hint), so the REPL row must not promise "again".
         assert_eq!(
             interrupt_note(false),
-            format!("\n{DIM}  (interrupted — press Ctrl+C again to exit){RESET}\n")
+            format!("\n{DIM}  (interrupted — press Ctrl+C twice to exit){RESET}\n")
         );
+        assert!(!interrupt_note(false).contains("again"));
         let single = interrupt_note(true);
         assert_eq!(single, format!("\n{DIM}  (interrupted){RESET}\n"));
         assert!(!single.contains("again"));
