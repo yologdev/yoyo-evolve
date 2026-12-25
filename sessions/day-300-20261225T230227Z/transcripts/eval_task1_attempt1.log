@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "build_explore_agent_tool"… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.0s (2 ✓)
+
+I gave the change a PASS and wrote the verdict to session_plan/eval_task_1.md. I judged it from the diff and a quick look at the repo; I didn't rerun the tests (the harness had already passed them).
+
+• Cause reproduced: a new test runs the reviewer's real sub-agent setup against yoagent's scripted mock provider. With the old 25-turn cap, a reviewer still checking ends on yoagent's [Agent stopped: …] line, so no verdict is found. It does this both when the reviewer only makes tool calls and when it writes text before each call.
+• Fix: the reviewer now has its own 40-turn cap, matching the owner's by-hand runs. The other sub-agents keep 25, and the verdict rule in parse_verdict is unchanged. A 30-check review now reaches its verdict under the new cap.
+• Diagnosis on a missing verdict: stderr now also prints why the reviewer stopped, how many turns it took, and its last five lines. Each line is cleaned for the terminal and cut by character, never by byte. A 50-check test that runs past even the new cap shows all three on the note.
+• Nothing left dangling: every new definition is used in the same change, all three existing places that define a sub-agent's settings got the new turn-cap field, no deliberate-break marker remains, and src/cli.rs is untouched.
+• Docs and commit: both architecture notes and the user docs (docs/src/usage/single-prompt.md) were updated, and the commit message says "Part of #1402" as asked.
+
+The diff can't show whether the comment on #1402 (step 7) was posted. Whether this mechanism caused the owner's 3 lost verdicts will only be confirmed by the stderr of his next run.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -nE '^(Verdict|Reason|Checked… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The Reason line was four sentences, but the request asks for 1–2, so I'm shortening it.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (7 lines) ✓ (17ms)
+
+I checked the verdict file against the request's format rules and fixed one problem: the Reason line was four sentences and the request allows 1–2, so I cut it to two. The verdict is still PASS, written to session_plan/eval_task_1.md.
+
+• File and format (checked against the request): the file is there with one   Verdict: line, one Reason: line and four Checked: lines in the required order. There are no code fencesreview: an independent reader, given only the request and the files, is checking the result (YOYO_NO_REVIEW=1 turns this off)
+ or leftover placeholders, and each item has one verdict word and a real reason.
+• N/A rule (checked against the request): N/A isn't used anywhere, including on the two items where it would have been allowed.
+• Judged the diff, didn't rerun the suite (checked against the request): I made one quick extra check. It confirmed that the old build_explore_agent_tool import in src/agent_builder.rs is still used, that the commit message says "Part of #1402", and that no deliberate-break marker is left in the changed files.
+• Not checked: I didn't run the binary. The reviewer only shows up when the model hits a missing verdict, so I relied on the change's own tests that run the real reviewer setup against a scripted mock model. I also couldn't check whether the comment on #1402 (step 7) was posted, because the diff doesn't show it.
+• Left alone: I modified no code, as instructed.
+  review: PASS
+  watch: no files changed this turn — skipping

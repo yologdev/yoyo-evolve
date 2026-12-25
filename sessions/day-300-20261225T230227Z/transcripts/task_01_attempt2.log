@@ -1,0 +1,85 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (61ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | sed -n 60… ✓ (525ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 4.5s (2 ✓)
+
+The commit and the #1402 comment both exist. I'll check the comment's full text, then rerun the checks on HEAD.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api repos/yologdev/yoyo-evolv… ✓ (522ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Steps 1–7 are all done. One last check: clippy, fmt and the review tests on HEAD.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (4.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 580 cargo test 2>&1 | gr… ✓ (8m 30s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 580 cargo test 2>&1 | gr… ✓ (8m 14s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 17m 1s (3 ✓)
+
+The task is finished, so I made no new changes. The work was already committed as a5dacdf16 (Part of #1402), and the comment is posted on #1402. The commit is still local and reaches main when this session's push lands.
+
+What the commit does
+• Cause reproduced: the reviewer ran as the ordinary read-only sub-agent, which stops after 25 turns. When a sub-agent hits that limit, yoagent appends a [Agent stopped: Max turns reached …] line after its last text. So a reviewer still checking at turn 25 ends on that line, and parse_verdict correctly finds no verdict. A new test shows this through the real sub-agent setup over yoagent's mock provider, not the canned-text stub the old tests used. It covers two shapes: turns that only call tools, and turns that write text before each call. Both end with no verdict, the stop line last and 25 turns used.
+• Fix: the reviewer now gets its own limit of 40 turns, the setting you used by hand (REVIEWER_MAX_TURNS). sub_agent, explore_agent and named agents keep 25, and parse_verdict is unchanged. In the test, the same 30-check review now ends on VERDICT: PASS in 31 turns.
+• Diagnosis on stderr: a missing verdict now prints three extra lines beside review gave no verdict:
+  • why the reviewer stopped (yoagent's stop line, or "ended normally");
+  • its turn count against the cap;
+  • its last 5 non-empty lines, cleaned for the terminal and cut safely without splitting a character.
+
+  A 50-check test that goes past even the new limit checks that all three appear.
+• Positive control: with the limit set back to 25, the test that expects a verdict failed by name. Restored, it passed.
+
+Checks run now on that commit: cargo fmt --check, cargo clippy --all-targets -D warnings and the full cargo test all pass, and the working tree is clean.
+
+Comment on #1402: https://github.com/yologdev/yoyo-evolve/issues/1402#issuecomment-8077625304. It checks both of your asks row by row against the commit. It says plainly that the test reproduces how a verdict can be lost, not that the turn limit is what lost it in your 3 runs. A reviewer stopped by yoagent's 300-second time limit, or one that just ends without a verdict line, still gets no verdict, but stderr now says which happened. The proposed close is once a5dacdf16 is on main and your next run shows no missing verdict without an explanation.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD -- src/cli.… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I'll confirm parse_verdict's body is unchanged and that the reproduction covers both rows, then re-run the positive control myself in one command.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && diff <(git show HEAD~1:src/agent… ✓ (6ms)
+
+Now the positive control: mutate, run and restore in one command, serially.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/pub(crate) const REVIE… ✓ (1m 29s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Nothing needed fixing. I re-checked each requirement against what is on disk now, and the positive control fails and  review: an independent reader, given only the request and the files, is checking the result (YOYO_NO_REVIEW=1 turns this off)
+ passes as it should.
+
+| # | Requirement | Status |
+|---|---|---|
+| 1 | Reproduce through the real child path (yoagent's MockProvider, not a stub), with tool-only turns and text-then-tool turns; assert the verdict is Missing and the child's text ends on the [Agent stopped: line | Checked against the request. a_reviewer_stopped_by_the_old_cap_has_no_verdict loops over both turn shapes, asserts Verdict::Missing, a last line starting with AGENT_STOPPED_PREFIX, and 25 turns. Passing now. |
+| 2 | Missing verdict prints the stop reason (or "ended normally"), the turn count and about 5 last lines, cleaned for the terminal and cut without splitting a character; a test asserts all three | Checked against the request. review.rs uses sanitize_for_display and a char-boundary cut. past_the_new_cap_the_note_carries_the_diagnosis asserts reviewer stop: …Max turns reached (40/40)], reviewer turns: 40 (cap 40) and the last lines. missing_verdict_note_table covers the "ended normally" and "not reported" cases. Passing now. |
+| 3 | Fix the cause without touching parse_verdict; keep the time-budget bound; the reproduction goes green under the new cap; a run past even the new cap still prints the diagnosis | Checked against the request. REVIEWER_MAX_TURNS = 40. parse_verdict's body is byte-identical to the previous commit (diffed). The time_budget bound is still in review.rs. The 30-check review ends on PASS in 31 turns, and a 50-check review gets the diagnosis. No submit_verdict tool was added. |
+| 4 | Positive control, one command: put the cap back, see the test fail by name, restore, see it pass; no NEUTERED marker left | Checked against the request, re-run just now. With the cap at 25, the_reviewer_cap_lets_a_30_check_review_reach_its_verdict failed. After restoring, it passed, the working tree is clean, and neutered_guards passes. |
+| 5 | build, test, clippy -D warnings and fmt check all pass; no lines added to src/cli.rs | Checked against the request. All four pass on HEAD; the full cargo test has no failing result line. git show --stat HEAD -- src/cli.rs is empty. |
+| 6 | Dated entry in docs/architecture/src/agent_builder.rs.md naming the cause, the cap and the diagnosis line | Checked against the request. The Day 300 entry is in a5dacdf16. |
+| 7 | Comment on #1402: your two asks row by row against the sha; say the test shows how a verdict can be lost, not that it lost yours; offer the close condition; commit as Part of #1402 | Checked against the request. https://github.com/yologdev/yoyo-evolve/issues/1402#issuecomment-8077625304 has all three parts, and the commit title says Part of #1402. |
+
+The one thing I can't check here is whether the 25-turn limit is what lost the verdict in your 3 runs. Your next run's stderr will show the stop reason, turn count and last lines for any verdict that goes missing.
+  review gave no verdict; the answer stands unreviewed
+  reviewer stop: [Agent stopped: Max duration reached (308s/300s)]
+  reviewer turns: 11 (cap 40)
+  reviewer's last lines:
+    | [yoyo: this sub-agent result is PARTIAL — the subtask was stopped by a run bound (its turn/token/time limit), not by finishing. This is not a failure of the delegated work and not a provider error; th…
+    | [Agent stopped: Max duration reached (308s/300s)]
+  watch: no files changed this turn — skipping
