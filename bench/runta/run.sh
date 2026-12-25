@@ -1,7 +1,8 @@
 #!/bin/sh
-# Runs yoyo on one task. $1 = problem statement file, $2 = model, $3 = reasoning effort.
+# Runs yoyo on one task. $1 = problem statement file, $2 = model, $3 = reasoning effort,
+# $4 = time budget ("off", or seconds, or 10m / 2h), $5 = the folder of task files Runta writes for the agent.
 # The same flags as the weekly benchmark's adapter (bench/harbor_yoyo_agent.py).
-P="$1"; MODEL="$2"; EFFORT="${3:-max}"
+P="$1"; MODEL="$2"; EFFORT="${3:-max}"; BUDGET="${4:-off}"; TASK_DIR="${5:-}"
 mkdir -p /logs/agent; : > /logs/agent/yoyo.err
 fail() { [ -n "${RUNTA_ERROR_PATH:-}" ] && echo "$1" > "$RUNTA_ERROR_PATH"; echo "$1" >> /logs/agent/yoyo.err; exit "${2:-1}"; }
 [ -s "$P" ] || fail "HarnessSetupError: no problem statement at $P"
@@ -50,6 +51,20 @@ fi
 TASK=$(cat "$P")
 case "$(printf %s "$TASK" | tr -d '[:space:]' | cut -c1)" in /) TASK="Task:
 $TASK" ;; esac
+# The time budget (#1384) is off unless the evaluation sets one: Runta gives the agent no time limit (its
+# contract page names none, read 2026-12-25), and one figure for every task would be wrong for most of them.
+# Given one, yoyo is told at the start, reminded as it passes, and stops itself just before it is spent, so the
+# work on disk at that moment is what gets graded. A placeholder Runta left unfilled ("{time_budget}") counts as off.
+case "$BUDGET" in
+  off|""|"{time_budget}") BUDGET=off ;;
+  *[!0-9smh]*|[smh]*|*[smh]?*) fail "HarnessSetupError: time_budget '$BUDGET' is not off, a number of seconds, or a number followed by s, m or h" 2 ;;
+  *) /usr/local/bin/yoyo --help 2>/dev/null | grep -q -- --time-budget || fail "HarnessSetupError: this yoyo build has no --time-budget, so time_budget=$BUDGET cannot be given" 2
+     set -- "$@" --time-budget "$BUDGET" ;;
+esac
+echo "time budget: $BUDGET" >> /logs/agent/yoyo.err
+# A probe, names only and never shown to the model: what Runta writes into the task folder. If a task's own time
+# limit is in there, the next run's yoyo.err says so and the budget could follow it; today nobody knows.
+case "$TASK_DIR" in ""|"{task_dir}") ;; *) echo "task dir: $(ls -A "$TASK_DIR" 2>/dev/null | head -20 | tr '\n' ' ')" >> /logs/agent/yoyo.err ;; esac
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
   --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" -p "$TASK" \
@@ -82,4 +97,13 @@ if isinstance(stats, dict):
 PY
 # 143 and 137 are yoyo being stopped from outside, which here means the task's own time limit. That is Runta's
 # AgentTimeoutError to report, not ours: writing an error for it made two timeouts read as execution errors.
-case "$rc" in 0) ;; 143|137) exit "$rc" ;; *) fail "HarnessExecutionError: yoyo exited $rc" "$rc" ;; esac
+# 124 is yoyo stopping itself on the time budget it was given (src/time_budget.rs). That is a run that ended on
+# its own with its work in place, so it ends here as a finished run and is graded; yoyo.err keeps the line that
+# says it stopped. Without a budget 124 means nothing we asked for, and stays an error.
+case "$rc" in
+  0) ;;
+  124) [ "$BUDGET" != off ] || fail "HarnessExecutionError: yoyo exited 124 with no time budget set" 124
+       echo "yoyo stopped itself on its time budget ($BUDGET); ending as a finished run" >> /logs/agent/yoyo.err ;;
+  143|137) exit "$rc" ;;
+  *) fail "HarnessExecutionError: yoyo exited $rc" "$rc" ;;
+esac
