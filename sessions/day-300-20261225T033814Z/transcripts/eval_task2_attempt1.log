@@ -1,0 +1,41 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "appended" src/cli.rs | … ✓ (385ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.9s (2 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_2.md.
+
+The --append-system-prompt text now reaches the sub_agent and explore_agent children. I ran the new test file tests/append_system_prompt_children.rs against the real binary and a local stub, and all 3 tests passed. Each one checks that the child's system field carries the appended text exactly once, after the heading, with the child's own base prompt kept. Each also checks that a run without the flag leaves the child's prompt unchanged.
+
+• What the diff does: the text is built once when the flags are parsed and carried on Config and AgentConfig as appended_prompt. It is added after the base prompt in sub_agent_system_prompt in src/tools.rs, which builds both children. The diff also fixes a third path the task didn't list: named agents, in agent_dispatch::build_child, which replaces the base prompt with the agent file's body.
+• Nothing left dangling: the new field is set in main.rs and read in tools.rs and agent_dispatch.rs. Every place that constructs an AgentConfig was updated: the editor agent and /spawn copy it, and the review subcommand and all test literals set None.
+• Docs: docs/src/configuration/system-prompts.md and the --help lines in src/help.rs now say sub-agents receive the text and /spawn agents don't yet. There are dated entries in five files under docs/architecture/.
+• Product surface: this only extends an existing opt-in flag. With no flag, nothing changes.
+• Scope: /spawn (effective_prompt in src/commands_spawn.rs) is left out, as the task said.
+
+Two things I didn't check: whether the commit message and the comment on #1391 were posted, and the positive controls the docs describe (I didn't re-run them). The tests/module_size.rs change raises the limit for src/commands.rs, not tools.rs. The new limit is +103, but only +4 comes from this task; the other 99 lines are earlier growth the limit hadn't recorded.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_2.md;… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l session_plan/eval_task_2.m… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '4p' session_plan/eval_ta… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10.3s (3 ✓)
+
+I re-read your instructions and checked the file on disk. It's correct, so I changed nothing.
+
+• Output and location: checked. The verdict is in session_plan/eval_task_2.md.
+• Format: checked. The file has 6 lines: Verdict: PASS, a Reason: line, and one Checked: line each for intent_alignment, forgotten_touchpoints, doc_sync and product_surface. Each has one verdict word, a colon and a reason longer than ten characters. There are no code fences and no < placeholders left (both counts are 0).
+• Allowed verdicts: checked. Every line is PASS and none uses N/A, so the overall PASS is consistent.
+• Try the feature, don't re-run the full suite: checked. I ran only cargo test --test append_system_prompt_children, which runs the real binary against a stub, and its 3 tests passed. I didn't re-run the full suite, as instructed.
+• Docs updated in the same diff: checked against the diff. The user docs page, the --help text and five docs/architecture/ entries all changed.
+• Dependency line: checked. The child prompt still goes through yoagent's SubAgentTool::with_system_prompt; nothing rebuilds that feature.
+• No code changes: checked. I only wrote the verdict file.
+  watch: no files changed this turn — skipping

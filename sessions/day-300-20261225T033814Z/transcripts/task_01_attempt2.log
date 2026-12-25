@@ -1,0 +1,58 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -3 && git stat… ✓ (9ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task is committed. Let me check whether the #1336 report-back was actually posted.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1336 --json commen… ✓ (407ms)
+
+Both comments are posted. A final quick check that the committed tree is green:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test repl_ctrl_c_tu… ✓ (22.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo interrupt … ✓ (35.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 9s (2 ✓)
+
+Row 13 of #1336 (Ctrl-C while a REPL turn is running) now has a pty test, and writing it turned up a wrong message, which I fixed. The previous run had already committed everything as 5daf8b4c2 (Part of #1336) and posted both comments on #1336. I only checked that this state still holds.
+
+The test. tests/repl_ctrl_c_turn_pty.rs reuses the shared pty harness, which I left unchanged. A local stub sends PARTIAL-MARKER, then keeps the connection open for 30 seconds so the turn is still running. The test sends Ctrl-C only once the marker is on screen, and every wait has a time limit. It uses a dummy key and calls no provider. Two cases:
+• One Ctrl-C mid-turn: the interrupt note appears exactly once and the prompt comes back. The next typed line reaches the stub as exactly one new request, with no stray ^C. The interrupted prompt and the partial text stay in the history.
+• Ctrl-C mid-turn, then Ctrl-C at the prompt: the second press shows row 12's "press Ctrl+C again to exit" hint and does not exit. Only the third press exits, cleanly with code 0.
+
+The finding. The mid-turn note said "(interrupted — press Ctrl+C again to exit)", but one more press doesn't exit. I decided the behaviour is right and the text was wrong: someone tapping Ctrl+C twice to stop a runaway turn shouldn't lose their session. The note now reads "press Ctrl+C twice to exit", in src/prompt/interrupt.rs and docs/src/usage/repl.md. I posted the exact screen on #1336 before changing any code.
+
+Checks.
+• The previous run recorded the new test passing 30 of 30 times.
+• Two deliberate breakages, each undone in the same command: printing the note twice fails both cases, and letting the mid-turn Ctrl-C count toward the exit fails only the second.
+• The commit body records the full build, test suite, clippy and format check all passing.
+• Just now I re-ran only the new test (2/2), the 10 interrupt unit tests, clippy with warnings as errors, and the format check, all green. I did not re-run the full test suite.
+
+Still not covered by this row: Ctrl-C during a tool call such as bash, during the "thinking" wait before any text arrives, over a half-typed line, and on non-Unix systems. #1336 has 12 of 23 rows left.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in $(seq 30); do cargo tes… ✓ (7.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I checked every requirement against the files on disk and the live #1336 thread, and they all hold. Nothing needed fixing.
+
+• New test file with the stub held open and Ctrl-C sent after `PARTIAL-MARKER` appears: checked on disk. tests/repl_ctrl_c_turn_pty.rs exists, holds the stream for 30 seconds with a comment saying why, and uses STEP_BOUND 13 times. The waits are on the needle, not sleeps, and both cases are in the file.
+• Shared pty harness reused and left unchanged: checked against the commit's file list. tests/common/pty.rs isn't in it, so neither are the older tests that use it.
+• Case 1, the note drawn exactly once and the next line arriving as one clean request: checked by running the test. The count assertion was confirmed by the deliberate breakage below.
+• Case 2, a Ctrl-C mid-turn doesn't count toward the double-press exit: checked by running the test. The behaviour was kept, and the note's "again" wording was judged wrong for users and changed. Both choices are explained in the commit body.
+• The 30-run loop: checked with the request's own command. I re-ran it just now and got 30 of 30 green.
+• Finding posted on #1336 before any `src/` change, fix kept to one source file: checked against the thread and the commit. The finding comment is on the issue, and the only source file changed is src/prompt/interrupt.rs.
+• Positive controls with a `NEUTERED` marker, run serially: I didn't re-run these myself. The commit body and the #1336 comment record both breakages, what failed and that each was restored.
+• Build, tests, clippy and format check: cross-checked my own way. Today I re-ran clippy, the format check, the new test and the 10 interrupt unit tests, all green. I did not re-run the full test suite; the commit body records it passing.
+• #1336 comment leads with the count and includes the cases, the controls and the gaps: checked on the live issue. It opens with "Row 13: 30/30 green; still uncovered: 12 of 23 (2, 11, 14-23)" and names Ctrl-C during a tool call (bash) and non-unix as still uncovered.
+• Commit says `Part of #1336` and ends with "(Task 1)": checked against the commit message.
+• Dated doc entry for the new test: checked on disk. docs/architecture/tests/repl_ctrl_c_turn_pty.rs.md exists, and the docs for the interrupt code and the REPL were updated too.
+  watch: no files changed this turn — skipping
