@@ -239,18 +239,48 @@ fn gemini_takes_xhigh(model: &str) -> bool {
 }
 
 /// The note for `asked` on the arm `provider`/`model`/`base_url` builds,
-/// through the same `create_model_config` every chat request is built from.
+/// through the same `create_model_config` every chat request is built from:
+/// for any level but `off` on an arm that sends no reasoning field (#1398),
+/// otherwise only for an `xhigh`/`max` that is clamped.
 pub fn clamp_note(
     provider: &str,
     model: &str,
     base_url: Option<&str>,
     asked: ThinkingLevel,
 ) -> Option<String> {
-    if !matches!(asked, ThinkingLevel::XHigh | ThinkingLevel::Max) {
+    if asked == ThinkingLevel::Off {
         return None;
     }
     let mc = crate::agent_builder::create_model_config(provider, model, base_url);
+    // #1398: no field at all is said for every level, not only xhigh/max.
+    if sends_no_reasoning_field(&mc) {
+        return Some(format!(
+            "thinking: {} asked; this provider arm ({}) sends no reasoning field, \
+             so the model's default applies",
+            crate::commands::thinking_level_name(asked),
+            provider
+        ));
+    }
+    if !matches!(asked, ThinkingLevel::XHigh | ThinkingLevel::Max) {
+        return None;
+    }
     effective_thinking_level(&mc, asked).1
+}
+
+/// #1398: whether a request built from `mc` carries no thinking field of any
+/// kind, read from what yoagent 0.28.3's `build_request_body`
+/// (provider/openai_compat.rs) writes: on Chat Completions `reasoning_effort`
+/// only when `supports_reasoning_effort`, and `thinking: {type}` only when
+/// `supports_thinking_control`. With neither, the asked level reaches no
+/// byte of the body. Keyed on the wire, not on a provider name, so `custom`,
+/// an unknown provider (both `ModelConfig::local`) and any preset without
+/// the flags are covered by the same predicate.
+fn sends_no_reasoning_field(mc: &ModelConfig) -> bool {
+    let default_compat = OpenAiCompat::default();
+    let compat = mc.compat.as_ref().unwrap_or(&default_compat);
+    mc.api == ApiProtocol::OpenAiCompletions
+        && !compat.supports_reasoning_effort
+        && !compat.supports_thinking_control
 }
 
 /// #1395: set when a thinking level was asked (`--thinking` or a config-file
@@ -482,6 +512,76 @@ mod tests {
         assert!(clamp_note("anthropic", "claude-opus-4-6", None, XHigh).is_some());
         assert!(clamp_note("anthropic", "claude-opus-4-6", None, Max).is_none());
         assert!(clamp_note("anthropic", "claude-opus-4-5", None, Max).is_none());
+    }
+
+    #[test]
+    fn census_of_arms_that_send_no_reasoning_field() {
+        // #1398: every arm `create_model_config` builds, with its default
+        // model, plus an unknown provider (the `_` arm). Pinned so a yoagent
+        // preset gaining (or losing) the flag shows up here by name.
+        // Every listed model of each arm is checked, and an arm counts only
+        // if all of them agree, so a per-model preset flag cannot hide.
+        let mut no_field: Vec<String> = Vec::new();
+        for p in crate::cli::KNOWN_PROVIDERS
+            .iter()
+            .copied()
+            .chain(["my-gateway"])
+        {
+            let mut models: Vec<String> = crate::cli::known_models_for_provider(p)
+                .iter()
+                .map(|m| m.to_string())
+                .collect();
+            models.push(crate::cli::default_model_for_provider(p));
+            let verdicts: Vec<bool> = models
+                .iter()
+                .map(|m| sends_no_reasoning_field(&create_model_config(p, m, None)))
+                .collect();
+            assert!(
+                verdicts.iter().all(|v| *v == verdicts[0]),
+                "{p}: models disagree: {models:?} {verdicts:?}"
+            );
+            if verdicts[0] {
+                no_field.push(p.to_string());
+            }
+        }
+        no_field.sort();
+        assert_eq!(no_field, CENSUS_NO_FIELD, "update the census in the commit");
+    }
+
+    // yoagent 0.28.3 presets, measured Day 299: none of these arms sets
+    // `supports_reasoning_effort` or `supports_thinking_control`.
+    const CENSUS_NO_FIELD: &[&str] = &[
+        "cerebras",
+        "custom",
+        "groq",
+        "minimax",
+        "mistral",
+        "my-gateway",
+        "ollama",
+        "zai",
+    ];
+
+    #[test]
+    fn no_field_arm_says_so_for_every_asked_level() {
+        use ThinkingLevel::{Low, Medium, Minimal, Off};
+        let url = Some("http://127.0.0.1:9/v1");
+        for level in [Minimal, Low, Medium, High, XHigh, Max] {
+            let name = crate::commands::thinking_level_name(level);
+            assert_eq!(
+                clamp_note("custom", "qwen/qwen4-coder", url, level),
+                Some(format!(
+                    "thinking: {name} asked; this provider arm (custom) sends no \
+                     reasoning field, so the model's default applies"
+                )),
+                "{name}"
+            );
+        }
+        // Near-miss: off asks for nothing, so nothing to say.
+        assert_eq!(clamp_note("custom", "qwen/qwen4-coder", url, Off), None);
+        // Near-misses: arms that do send a field keep their old notes.
+        assert_eq!(clamp_note("openai", "gpt-5.5", None, High), None);
+        assert_eq!(clamp_note("deepseek", "deepseek-chat", None, High), None);
+        assert_eq!(clamp_note("openrouter", "x/y", None, High), None);
     }
 
     #[test]

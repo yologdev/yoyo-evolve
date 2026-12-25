@@ -403,3 +403,60 @@ fn config_file_max_and_xhigh_reach_the_same_clamp_as_the_flag() {
     assert_eq!(r.reasoning_effort().as_deref(), Some("max"), "{}", r.stderr);
     assert_eq!(r.notes(), 0, "{}", r.stderr);
 }
+
+/// #1398: the exact note for an arm whose request carries no thinking field.
+fn no_field_note(level: &str, provider: &str) -> String {
+    format!(
+        "note: thinking: {level} asked; this provider arm ({provider}) sends no reasoning \
+         field, so the model's default applies"
+    )
+}
+
+#[test]
+fn custom_arm_sends_no_reasoning_field_and_says_so_once() {
+    for level in ["high", "low", "max", "xhigh"] {
+        let r = run("custom", "qwen/qwen4-coder", Some(level));
+        let body = r.body();
+        assert!(body.get("reasoning_effort").is_none(), "{level}: {body}");
+        assert!(body.get("thinking").is_none(), "{level}: {body}");
+        assert_eq!(
+            r.stderr.matches(&no_field_note(level, "custom")).count(),
+            1,
+            "{level}\n{}",
+            r.stderr
+        );
+        assert_eq!(
+            r.notes(),
+            1,
+            "{level}: no other thinking note\n{}",
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn custom_arm_off_and_no_flag_print_nothing() {
+    // Near-misses: `off` asks for nothing; no flag and no key asks nothing.
+    for thinking in [Some("off"), None] {
+        let r = run("custom", "qwen/qwen4-coder", thinking);
+        assert!(r.body().get("reasoning_effort").is_none(), "{thinking:?}");
+        assert_eq!(r.notes(), 0, "{thinking:?}\n{}", r.stderr);
+    }
+}
+
+#[test]
+fn config_file_thinking_on_custom_prints_the_same_note() {
+    let r = run_with_config(
+        "custom",
+        "qwen/qwen4-coder",
+        None,
+        Some("thinking = \"high\"\n"),
+    );
+    assert!(r.body().get("reasoning_effort").is_none());
+    assert_eq!(
+        r.stderr.matches(&no_field_note("high", "custom")).count(),
+        1,
+        "{}",
+        r.stderr
+    );
+}

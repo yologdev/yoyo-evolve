@@ -948,6 +948,17 @@ fn model_switch_door_prints_the_thinking_clamp_note() {
         let notes = switch_model("claude-opus-4-6", &mut cfg, &mut agent);
         assert!(notes.is_empty(), "{level:?}: {notes:?}");
     }
+    // #1398: a custom (local) endpoint sends no reasoning field at all.
+    let mut cfg = clamp_test_config("custom", "qwen/qwen4-coder", ThinkingLevel::Max);
+    let mut agent = cfg.build_agent();
+    assert_eq!(
+        switch_model("qwen/qwen4-coder-mini", &mut cfg, &mut agent),
+        vec![
+            "thinking: max asked; this provider arm (custom) sends no reasoning \
+             field, so the model's default applies"
+                .to_string()
+        ]
+    );
     // Nothing asked (Off is the default) on OpenRouter: the "off asked"
     // note must not appear at a door that never saw a request.
     let mut cfg = clamp_test_config("openrouter", "openai/gpt-5.5", ThinkingLevel::Off);

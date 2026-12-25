@@ -3969,6 +3969,23 @@ mod tests {
         );
         // Near-misses: gemini-4-neon takes xhigh; high is never clamped.
         assert!(switched(ThinkingLevel::XHigh, "gemini-4-neon").is_empty());
+        // #1398: a fallback onto an arm that sends no reasoning field says so.
+        let mut config = AgentConfig {
+            thinking: ThinkingLevel::Max,
+            fallback_provider: Some("ollama".to_string()),
+            fallback_model: Some("llama3.3".to_string()),
+            ..test_agent_config("anthropic", "claude-opus-4-7")
+        };
+        assert!(config.thinking_clamp_notes().is_empty());
+        assert!(config.try_switch_to_fallback());
+        assert_eq!(
+            config.thinking_clamp_notes(),
+            vec![
+                "thinking: max asked; this provider arm (ollama) sends no reasoning \
+                 field, so the model's default applies"
+                    .to_string()
+            ]
+        );
         assert!(switched(ThinkingLevel::High, "gemini-2.5-pro").is_empty());
         // SAFETY: Test runs serially (#[serial]), no concurrent env var access.
         unsafe {

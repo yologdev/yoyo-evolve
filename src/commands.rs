@@ -528,10 +528,9 @@ pub fn thinking_level_name(level: ThinkingLevel) -> &'static str {
         ThinkingLevel::Low => "low",
         ThinkingLevel::Medium => "medium",
         ThinkingLevel::High => "high",
-        // yoagent 0.19 added the two tiers above `High`. yoyo's own config
-        // parser still folds `max` to `High` (sending a higher tier is a
-        // cost decision not yet made), but a level built elsewhere must
-        // still name itself honestly rather than masquerade as "high".
+        // yoagent 0.19 added the two tiers above `High`; since #1382 yoyo's
+        // parser reads `xhigh`/`max` as written (clamped per model by
+        // `thinking_clamp`), so each names itself rather than "high".
         ThinkingLevel::XHigh => "xhigh",
         ThinkingLevel::Max => "max",
         // `ThinkingLevel` is `#[non_exhaustive]` since 0.19, so the compiler
@@ -1661,6 +1660,33 @@ mod tests {
         assert!(switch(ThinkingLevel::Max, "deepseek").2.is_empty());
         assert!(switch(ThinkingLevel::High, "google").2.is_empty());
         assert!(switch(ThinkingLevel::Off, "openrouter").2.is_empty());
+        // #1398: ollama sends no reasoning field at all; an xhigh (passed on
+        // with no bit) says so, a high asked on this thread too.
+        assert_eq!(
+            switch(ThinkingLevel::XHigh, "ollama").2,
+            vec![
+                "thinking: xhigh asked; this provider arm (ollama) sends no reasoning \
+                 field, so the model's default applies"
+                    .to_string()
+            ]
+        );
+        assert!(switch(ThinkingLevel::High, "ollama").2.is_empty()); // nothing asked
+        let asked_high = std::thread::scope(|sc| {
+            sc.spawn(|| {
+                crate::thinking_clamp::record_thinking_asked();
+                switch(ThinkingLevel::High, "ollama").2
+            })
+            .join()
+            .unwrap()
+        });
+        assert_eq!(
+            asked_high,
+            vec![
+                "thinking: high asked; this provider arm (ollama) sends no reasoning \
+                 field, so the model's default applies"
+                    .to_string()
+            ]
+        );
         // A refused switch changes nothing and says no note.
         let (provider, _, notes) = switch(ThinkingLevel::XHigh, "nonexistent_provider");
         assert_eq!(provider, "anthropic");
