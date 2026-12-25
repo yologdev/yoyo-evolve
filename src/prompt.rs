@@ -47,8 +47,8 @@ mod stream_session_restored;
 mod sub_agent_spend;
 pub(crate) use stream_session_restored::{escape_unsafe_json_chars, record_session_restored};
 pub(crate) use sub_agent_spend::{
-    attach_sub_agent_spend, delegated_turn_lines, session_cost_header, session_sub_agent_spend,
-    sub_agent_cost_lines, sub_agent_spend_by_call, take_sub_agent_spend,
+    attach_sub_agent_spend, delegated_turn_lines, record_sub_agent_spend, session_cost_header,
+    session_sub_agent_spend, sub_agent_cost_lines, sub_agent_spend_by_call, take_sub_agent_spend,
 };
 pub(crate) mod turn_prefix;
 mod write_preview;

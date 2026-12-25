@@ -246,6 +246,7 @@ fn run_with(budget: Option<&str>, command: &'static str, extra: &[&str]) -> Run 
         // called `bash`; these tests count requests to pin the time budget,
         // so they run with its documented off switch.
         .env("YOYO_NO_FINAL_CHECK", "1")
+        .env("YOYO_NO_REVIEW", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

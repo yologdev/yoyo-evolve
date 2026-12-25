@@ -23,6 +23,7 @@ use yoagent::AgentEvent;
 /// yoyo's extensions that never filter tool output.
 const NON_FILTERING: &[&str] = &[
     crate::agent_builder::final_check::EXTENSION_NAME,
+    crate::agent_builder::review::EXTENSION_NAME,
     "time-budget",
 ];
 

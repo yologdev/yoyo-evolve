@@ -199,6 +199,14 @@ is printed after the first one with a blank line between; under
 `--output-format json`, `response` holds only the last answer and earlier ones
 are in `earlier_responses` (read both with `jq -r '.earlier_responses[]?, .response'`).
 
+After the final check, piped runs also get one independent review: a fresh
+read-only sub-agent that is given only the request and where the result is (the
+working directory and the paths written), never the model's notes, commands or
+answer, checks the result itself and, on `VERDICT: FAIL`, sends its findings
+back to the model once. `YOYO_NO_REVIEW=1` turns it off; with `--time-budget`
+it is skipped at 25% or less left. See
+[Single-Prompt Mode](single-prompt.md#an-independent-review-before-done).
+
 ## Saving the session
 
 Add `--save-session <path>` to write the run's session to `<path>` when it ends (even after a failed turn), in the format `/save` writes: `echo "fix the test" | yoyo --save-session run.json`. A missing parent directory or unwritable path exits non-zero with `error: --save-session: could not write <path>: <reason>`.

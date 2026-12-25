@@ -3079,9 +3079,9 @@ fn sse_bash_body(command: &str) -> String {
 /// check off the stub's third body is never requested.
 fn run_final_check(extra: &[&str], check_off: bool) -> Run {
     let envs: &[(&str, &str)] = if check_off {
-        &[("YOYO_NO_FINAL_CHECK", "1")]
+        &[("YOYO_NO_FINAL_CHECK", "1"), ("YOYO_NO_REVIEW", "1")]
     } else {
-        &[]
+        &[("YOYO_NO_REVIEW", "1")]
     };
     let mut args = vec!["--yes"];
     args.extend_from_slice(extra);

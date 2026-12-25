@@ -221,6 +221,43 @@ auto-continue re-prompt (on by default; `auto_continue = false` turns it off):
 `response` is the last answer and the rest are in `earlier_responses`. This is the shape of Claude Code's headless
 `result` / `earlier_results`.
 
+## An independent review before "done"
+
+After the final check, the same `-p` or piped run gets one review by a second
+reader that did not do the work. yoyo starts a fresh read-only sub-agent (the
+`explore_agent` kind: it can run commands and read files, but has no
+write, edit or rename tool) and gives it **only**:
+
+- the request, as you wrote it;
+- the working directory, and the paths the run wrote or edited with its file tools;
+- a note that, in a git repository, it can run `git status` and `git diff` itself.
+
+It never sees the model's plan, notes, thinking, commands, tool output or final
+answer. It lists the request's requirements, checks each one by running its own
+commands, and ends with `VERDICT: PASS` or `VERDICT: FAIL`. On `FAIL` its findings
+go back to the model **once**, which either fixes them or says in its final
+message what was found and why it left it; the next "done" is accepted without
+another review. On `PASS` the answer stands. A reply with no verdict line is
+treated as no review, and stderr says `review gave no verdict`.
+
+When it runs: at the first "done" the final check lets through, so after the
+final-check round, or at the first "done" when the final check is off or did not
+apply. It is skipped in the same cases as the final check (interactive session,
+no writing, editing or running, a reply cut at the output limit), and also when:
+
+- `YOYO_NO_REVIEW` is set to any non-empty value (`YOYO_NO_REVIEW=1 yoyo -p …`);
+  this is independent of `YOYO_NO_FINAL_CHECK`;
+- `--time-budget` is set and 25% or less of it is left (stderr:
+  `review skipped: N% of the time budget left`). Otherwise the reviewer gets at
+  most half of the time left; if it runs out, the answer stands unreviewed and
+  stderr says so.
+
+The reviewer runs on `sub_agent_model` when you set one, else on the main model.
+Its tokens and cost are counted as delegated spend: under `--output-format json`
+they are in the `sub_agents` object, not in `usage`/`cost_usd`, which stay the
+main model's own. It can still write through its shell; if a git repository's
+`git status` differs after it ran, stderr says the reviewer changed files.
+
 ## Slash commands are not expanded here
 
 A prompt whose first non-space character is `/` is treated as a REPL command, not as

@@ -66,20 +66,40 @@ pub(crate) fn should_check(
 /// Did the current request (everything after its last user prompt) call a
 /// tool that writes, edits or runs something? Earlier history (a `--continue`d
 /// session) does not count, and neither do read-only tools.
-fn did_real_work(messages: &[AgentMessage]) -> bool {
-    let is_prompt = |m: &AgentMessage| match m {
-        AgentMessage::Llm(Message::User { content, .. }) => !content.iter().any(
-            |c| matches!(c, Content::Text { text } if text.starts_with(EXTENSION_MESSAGE_PREFIX)),
-        ),
-        _ => false,
-    };
-    let start = messages.iter().rposition(is_prompt).unwrap_or(0);
+/// Also the review's trigger (`review.rs`, #1402).
+pub(crate) fn did_real_work(messages: &[AgentMessage]) -> bool {
+    let start = request_start(messages);
     messages[start..].iter().any(|m| match m {
         AgentMessage::Llm(Message::Assistant { content, .. }) => content.iter().any(
             |c| matches!(c, Content::ToolCall { name, .. } if WORK_TOOLS.contains(&name.as_str())),
         ),
         _ => false,
     })
+}
+
+/// Index of the current request: the last user message that is not an
+/// extension's continuation (0 if none). Shared with `review.rs` (#1402),
+/// which hands that message, and nothing after it, to the reviewer.
+pub(crate) fn request_start(messages: &[AgentMessage]) -> usize {
+    let is_prompt = |m: &AgentMessage| match m {
+        AgentMessage::Llm(Message::User { content, .. }) => !content.iter().any(
+            |c| matches!(c, Content::Text { text } if text.starts_with(EXTENSION_MESSAGE_PREFIX)),
+        ),
+        _ => false,
+    };
+    messages.iter().rposition(is_prompt).unwrap_or(0)
+}
+
+/// Will the final check continue at this stop? Read by the review (#1402),
+/// which runs only at a stop the final check lets through.
+pub(crate) fn would_continue_now(stop: &StopContext<'_>) -> bool {
+    should_check(
+        stop.messages,
+        stop.answer,
+        stop.continues,
+        time_left_now(),
+        enabled_now(),
+    )
 }
 
 /// Non-interactive (`-p` or piped: `main.rs` marks those single-shot) and
@@ -105,6 +125,15 @@ pub(crate) struct FinalCheckHooks {
 }
 
 impl FinalCheckHooks {
+    /// For `review.rs`'s ordering test: enabled or not, no time budget.
+    #[cfg(test)]
+    pub(crate) fn for_test(enabled: bool) -> Self {
+        Self {
+            enabled: if enabled { || true } else { || false },
+            time_left: || None,
+        }
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             enabled: enabled_now,

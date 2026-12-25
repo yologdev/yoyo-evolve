@@ -15,6 +15,7 @@ use yoagent::provider::{
 use yoagent::tools::SharedStateTool;
 
 pub(crate) mod final_check;
+pub(crate) mod review;
 pub(crate) mod transient_5xx;
 use yoagent::*;
 
@@ -1831,6 +1832,9 @@ impl AgentConfig {
             final_check::EXTENSION_NAME,
             final_check,
         ));
+        // #1402: then a read-only reviewer that sees only the request and the files.
+        let child = build_explore_agent_tool(self, &yoagent::SharedState::new());
+        agent = agent.with_extension(review::ReviewExtension::new(child));
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).
         crate::prompt::note_max_turns_source(self.max_turns.is_some());
