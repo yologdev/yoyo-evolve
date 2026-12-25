@@ -78,6 +78,7 @@ fn limits_config(provider: &str, model: &str, max_tokens: Option<u32>) -> AgentC
         no_tools: true,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

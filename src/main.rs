@@ -1618,6 +1618,7 @@ async fn async_main() {
         no_tools: config.no_tools,
         lite: config.lite,
         bash_cwd: None,
+        appended_prompt: config.appended_prompt,
     };
 
     let key_from_cli = config.api_key_from_cli;

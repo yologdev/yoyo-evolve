@@ -84,9 +84,13 @@ yoyo --append-system-prompt-file run-notes.md
 - **No config key, on purpose.** The flag is for one run, and a key in a project's
   `.yoyo.toml` would be prompt text written by the repository, which would need the
   project-trust gate. Use `system_prompt` / `system_file` for a lasting change.
-- **Sub-agents do not receive it.** It applies to the main agent; sub-agents and `/spawn`
-  are built from their own base prompts, so a "do not push" here does not bind a child
-  that can run `bash` ([#1391](https://github.com/yologdev/yoyo-evolve/issues/1391)).
+- **Sub-agents receive it too.** The `sub_agent` and `explore_agent` children and named
+  agents (`.yoyo/agents/*.md`) get the same block, under the same heading, after their own
+  base prompt, so a "do not push" here also binds a child that can run `bash`.
+  **`/spawn` agents do not yet:** a `/spawn` agent's prompt is built from the base prompt
+  and the conversation context without it
+  ([#1391](https://github.com/yologdev/yoyo-evolve/issues/1391)). A sub-agent that the
+  spawned agent delegates to does get it.
 - **`--continue`:** yoyo rebuilds the system prompt from the flags at each launch, so the
   appended text applies to a resumed session from its next turn.
 - `--print-system-prompt` shows the appended text; like everything it prints, it stops before

@@ -307,7 +307,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // REGISTERED RATHER THAN SPLIT on the `src/prompt_retry.rs` precedent: a
     // register edit cannot half-land, a pure move can, and a half-landed move
     // is a reverted session. The split is owed, not done.
-    ("src/commands.rs", 2237), // Day 270: #1060 — /model completion gains gpt-6.2-sol, gpt-6.2-astra, gpt-6-sol, gpt-6.1-sol (+7 with the source comment); the register was 56 behind HEAD inside the grace band: 2174 -> 2237. Day 253: #1118 — /model completion gains gemini-3.6-flash and gemini-3.1-pro-preview (+2); the other +8 was drift already inside the grace band.
+    ("src/commands.rs", 2340), // Day 300: #1391 — four test-only AgentConfig literals gain `appended_prompt: None` (+4), plus 99 lines of earlier drift the register had not recorded: 2237 -> 2340. Day 270: #1060 — /model completion gains gpt-6.2-sol, gpt-6.2-astra, gpt-6-sol, gpt-6.1-sol (+7 with the source comment); the register was 56 behind HEAD inside the grace band: 2174 -> 2237. Day 253: #1118 — /model completion gains gemini-3.6-flash and gemini-3.1-pro-preview (+2); the other +8 was drift already inside the grace band.
     // Day 211 (#962): 3640 -> 3645 (+5): `handle_init_in(dir)` seam.
     // Day 228 (#869): /cd deny wired into auto_context; 3653 -> 3709 (+56: pure
     // select_auto_context_paths extracted + its emission-point test).

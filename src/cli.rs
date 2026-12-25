@@ -2982,6 +2982,7 @@ directory ({e}); this run is trusted, later runs will not be."
         no_tools: has_option(args, &["--no-tools"]),
         lite,
         safe_mode,
+        appended_prompt: appended.clone(),
     });
 
     // Conflict check: --allowed-tools and --disallowed-tools are mutually exclusive

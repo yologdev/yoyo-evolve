@@ -624,11 +624,12 @@ fn build_child(
         shared_state,
         &NAMED_AGENT_FLAVOR,
     )
-    .with_system_prompt(crate::agent_builder::compose_system_prompt(
-        &def.body,
-        &config.provider,
-        &child_model,
-    ));
+    // #1391: the operator's `--append-system-prompt` block goes last, as on
+    // the main agent and the `sub_agent`/`explore_agent` children.
+    .with_system_prompt(
+        crate::agent_builder::compose_system_prompt(&def.body, &config.provider, &child_model)
+            + config.appended_prompt.as_deref().unwrap_or(""),
+    );
     let inner = with_def_turn_cap(inner, def);
     (
         Box::new(crate::tool_wrappers::SubAgentOutputMarkerTool::new(
@@ -1453,6 +1454,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: Some(cwd.display().to_string()),
+            appended_prompt: None,
         }
     }
 

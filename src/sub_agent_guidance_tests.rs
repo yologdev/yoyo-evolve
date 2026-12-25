@@ -50,6 +50,7 @@ fn config(disallowed: Vec<String>, no_tools: bool) -> AgentConfig {
         no_tools,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

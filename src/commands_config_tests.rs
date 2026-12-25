@@ -883,6 +883,7 @@ fn config_set_thinking_records_the_ask_so_openrouter_says_off_asked() {
                 no_tools: false,
                 lite: false,
                 bash_cwd: None,
+                appended_prompt: None,
             };
             let mut agent = cfg.build_agent();
             apply_config_to_runtime(key, value, &mut cfg, &mut agent);
@@ -944,6 +945,7 @@ fn config_set_notify_osc_then_wait(file_value: bool, typed: &'static str) -> Vec
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let mut agent = cfg.build_agent();
         // The start-up snapshot, as the file said it.

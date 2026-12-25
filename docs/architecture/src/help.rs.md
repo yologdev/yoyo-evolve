@@ -7,3 +7,5 @@
 **Day 299 (2026-12-24), #1383:** `cli_help_text` lists `--append-system-prompt <text>` and `--append-system-prompt-file <f>` right under `--system-file`, with the limit that sub-agents do not receive the text (#1391). Both are documented with a `<...>` placeholder, so the flag-value census in `cli.rs` tests sees them as value-taking, matching `FLAGS_NEEDING_VALUES`.
 
 - **Day 299 (#1384, `--time-budget`, slice 1):** `cli_help_text` documents `--time-budget <d>` (two lines, saying it does not stop the run), and the `YOYO_SESSION_BUDGET_SECS` entry gained "(not shown to the model; --time-budget is, and caps it)".
+
+**Day 300 (2026-12-25), #1391:** the `--append-system-prompt` help lines now say "(main agent and sub-agents; not /spawn agents)" in place of "(main agent; sub-agents do not receive it)". The line count is unchanged. Superseded claim, recorded rather than erased: the #1383 wording was true until `sub_agent`, `explore_agent` and named agents started receiving the block.

@@ -272,6 +272,10 @@ pub struct Config {
     pub lite: bool,
     pub auto_edit: bool,
     pub safe_mode: bool,
+    /// The `--append-system-prompt[-file]` block (#1383) already pushed onto
+    /// `system_prompt`, kept separately so `sub_agent`/`explore_agent`
+    /// children get it too (#1391). `None` when neither flag was given.
+    pub appended_prompt: Option<String>,
 }
 
 /// Resolve a numeric setting: `flag_name`'s value in `args` wins, else

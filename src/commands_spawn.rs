@@ -1804,6 +1804,7 @@ fn clone_agent_config(config: &crate::AgentConfig) -> crate::AgentConfig {
         no_tools: false,
         lite: false,
         bash_cwd: config.bash_cwd.clone(),
+        appended_prompt: config.appended_prompt.clone(),
     }
 }
 
@@ -4516,6 +4517,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         }
     }
 

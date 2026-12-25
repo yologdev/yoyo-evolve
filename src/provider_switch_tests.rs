@@ -37,6 +37,7 @@ fn config(base_url: Option<&str>) -> crate::AgentConfig {
         no_tools: false,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

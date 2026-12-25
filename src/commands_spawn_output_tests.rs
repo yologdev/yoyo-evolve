@@ -222,6 +222,7 @@ fn config() -> crate::AgentConfig {
         no_tools: false,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

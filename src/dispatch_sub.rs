@@ -1289,6 +1289,7 @@ fn run_review_subcommand(args: &[String], review: &crate::verb_flags::ReviewArgs
         no_tools: false,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     };
 
     // We're inside a tokio runtime (called from parse_args in async main),

@@ -37,6 +37,7 @@ fn google_agent_config(model: &str, max_tokens: Option<u32>) -> AgentConfig {
         no_tools: true,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

@@ -193,6 +193,7 @@ fn test_agent_config(provider: &str, model: &str) -> AgentConfig {
         no_tools: false,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 
@@ -803,6 +804,7 @@ fn test_config() -> Config {
         no_tools: false,
         lite: false,
         safe_mode: false,
+        appended_prompt: None,
     }
 }
 

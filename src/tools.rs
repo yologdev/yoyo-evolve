@@ -2360,7 +2360,11 @@ pub(crate) fn sub_agent_tool_for(
     };
     SubAgentTool::from_provider(flavor.name, provider, model_config)
         .with_description(flavor.description)
-        .with_system_prompt(sub_agent_system_prompt(provider_name, model))
+        .with_system_prompt(sub_agent_system_prompt(
+            provider_name,
+            model,
+            config.appended_prompt.as_deref(),
+        ))
         .with_api_key(api_key)
         .with_tools(child_tools)
         .with_thinking(config.thinking)
@@ -2387,8 +2391,16 @@ const SUB_AGENT_BASE_PROMPT: &str = "You are a focused sub-agent. Complete the g
 ///
 /// Pure so the composed string is assertable in tests (the prompt cannot be read
 /// back off a built `SubAgentTool`).
-fn sub_agent_system_prompt(provider: &str, model: &str) -> String {
-    crate::agent_builder::compose_system_prompt(SUB_AGENT_BASE_PROMPT, provider, model)
+///
+/// `appended` is the operator's `--append-system-prompt[-file]` block (#1391),
+/// already headed and separated by `cli_config::appended_prompt_block`; it goes
+/// last, as it does on the main agent, so a run-scoped "do not push" binds the
+/// `sub_agent` and `explore_agent` children (both are built here) too.
+fn sub_agent_system_prompt(provider: &str, model: &str, appended: Option<&str>) -> String {
+    let mut prompt =
+        crate::agent_builder::compose_system_prompt(SUB_AGENT_BASE_PROMPT, provider, model);
+    prompt.push_str(appended.unwrap_or(""));
+    prompt
 }
 
 /// Return the tool names a sub-agent built at `depth` would expose to its child.
@@ -2457,6 +2469,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         }
     }
 

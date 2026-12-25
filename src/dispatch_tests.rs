@@ -921,6 +921,7 @@ fn clamp_test_config(provider: &str, model: &str, thinking: ThinkingLevel) -> Ag
         no_tools: false,
         lite: false,
         bash_cwd: None,
+        appended_prompt: None,
     }
 }
 

@@ -346,6 +346,7 @@ mod tests {
             no_tools: true,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         }
     }
 

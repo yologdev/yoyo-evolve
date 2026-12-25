@@ -1422,6 +1422,11 @@ pub struct AgentConfig {
     /// directory (used by /spawn worktree isolation). `None` (the default)
     /// keeps the process cwd — interactive/normal-agent behavior unchanged.
     pub bash_cwd: Option<String>,
+    /// The operator's `--append-system-prompt[-file]` block (#1383), already
+    /// part of `system_prompt`; carried separately so the `sub_agent` and
+    /// `explore_agent` children append it to their own prompt (#1391).
+    /// `None` = no flag; `/spawn` does not read it yet.
+    pub appended_prompt: Option<String>,
 }
 
 /// Warn when the user's configured `max_tokens` exceeds the output ceiling the
@@ -2201,6 +2206,7 @@ impl AgentConfig {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: self.appended_prompt.clone(),
         };
         editor_config.build_agent()
     }
@@ -2471,6 +2477,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         }
     }
 
@@ -2609,6 +2616,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         assert_eq!(config.model, "claude-opus-4-6");
         assert_eq!(config.api_key, "test-key");
@@ -2652,6 +2660,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         // Agent should have 6 tools (bash, read, write, edit, list, search)
@@ -2689,6 +2698,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         // Agent created successfully — verify it has empty message history
@@ -2726,6 +2736,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         // Agent created successfully — verify it has empty message history
@@ -2762,6 +2773,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         // Agent created successfully — verify it has empty message history
@@ -2798,6 +2810,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent1 = config.build_agent();
         let agent2 = config.build_agent();
@@ -2890,6 +2903,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         assert_eq!(config.model, "claude-opus-4-6");
         config.model = "claude-haiku-35".to_string();
@@ -2927,6 +2941,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         assert_eq!(config.thinking, ThinkingLevel::Off);
         config.thinking = ThinkingLevel::High;
@@ -3214,6 +3229,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         assert_eq!(agent.messages().len(), 0);
@@ -3305,6 +3321,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         assert_eq!(agent.messages().len(), 0);
@@ -3367,6 +3384,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config.build_agent();
         // If this compiles and runs, BedrockProvider is correctly wired
@@ -3403,6 +3421,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         // Verify the anthropic ModelConfig would have headers set
         // (We test the helper directly since Agent doesn't expose model_config)
@@ -3503,6 +3522,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         // This should not panic — context config and execution limits are wired
         let agent = config.configure_agent(
@@ -3548,6 +3568,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         // Should not panic — limits are set with defaults
         let agent = config_no_turns.configure_agent(
@@ -3588,6 +3609,7 @@ mod tests {
             no_tools: false,
             lite: false,
             bash_cwd: None,
+            appended_prompt: None,
         };
         let agent = config_with_turns.configure_agent(
             Agent::from_provider(
