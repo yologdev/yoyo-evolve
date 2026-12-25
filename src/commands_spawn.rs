@@ -922,12 +922,11 @@ pub async fn handle_spawn(
         worktree.as_ref().map(|w| w.path.as_path()),
     );
 
-    // Prepend custom system prompt if provided
-    let effective_prompt = if let Some(ref sp) = args.system_prompt {
-        format!("{sp}\n\n{context_prompt}")
-    } else {
-        context_prompt
-    };
+    let effective_prompt = spawn_child_system_prompt(
+        args.system_prompt.as_deref(),
+        context_prompt,
+        agent_config.appended_prompt.as_deref(),
+    );
 
     // Build a fresh agent with context-enriched system prompt.
     // Pin the worker's bash cwd AND its file tools' allowed dirs to the worktree
@@ -1091,12 +1090,11 @@ fn handle_spawn_bg(
         worktree.as_ref().map(|w| w.path.as_path()),
     );
 
-    // Prepend custom system prompt if provided
-    let effective_prompt = if let Some(ref sp) = args.system_prompt {
-        format!("{sp}\n\n{context_prompt}")
-    } else {
-        context_prompt
-    };
+    let effective_prompt = spawn_child_system_prompt(
+        args.system_prompt.as_deref(),
+        context_prompt,
+        agent_config.appended_prompt.as_deref(),
+    );
 
     // Pin the worker's bash cwd AND its file tools' allowed dirs to the worktree
     // when one exists (enforced default confinement, not a sandbox — bash with an
@@ -1773,6 +1771,27 @@ fn apply_model_override(config: &mut crate::AgentConfig, model_name: &str) {
             }
         }
     }
+}
+
+/// The system prompt a `/spawn` child is built with — the one place both
+/// spawn sites (`handle_spawn` and `handle_spawn_bg`, which `--bg` and
+/// `--parallel` go through) compose it: the spawn's own `--system` text if
+/// any, then the context prompt, then the operator's
+/// `--append-system-prompt[-file]` block last and exactly once (#1391).
+/// `appended` is already headed and separated by
+/// `cli_config::appended_prompt_block`, so it is pushed as is; with `None`
+/// the result is byte-identical to the prompt before #1391.
+fn spawn_child_system_prompt(
+    custom: Option<&str>,
+    context_prompt: String,
+    appended: Option<&str>,
+) -> String {
+    let mut prompt = match custom {
+        Some(sp) => format!("{sp}\n\n{context_prompt}"),
+        None => context_prompt,
+    };
+    prompt.push_str(appended.unwrap_or(""));
+    prompt
 }
 
 /// Clone an AgentConfig for building subagents.
@@ -4629,3 +4648,7 @@ use commands_spawn_args::{next_word, parallel_output_refusal, quote_for_flag, re
 #[cfg(test)]
 #[path = "commands_spawn_output_tests.rs"]
 mod commands_spawn_output_tests;
+
+#[cfg(test)]
+#[path = "commands_spawn_prompt_tests.rs"]
+mod commands_spawn_prompt_tests;

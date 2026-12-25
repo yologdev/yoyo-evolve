@@ -111,7 +111,7 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
-        "  --append-system-prompt-file <f>     sub-agents; not /spawn agents); file text goes first"
+        "  --append-system-prompt-file <f>     all sub-agents, /spawn too); file text goes first"
     );
     let _ = writeln!(
         s,

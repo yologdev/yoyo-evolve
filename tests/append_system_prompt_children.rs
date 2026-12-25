@@ -1,5 +1,5 @@
-//! #1391: `--append-system-prompt` text reaches the `sub_agent` and
-//! `explore_agent` children, not only the main agent (#1383 bound only the
+//! #1391: `--append-system-prompt` text reaches the `sub_agent`,
+//! `explore_agent`, named-agent and `/spawn` children, not only the main agent (#1383 bound only the
 //! main agent, so a run-scoped "do not push" did not bind a child with bash).
 //!
 //! Real binary, real request bodies: a local stub plays the Anthropic API. Its
@@ -301,4 +301,111 @@ fn appended_text_reaches_the_explore_agent_childs_system_field() {
 #[test]
 fn appended_text_reaches_a_named_agent_childs_system_field() {
     assert_child_gets_the_block("agent", NAMED_AGENT_BODY);
+}
+
+// ---------------------------------------------------------------------------
+// `/spawn` (the last row of #1391). `/spawn` is a REPL command and piped stdin
+// does not dispatch slash commands (docs/src/usage/piped-mode.md), so these
+// rows drive the REPL on a real terminal through the shared pty harness.
+// Two sites build a spawn child's prompt: `handle_spawn` (plain `/spawn`) and
+// `handle_spawn_bg` (`/spawn --bg`, which `--parallel` also goes through).
+// ---------------------------------------------------------------------------
+
+#[cfg(unix)]
+#[path = "common/pty.rs"]
+mod pty;
+
+/// Type `line` at the REPL and return the `system` field (JSON text) of the
+/// first request whose opening message carries the task marker: the spawn
+/// child's. The spawn's own base prompt line is checked by the caller.
+#[cfg(unix)]
+fn spawn_child_system(line: &str, extra: &[&str]) -> String {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().join("proj");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    // The stub answers any request carrying the task marker with plain text.
+    let (port, posts) = start_stub("sub_agent");
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+    let mut cmd = pty::yoyo_command();
+    cmd.current_dir(&proj)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("ANTHROPIC_API_KEY", "sk-ant-dummy-test-key")
+        .args([
+            "--provider",
+            "anthropic",
+            "--model",
+            "claude-sonnet-4-5",
+            "--base-url",
+            &base_url,
+            "--no-update-check",
+        ])
+        .args(extra);
+    let mut t = pty::Pty::spawn(cmd);
+    t.wait_for("🐙 › ", pty::STEP_BOUND);
+    t.send(format!("{line}\r").as_bytes());
+    let first_msg = |b: &serde_json::Value| b["messages"][0]["content"].to_string();
+    let deadline = Instant::now() + pty::STEP_BOUND;
+    loop {
+        let found = posts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+            .find(|b| first_msg(b).contains(TASK_MARKER));
+        if let Some(body) = found {
+            return body["system"].to_string();
+        }
+        if Instant::now() > deadline {
+            panic!(
+                "`{line}` never reached the stub; screen so far:\n{}",
+                t.screen()
+            );
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+fn assert_spawn_child_gets_the_block(line: &str) {
+    let base = "You are a subagent spawned from a main coding agent session.";
+    let s = spawn_child_system(line, &["--append-system-prompt", APPEND_MARKER]);
+    assert_eq!(
+        s.matches(APPEND_MARKER).count(),
+        1,
+        "`{line}` child's system should carry the appended text exactly once:\n{s}"
+    );
+    assert_eq!(
+        s.matches(HEADING).count(),
+        1,
+        "`{line}` child heading:\n{s}"
+    );
+    assert!(
+        s.find(base) < s.find(HEADING) && s.find(HEADING) < s.find(APPEND_MARKER),
+        "`{line}`: spawn base, then heading, then text:\n{s}"
+    );
+
+    // Control row: without the flag the child's prompt has neither.
+    let without = spawn_child_system(line, &[]);
+    assert!(
+        without.contains(base) && !without.contains(APPEND_MARKER) && !without.contains(HEADING),
+        "`{line}` child without the flag:\n{without}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn appended_text_reaches_a_spawn_childs_system_field() {
+    assert_spawn_child_gets_the_block(&format!("/spawn {TASK_MARKER}: say ok"));
+}
+
+#[cfg(unix)]
+#[test]
+fn appended_text_reaches_a_background_spawn_childs_system_field() {
+    assert_spawn_child_gets_the_block(&format!("/spawn --bg {TASK_MARKER}: say ok"));
 }

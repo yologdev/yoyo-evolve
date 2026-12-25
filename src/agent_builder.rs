@@ -1425,7 +1425,8 @@ pub struct AgentConfig {
     /// The operator's `--append-system-prompt[-file]` block (#1383), already
     /// part of `system_prompt`; carried separately so the `sub_agent` and
     /// `explore_agent` children append it to their own prompt (#1391).
-    /// `None` = no flag; `/spawn` does not read it yet.
+    /// `None` = no flag. `/spawn` children read it through
+    /// `commands_spawn::spawn_child_system_prompt` (#1391).
     pub appended_prompt: Option<String>,
 }
 

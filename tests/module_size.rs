@@ -413,7 +413,10 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // Day 236 (#1014): 4576 -> 4570. The write tap's ~8 wiring lines were paid
     // for by deleting the duplicate run_git_in/repo_root (spawn_worktree.rs's
     // copies are now pub(crate)); the tap itself lives in src/spawn_write_tap.rs.
-    ("src/commands_spawn.rs", 4629),
+    // Day 300 (Task 2, #1391): 4629 -> 4654 (+25) — spawn_child_system_prompt, the one
+    // helper both spawn sites build the child prompt with (+21), and the mod line for its
+    // tests (+4); the tests live in src/commands_spawn_prompt_tests.rs.
+    ("src/commands_spawn.rs", 4654),
     // Day 162 (#692): +108 lines — extract_last_assistant_text now stops at the
     // newest turn's boundary (no stale-turn fallback) plus the regression tests
     // pinning that a text-less newest turn yields None, not an older turn's text.
