@@ -1,0 +1,38 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+  ▶ read src/agent_builder/review_tests.rs:320..332 ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ search 'map_or|is_none_or|DISABLE_ENV|fn enabled_now' in src/agent_builder ✓ (1ms)
+  ▶ $ grep -n "DISABLE_ENV" src/agent_builder/review.rs; sed -n 95,120p src/agent_buil… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 8.0s (3 ✓)
+
+The flagged closure is a test-local stand-in; it returns true when the switch is unset (review allowed), so the name off is also misleading. Fix the lint and the name:
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder/review_tests.rs (5 → 5 lines)
+  -     // the same `map_or` shape the final check's switch uses.
+  -     let off = |v: Option<&str>| v.map_or(true, |v| v.is_empty());
+  -     assert!(off(None));
+  -     assert!(off(Some("")));
+  -     assert!(!off(Some("1")));
+  +     // the same "unset or empty means not disabled" rule `enabled_now` applies.
+  +     let switch_unset = |v: Option<&str>| v.is_none_or(|v| v.is_empty());
+  +     assert!(switch_unset(None));
+  +     assert!(switch_unset(Some("")));
+  +     assert!(!switch_unset(Some("1")));
+ ✓ (8m 13s)
+  -     // the same `map_or` shape the final check's switch uses.
+  -     let off = |v: Option<&str>| v.map_or(true, |v| v.is_empty());
+  -     assert!(off(None));
+  -     assert!(off(Some("")));
+  -     assert!(!off(Some("1")));
+  +     // the same "unset or empty means not disabled" rule `enabled_now` applies.
+  +     let switch_unset = |v: Option<&str>| v.is_none_or(|v| v.is_empty());
+  +     assert!(switch_unset(None));
+  +     assert!(switch_unset(Some("")));
+  +     assert!(!switch_unset(Some("1")));
+  ▶ $ cargo fmt && cargo build 2>&1 | tail -2 && cargo clippy --all-targets -- -D warn…
+  (interrupted)
+

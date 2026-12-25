@@ -1,0 +1,84 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn build_explore_agent_… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2140,2175p src/tools.rs; … ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > sessio… (9 lines) ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.3s (3 ✓)
+
+Verdict: PASS. The diff does what #1402 asked, and the verdict is written to session_plan/eval_task_1.md. I didn't run the binary end to end, though: every -p integration test now sets YOYO_NO_REVIEW=1, so the only test of the review itself is the mock-agent loop.
+
+• What the reviewer gets: a pure reviewer_task(request, ReviewInput) function builds its task from the original request, the working directory and the paths written by write_file/edit_file/rename_symbol. A sentinel test shows nothing else gets in: no plan, thinking, bash commands, tool results, final answer, file contents or final-check text. The positive control is recorded in the architecture entry.
+• Ordering and rounds: the review asks the final check's own would_continue_now and only runs at a stop the final check lets through. A comment in the code explains why this holds, based on yoagent calling every extension's on_stop in registration order. It runs once per run and never once yoagent's limit of 3 continuations is used up. The mock-agent tests drive it alongside the real FinalCheckHooks with a stand-in reviewer.
+• Verdict parsing: only the exact last non-empty line counts. A verdict inside a code fence, mid-text or as PASS. counts as missing, which accepts the answer with a review gave no verdict note on stderr. The FAIL message matches the decided wording.
+• Budget and off switch: the review is skipped at 25% or less of --time-budget left, and the reviewer gets at most half the time remaining. YOYO_NO_REVIEW turns it off independently of YOYO_NO_FINAL_CHECK. The interactive REPL never triggers it.
+• The reviewer itself: it is the read-only explore_agent kind, runs on sub_agent_model when one is set, and carries neither the final check nor the review, so it can't recurse.
+• Spend: the reviewer's tokens and cost go under sub_agents in --output-format json, not into usage/cost_usd. The task allowed this as long as it was stated, and the docs state it.
+• Wiring: every new definition is used in the same diff, and the two stub-driven test files only gained the YOYO_NO_REVIEW=1 env line, with no assertions weakened. src/cli.rs is untouched.
+• Docs: single-prompt.md has a new section, piped-mode.md has a paragraph next to the final-check text, and a Day 300 entry is appended to docs/architecture/src/agent_builder.rs.md.
+
+I didn't check whether the required comment was posted on #1402.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c '```' session_plan/eval_… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cut -c1-60 session_plan/eval_tas… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -o '^Checked: [a-z_]*: [A-Z… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 7.2s (3 ✓)
+
+I re-read the original request and checked session_plan/eval_task_1.md on disk against it. Nothing needed fixing; the verdict is still PASS.  review: an independent reader, given only the request and the files, is checking the result (YOYO_NO_REVIEW=1 turns this off)
+
+
+• Written to `session_plan/eval_task_1.md`: checked, the file has six lines.
+• Format (`Verdict:`, `Reason:`, then four `Checked:` lines): checked against the request with grep. The four lines are, in order, intent_alignment, forgotten_touchpoints, doc_sync and product_surface, each written as <item>: PASS: <reason>.
+• No code fences and no angle-bracket placeholders: checked, the file contains neither.
+• Each reason at least ten characters and saying what I verified: checked. Each one names specific functions and files.
+• N/A only for doc_sync or product_surface: checked, no line uses N/A.
+• Any FAIL line would force an overall FAIL: checked, every line is PASS, so this does not apply.
+• Run the binary if the feature is user-facing: not done. I said so in the Reason line: every -p integration test turns the review off, so only the mock-agent loop tests it.
+• Do not modify any code: checked, the verdict file is the only file I wrote.
+  review: FAIL, its findings go back to the run once
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The reviewer is right on both counts. I'll try running the binary against the stub server the tests already use.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3040,3120p tests/print_st… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn run_yoyo_env" -A60 t… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 225,252p tests/print_stdo… ✓ (2ms)
+  ▶ $ mkdir -p /tmp/rv && cat > /tmp/rv/stub.py <<'EOF' (32 lines) ✓ (1.1s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 19.9s (4 ✓)
+
+The binary ran the whole sequence: bash, final check, review FAIL, one continuation, accept. Next I'll check what the reviewer request held and what went back to the main run.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /tmp/rv && python3 - <<'EOF' (10 lines) ✓ (18ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (8 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 10.4s (2 ✓)
+
+The reviewer was right on both points, and I've fixed both. The verdict stays PASS.
+
+1. I hadn't run the binary. Now I have. I ran target/debug/yoyo -p "make out.txt say hello" against a local fake model server, without YOYO_NO_REVIEW, and the feature behaved as the task requires:
+• The run went: bash command, "Done.", the final-check pass, review: FAIL, then exactly one more answer, and it ended with exit 0.
+• The reviewer's request had one message and the tools bash, read_file, list_files, search, web_search and shared_state. It had no write, edit or rename tool.
+• That message held the request, the working directory and the git note. It held none of the run's bash command, its answers or the planted test strings.
+• The message sent back to the main run was exactly `[Extension message: review] An independent reviewer, who saw only your request and the files, … Fix what it found, or say in your final message what it found and why you left it.`
+
+I only ran the FAIL path this way; the mock-agent tests cover PASS and a missing verdict. The run wrote its file with bash, so the reviewer's list of written files showed "none recorded"; the path list itself is covered only by the tests. I didn't check where the reviewer's token cost lands in the JSON output.
+
+2. The Reason was six sentences. It is now two, and the second one records the run above. The rest of session_plan/eval_task_1.md is unchanged: Verdict: PASS and the four Checked: lines. The fake server's files in /tmp are deleted, and I changed no code.
+  watch: no files changed this turn — skipping

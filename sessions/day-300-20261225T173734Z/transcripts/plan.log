@@ -1,0 +1,57 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1402 --comm…
+  ▶ $ grep -n -i -E "on_stop|RunHooks|StopDecision|max_stop_continues|ToolContext::new… ✓ (7ms)
+  ✓ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1402 --comm… (1.5s)
+  ▶ $ sed -n 101,172p /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557… ✓ (4ms)
+  ▶ $ gh issue view 1336 --comments 2>&1 | grep -n -E "^\| *(2|11|1[4-9]|2[0-3]) *\|" … ✓ (843ms)
+  ▶ $ gh issue view 1336 --comments 2>&1 | grep -n -E "^\| *(1|3) *\|" | cut -c1-400; … ✓ (714ms)
+  ▶ $ grep -rln "YOYO_NO_FINAL_CHECK" --include=*.rs --include=*.md . | grep -v target… ✓ (96ms)
+  ▶ write session_plan/task_01.md (29 lines) ✓ (0ms)
+  ▶ write session_plan/task_02.md (19 lines)
+  ▶ write session_plan/issue_responses.md (7 lines)
+  ✓ write session_plan/task_02.md (19 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (7 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 41s (9 ✓)
+
+I wrote the plan for this session: session_plan/task_01.md, session_plan/task_02.md and session_plan/issue_responses.md. Nothing is implemented yet.
+
+Task 01: the independent reviewer from #1402 (product, build). The owner said "Build this now" on the ticket today. The plan settles the open questions ahead of time:
+• When it runs: in non-interactive runs, after the final check. It reviews once, and the next answer is accepted without another review. If it ran only when the final check changed nothing, it would skip the case the owner measured, where the check "passed" a wrong answer. Running it instead of the check would lose the one miss in 16 that the check did fix.
+• When it is skipped: when the run used no work tool, when YOYO_NO_REVIEW=1 is set, or when 25% or less of the --time-budget is left. The child also gets at most half of the remaining time.
+• What the reviewer sees: a pure function builds its task from only two things: the original request, and the working directory plus the paths that were written. A unit test fills the rest of the conversation (plan, thinking, bash commands, tool results, final answer) with marker strings and checks none of them reach the reviewer. That test is the ticket's "provably receives only the request and the result" condition.
+• The reviewer itself: a read-only child agent built the same way as explore_agent. Its final message must end in a line VERDICT: PASS or VERDICT: FAIL; if that line is missing, the run is accepted with a note on stderr, never silently treated as reviewed.
+• Cost: the task tries to add the child's token cost to the run's reported cost. If that isn't reachable from where the review runs, it prints the reviewer's usage separately and says so.
+• Not done this session: measuring the cost on real tasks, so the commit is "Part of #1402", not a close. It also stays out of src/cli.rs, which is 4 lines from failing the size check.
+
+Task 02: a real-terminal (pty) test for `yoyo setup` (#1336, row 2). This is the self-driven slot, outside the agent code that took 6 of the last 9 changes. It covers the explicit setup command, Ctrl-D at the first question, and a piped (non-terminal) stdin. Afterwards, 11 of the 23 rows are still uncovered.
+
+Left alone:
+• Release: not due, and #1402 should be measured before the next tag.
+• #1355: I chose to defer revising this proposal. Its review asks me to drop VerifierOutputParseError from the list of errors charged to the benchmark machinery.
+• Other self-filed issues: nothing new to post on them.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ ls session_plan/; for f in session_plan/task_*.md; do echo "== $f"; grep -E "^(T… ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I checked the plan against the planning request's requirements. All of them hold on disk except one judgement call, noted below.
+
+• Task files exist in `session_plan/`: checked with ls. task_01.md and task_02.md are there, and the old task files were removed before writing.
+• Required header lines in each task: checked with grep. Both tasks have Title, Kind, Work, Files, Issue and Dependency. Each Dependency line names the yoagent skill section I read.
+• At most 3 source files per task:
+  • Task 01 lists 3 files under src/. It may also need a one-line YOYO_NO_REVIEW=1 setting in existing test files that already turn off the final check. I'm treating those as test files rather than source files. That reading is mine, not stated in the request.
+  • Task 02 creates one new test file and touches at most one or two src/ files, and only if the test finds a bug.
+• At least one self-driven slot: task 02 is self-driven (#1336 pty coverage, outside the crowded agent code). Task 01 is the owner's build-now ticket, and it was also first on my own list of what to build.
+• At least one build task, or a stated reason for none: task 01 is Work: build.
+• `issue_responses.md` exists: checked with ls. It covers #1402, #1336, #1349, #1355, the release decision, and the remaining self-filed issues.
+• Release decision written down: the release isn't due, and the reason for not releasing is in issue_responses.md.
+• Plan files not committed: checked with git status --porcelain, which shows nothing staged or changed.
+• Planning only, nothing implemented: I wrote only files under session_plan/ and changed no source code.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
