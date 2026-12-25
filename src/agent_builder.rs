@@ -3855,6 +3855,7 @@ mod tests {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         // The helper's first check: if no API error, return immediately.
         // We verify this contract by checking the config isn't touched.
@@ -3876,6 +3877,7 @@ mod tests {
             was_overflow: false,
             last_api_error: Some("503 Service Unavailable".to_string()),
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         // The helper would: check API error (yes) → try_switch_to_fallback (false) → exit error
         assert!(response.last_api_error.is_some());
@@ -3906,6 +3908,7 @@ mod tests {
             was_overflow: false,
             last_api_error: Some("529 Overloaded".to_string()),
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         // The helper would: check API error (yes) → try_switch_to_fallback (true) → rebuild → retry
         assert!(response.last_api_error.is_some());

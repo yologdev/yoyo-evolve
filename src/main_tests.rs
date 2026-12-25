@@ -207,6 +207,7 @@ fn test_build_json_output_valid_json_with_expected_keys() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 100,
@@ -254,6 +255,7 @@ fn test_build_json_output_error_mode() {
         was_overflow: false,
         last_api_error: Some("API error".to_string()),
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 10,
@@ -349,6 +351,7 @@ fn test_build_json_output_empty_text() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 0,
@@ -384,6 +387,7 @@ fn test_build_json_output_special_characters() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 10,
@@ -421,6 +425,7 @@ fn test_build_json_output_structure_completeness() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 1,
@@ -480,6 +485,7 @@ fn test_build_json_output_cost_is_non_negative() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 1000,
@@ -514,6 +520,7 @@ fn test_build_json_output_unknown_model_still_valid() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 50,
@@ -547,6 +554,7 @@ fn test_build_json_output_includes_session_changes() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 100,
@@ -596,6 +604,7 @@ fn test_build_json_output_empty_session_changes() {
         was_overflow: false,
         last_api_error: None,
         incomplete: None,
+        answer_starts: Vec::new(),
     };
     let usage = Usage {
         input: 10,
@@ -1091,6 +1100,7 @@ fn json_fixture() -> (PromptOutcome, Usage) {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         },
         Usage {
             input: 1,
@@ -1881,6 +1891,7 @@ fn json_is_error_and_incomplete_agree_with_the_exit_code() {
             was_overflow: false,
             last_api_error: None,
             incomplete,
+            answer_starts: Vec::new(),
         };
         let json = build_json_output(
             &response,

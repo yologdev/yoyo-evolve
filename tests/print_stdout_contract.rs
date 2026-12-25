@@ -218,6 +218,19 @@ fn run_yoyo_seeded(
     bodies: Vec<String>,
     budget: Duration,
 ) -> Run {
+    run_yoyo_env(&[], files, base, extra, stdin, bodies, budget)
+}
+
+/// `run_yoyo_seeded` with extra environment variables set on the child.
+fn run_yoyo_env(
+    envs: &[(&str, &str)],
+    files: &[(&str, &str)],
+    base: &[&str],
+    extra: &[&str],
+    stdin: Option<&str>,
+    bodies: Vec<String>,
+    budget: Duration,
+) -> Run {
     let (port, hit) = start_stub_seq(bodies);
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
@@ -257,6 +270,7 @@ fn run_yoyo_seeded(
     // route is tests/provider_429_retry.rs.
     .env("YOYO_RATE_LIMIT_WINDOW_SECS", "0")
     .env("NO_COLOR", "1")
+    .envs(envs.iter().copied())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .stdin(if stdin.is_some() {
@@ -3016,4 +3030,187 @@ fn single_tool_call_keeps_start_and_mark_on_one_line() {
         line.starts_with("  \u{25b6} read p1.txt \u{2713} ("),
         "single call must stay `  ▶ read p1.txt ✓ (…)`: {line:?}"
     );
+}
+
+// ── #1401 residue: the final-check pass must not glue two answers ──────────
+//
+// A non-interactive run that called a work tool (`bash`) gets one final-check
+// follow-up (`src/agent_builder/final_check.rs`), and the model writes a second
+// complete answer. Day 300: `--output-format json` put both answers in
+// `response` with no separator ("...the middle value, 5.I checked ...").
+
+/// The answer the run gives before the final check.
+const FIRST_ANSWER: &str = "The middle value is 5.";
+/// The answer the final-check pass gives.
+const CHECKED_ANSWER: &str = "I checked everything against the request again: 5 is right.";
+
+/// An assistant turn whose only call is `bash` running `command`.
+fn sse_bash_body(command: &str) -> String {
+    let partial =
+        serde_json::to_string(&serde_json::json!({ "command": command }).to_string()).unwrap();
+    sse_events(vec![
+        (
+            "message_start",
+            r#"{"type":"message_start","message":{"id":"msg_bash","type":"message","role":"assistant","model":"claude-stub","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":1}}}"#.to_string(),
+        ),
+        (
+            "content_block_start",
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_bash_1","name":"bash","input":{}}}"#.to_string(),
+        ),
+        (
+            "content_block_delta",
+            format!(
+                r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"input_json_delta","partial_json":{partial}}}}}"#
+            ),
+        ),
+        (
+            "content_block_stop",
+            r#"{"type":"content_block_stop","index":0}"#.to_string(),
+        ),
+        (
+            "message_delta",
+            r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}}"#.to_string(),
+        ),
+        ("message_stop", r#"{"type":"message_stop"}"#.to_string()),
+    ])
+}
+
+/// bash turn, first answer, then the final-check pass's answer. With the
+/// check off the stub's third body is never requested.
+fn run_final_check(extra: &[&str], check_off: bool) -> Run {
+    let envs: &[(&str, &str)] = if check_off {
+        &[("YOYO_NO_FINAL_CHECK", "1")]
+    } else {
+        &[]
+    };
+    let mut args = vec!["--yes"];
+    args.extend_from_slice(extra);
+    run_yoyo_env(
+        envs,
+        &[],
+        &["--max-turns", "6"],
+        &args,
+        None,
+        vec![
+            sse_bash_body("echo hi"),
+            sse_text_body(FIRST_ANSWER),
+            sse_text_body(CHECKED_ANSWER),
+        ],
+        Duration::from_secs(20),
+    )
+}
+
+fn json_of(run: &Run) -> serde_json::Value {
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    serde_json::from_str(stdout.trim()).unwrap_or_else(|e| {
+        panic!(
+            "json stdout must be one JSON value: {e}; stdout={stdout:?} stderr={}",
+            run.stderr
+        )
+    })
+}
+
+/// (a) `response` is the final answer alone; the earlier one is kept, in order,
+/// in `earlier_responses` (Claude Code's `result` / `earlier_results` shape).
+#[test]
+fn json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed() {
+    let run = run_final_check(
+        &["--output-format", "json", "-p", "find the middle value"],
+        false,
+    );
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 3,
+        "anti-vacuous: the final check must have run; stderr={}",
+        run.stderr
+    );
+    let v = json_of(&run);
+    assert_eq!(
+        v["response"], CHECKED_ANSWER,
+        "response must be the final answer only; json={v}"
+    );
+    assert_eq!(
+        v["earlier_responses"],
+        serde_json::json!([FIRST_ANSWER]),
+        "earlier answers go in earlier_responses, oldest first; json={v}"
+    );
+}
+
+/// (b) Near-miss: no final-check pass, one answer, and no `earlier_responses`
+/// key at all, so a run without the pass has the same keys as before.
+#[test]
+fn json_without_final_check_has_no_earlier_responses_key() {
+    let run = run_final_check(
+        &["--output-format", "json", "-p", "find the middle value"],
+        true,
+    );
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 2,
+        "the check is off: no third request; stderr={}",
+        run.stderr
+    );
+    let v = json_of(&run);
+    assert_eq!(v["response"], FIRST_ANSWER, "json={v}");
+    assert!(
+        v.get("earlier_responses").is_none(),
+        "earlier_responses must be absent when there is only one answer; json={v}"
+    );
+}
+
+/// The two answers, each exactly once, in order, with a blank line between.
+fn assert_both_answers_separated(stdout: &str, run: &Run) {
+    assert_eq!(
+        occurrences(stdout, FIRST_ANSWER),
+        1,
+        "stdout={stdout:?} stderr={}",
+        run.stderr
+    );
+    assert_eq!(
+        occurrences(stdout, CHECKED_ANSWER),
+        1,
+        "stdout={stdout:?} stderr={}",
+        run.stderr
+    );
+    let first = stdout.find(FIRST_ANSWER).unwrap() + FIRST_ANSWER.len();
+    let second = stdout.find(CHECKED_ANSWER).unwrap();
+    assert!(first <= second, "answers out of order: {stdout:?}");
+    assert!(
+        stdout[first..second].contains("\n\n"),
+        "the two answers must be separated by a blank line, never glued: {stdout:?}"
+    );
+}
+
+/// (c) `--print`: stdout is both answers, separated by one blank line.
+#[test]
+fn print_mode_final_check_prints_both_answers_separated() {
+    let run = run_final_check(&["--print", "-p", "find the middle value"], false);
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 3,
+        "anti-vacuous: the final check must have run; stderr={}",
+        run.stderr
+    );
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert_eq!(
+        stdout.trim_end_matches('\n'),
+        format!("{FIRST_ANSWER}\n\n{CHECKED_ANSWER}"),
+        "stderr={}",
+        run.stderr
+    );
+    assert_both_answers_separated(&stdout, &run);
+}
+
+/// (c') plain `-p` streams: both answers once each, separated.
+#[test]
+fn plain_prompt_mode_final_check_streams_both_answers_separated() {
+    let run = run_final_check(&["-p", "find the middle value"], false);
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 3,
+        "anti-vacuous: the final check must have run; stderr={}",
+        run.stderr
+    );
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert_both_answers_separated(&stdout, &run);
 }

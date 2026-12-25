@@ -84,6 +84,9 @@ answer=$(yoyo --print -p "Reply with exactly: PONG")
 yoyo -p "summarize this repo" --output-format json | jq -r .response
 ```
 
+`response` is the run's final answer. If the run gave an earlier one too (see
+[the final check](#a-final-check-before-done)), it is in `earlier_responses`.
+
 If the run is interrupted with Ctrl+C (SIGINT), yoyo exits with code **130**, writes
 `(interrupted)` to stderr, and leaves whatever text was already streamed on stdout
 unchanged. A script can tell a cut-off answer from a complete one, which exits 0.
@@ -196,6 +199,27 @@ It is skipped when:
 
 A read-only command run through `bash` (`ls`, `cat`) still counts as running
 something: yoyo does not parse commands to tell them apart.
+
+### Where the second answer goes
+
+A run that gets the check can end with two answers: the one before it and the one
+after. They are never run together:
+
+- plain `-p` and `--print` print both, in order, with a blank line between them;
+  `-o <file>` gets the same text;
+- `--output-format json` puts **only the last answer** in `response` and the
+  earlier ones, oldest first, in `earlier_responses`. That key is present only
+  when there was an earlier answer, so a run with one answer has the same keys
+  as before. To read every answer in order:
+
+```bash
+yoyo -p "fix the failing test" --output-format json | jq -r '.earlier_responses[]?, .response'
+```
+
+The same applies to any later prompt that enters the run, such as the
+auto-continue re-prompt (on by default; `auto_continue = false` turns it off):
+`response` is the last answer and the rest are in `earlier_responses`. This is the shape of Claude Code's headless
+`result` / `earlier_results`.
 
 ## Slash commands are not expanded here
 

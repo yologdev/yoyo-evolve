@@ -321,8 +321,9 @@ fn build_json_output_with(
     sub_agents: &yoagent::SubAgentSpend,
 ) -> String {
     let cost_usd = estimate_cost(usage, model);
-    let json_obj = serde_json::json!({
-        "response": answer_payload(&response.text),
+    let (final_answer, earlier) = json_answers(response);
+    let mut json_obj = serde_json::json!({
+        "response": final_answer,
         "model": model,
         "usage": {
             "input_tokens": usage.input,
@@ -348,6 +349,11 @@ fn build_json_output_with(
         // error, and flipping that flag would break every script branching on it.
         "external_servers": crate::agent_builder::external_servers_json(external),
     });
+    // Day 300 (#1401 residue): earlier answers, oldest first, only when there
+    // were any, so a one-answer run keeps exactly the keys it had before.
+    if !earlier.is_empty() {
+        json_obj["earlier_responses"] = serde_json::json!(earlier);
+    }
     // #1073: `usage` / `cost_usd` stay OWN spend; delegated spend rides in a
     // separate `sub_agents` object (absent with no delegation, so that output
     // is byte-identical), the same shape the audit usage record carries.
@@ -357,6 +363,26 @@ fn build_json_output_with(
     serde_json::to_string(&json_obj)
         .map(|j| prompt::escape_unsafe_json_chars(&j))
         .unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Day 300 (#1401 residue): the json envelope's `response` and
+/// `earlier_responses`. A run that got a second answer (the final-check pass,
+/// an auto-continue) used to put both in `response` glued with no separator;
+/// now `response` is the LAST answer and the earlier ones are listed oldest
+/// first, the shape of Claude Code's `result` / `earlier_results`. With one
+/// answer `response` is exactly what it was (`answer_payload` of the whole text).
+fn json_answers(response: &PromptOutcome) -> (&str, Vec<&str>) {
+    let answers = response.answers();
+    match answers.split_last() {
+        Some((last, earlier)) if !earlier.is_empty() => (
+            answer_payload(last),
+            earlier
+                .iter()
+                .map(|a| answer_payload(a).trim_end())
+                .collect(),
+        ),
+        _ => (answer_payload(&response.text), Vec::new()),
+    }
 }
 
 /// Count the number of assistant turns in the agent's message history.
@@ -447,7 +473,8 @@ fn emit_output(
     // #1234: written through `stdout_write`, which records a failed write
     // (full disk) for the exit path instead of panicking like `println!`.
     if print_mode {
-        stdout_write::write_str(answer_payload(&response.text));
+        // Day 300: a blank line between answers (final check), never glued.
+        stdout_write::write_str(answer_payload(&response.separated_text()));
     } else if json_output {
         let envelope = build_json_output(
             response,
@@ -488,7 +515,7 @@ fn write_output_for_outcome(
         skip_output_file_for_failed_run(output_path, prompt::interrupted_exit_code().is_some());
         return false;
     }
-    write_output_file(output_path, &response.text).is_err()
+    write_output_file(output_path, &response.separated_text()).is_err()
 }
 
 /// #1219: the exit code of a finished stream-json run. stdout carried the
@@ -1069,11 +1096,10 @@ async fn run_piped_mode(
 
             // Accumulate so `emit_output` (and `--output` / `--output-format
             // json`) report the whole turn, not just its first slice.
+            // Day 300: each continuation's answer is a later answer, so the
+            // json `response` is the last one (`earlier_responses` the rest).
             if !cont_outcome.text.trim().is_empty() {
-                if !response.text.is_empty() {
-                    response.text.push_str("\n\n");
-                }
-                response.text.push_str(&cont_outcome.text);
+                response.append_turn(&cont_outcome);
             }
             response.last_tool_error = cont_outcome.last_tool_error;
             response.last_tool_name = cont_outcome.last_tool_name;

@@ -194,7 +194,10 @@ Piped runs get the same one-time final check as `-p` runs: after a run that
 wrote, edited or ran something, the model is sent back once to re-check the
 request requirement by requirement. See
 [Single-Prompt Mode](single-prompt.md#a-final-check-before-done) for when it is
-skipped; `YOYO_NO_FINAL_CHECK=1` turns it off.
+skipped; `YOYO_NO_FINAL_CHECK=1` turns it off. The answer the check produces
+is printed after the first one with a blank line between; under
+`--output-format json`, `response` holds only the last answer and earlier ones
+are in `earlier_responses` (read both with `jq -r '.earlier_responses[]?, .response'`).
 
 ## Saving the session
 

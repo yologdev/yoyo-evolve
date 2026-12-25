@@ -52,6 +52,9 @@ pub(crate) use sub_agent_spend::{
 };
 pub(crate) mod turn_prefix;
 mod write_preview;
+// Day 300 (#1401 residue): answer boundaries in a run's text.
+mod answers;
+use answers::{is_user_message, note_answer_boundary};
 use retry_after_partial::{
     drop_dying_attempt, retry_blocked_by_streamed_partial, RETRY_SKIPPED_AFTER_PARTIAL_NOTE,
 };
@@ -208,6 +211,13 @@ pub struct PromptOutcome {
     /// #1026: the final reply was cut by an output limit or refused; read by
     /// `-p`'s exit code through `incomplete_forces_failure`.
     pub incomplete: Option<Incomplete>,
+    /// Day 300 (#1401 residue): byte offsets in `text` where an answer begins
+    /// that followed a new user-role message entering the run (the final-check
+    /// follow-up, a steer, an auto-continue re-prompt). Empty for a run with one
+    /// answer. `text` stays whole-run; read the answers through
+    /// [`PromptOutcome::answers`] and the separated text through
+    /// [`PromptOutcome::separated_text`].
+    pub answer_starts: Vec<usize>,
 }
 
 /// Day 192: the ONE statement of what a fatally-failed turn hands back.
@@ -230,6 +240,7 @@ fn fatal_handoff(collected_text: String, error_msg: String) -> (String, Option<S
 /// One statement, read by both loops' single construction site, so a test can
 /// compose `into_result()` → `fatal_handoff` → this function and be asserting
 /// on the emission point rather than on a struct literal it wrote itself.
+#[allow(clippy::too_many_arguments)] // one per PromptOutcome field
 fn build_outcome(
     collected_text: String,
     text_since_last_tool: String,
@@ -238,6 +249,7 @@ fn build_outcome(
     was_overflow: bool,
     api_error: Option<String>,
     incomplete: Option<Incomplete>,
+    answer_starts: Vec<usize>,
 ) -> PromptOutcome {
     PromptOutcome {
         text: collected_text,
@@ -247,6 +259,7 @@ fn build_outcome(
         was_overflow,
         last_api_error: api_error,
         incomplete,
+        answer_starts,
     }
 }
 
@@ -281,6 +294,8 @@ enum PromptResult {
         last_tool_error: Option<String>,
         last_tool_name: Option<String>,
         incomplete: Option<Incomplete>,
+        /// See `PromptOutcome::answer_starts`.
+        answer_starts: Vec<usize>,
     },
     /// A retriable API error was detected — caller should retry.
     RetriableError {
@@ -563,6 +578,9 @@ struct PromptEventState {
     attempt_text_start: usize,
     /// #1026: how the final assistant message ended; set by `output_limit::end_turn`.
     incomplete: Option<Incomplete>,
+    /// Day 300: where later answers start in `collected_text` (see
+    /// `PromptOutcome::answer_starts`); pushed by `note_answer_boundary`.
+    answer_starts: Vec<usize>,
     /// Day 296: the tool call whose `▶` block was drawn last, and whether its
     /// `  ▶ summary` line is still open (unterminated, waiting for ` ✓ (…)`;
     /// false once a diff or verbose args ended it). Only that call's mark may
@@ -587,6 +605,7 @@ impl PromptEventState {
             last_tool_name: None,
             attempt_text_start: 0,
             incomplete: None,
+            answer_starts: Vec::new(),
             md_renderer: MarkdownRenderer::new(),
             spinner: Some(Spinner::start()),
             think_filter: ThinkBlockFilter::new(),
@@ -1139,6 +1158,7 @@ impl PromptEventState {
                 last_tool_error: self.last_tool_error,
                 last_tool_name: self.last_tool_name,
                 incomplete: self.incomplete,
+                answer_starts: self.answer_starts,
             }
         }
     }
@@ -1221,11 +1241,16 @@ async fn handle_prompt_events(
                         }
                         write_chrome(&format!("{DIM}  {text}{RESET}\n"));
                     }
-                    AgentEvent::MessageStart { .. } => {
+                    AgentEvent::MessageStart { message } => {
                         // Agent started a new message — stop the spinner
                         // so it doesn't overlap with output
                         if let Some(s) = state.spinner.take() { s.stop(); }
                         state.attempt_text_start = state.collected_text.len();
+                        // Day 300: a follow-up (yoagent's `inject_pending`, e.g. the
+                        // final check's `on_stop` continue) starts a new answer.
+                        if is_user_message(&message) {
+                            note_answer_boundary(&mut state.answer_starts, &state.collected_text);
+                        }
                     }
                     // #989: yoagent 0.24 retries RateLimited/Network INSIDE its
                     // loop. The Day-216 policy (#976) for yoyo's own retry applies
@@ -1357,6 +1382,8 @@ pub async fn run_prompt_with_changes(
     let prompt_start = Instant::now();
     let mut total_usage = Usage::default();
     let mut collected_text = String::new();
+    // Day 300: where later answers start in `collected_text` (#1401 residue).
+    let mut answer_starts: Vec<usize> = Vec::new();
     // Overwritten (not appended) per attempt: the LAST prompt call's closing
     // text is the one the auto-continue gate must judge (#808).
     let mut text_since_last_tool = String::new();
@@ -1405,6 +1432,7 @@ pub async fn run_prompt_with_changes(
                 last_tool_error: tool_err,
                 last_tool_name: tool_nm,
                 incomplete: inc,
+                answer_starts: starts,
             } => {
                 accumulate_usage(&mut total_usage, &usage);
                 collected_text = text;
@@ -1412,6 +1440,7 @@ pub async fn run_prompt_with_changes(
                 last_tool_error = tool_err;
                 last_tool_name = tool_nm;
                 incomplete = inc;
+                answer_starts = starts;
                 break;
             }
             PromptResult::RetriableError {
@@ -1516,6 +1545,7 @@ pub async fn run_prompt_with_changes(
                         last_tool_error: tool_err,
                         last_tool_name: tool_nm,
                         incomplete: inc,
+                        answer_starts: starts,
                     } => {
                         accumulate_usage(&mut total_usage, &retry_usage);
                         collected_text = text;
@@ -1523,6 +1553,7 @@ pub async fn run_prompt_with_changes(
                         last_tool_error = tool_err;
                         last_tool_name = tool_nm;
                         incomplete = inc;
+                        answer_starts = starts;
                     }
                     PromptResult::RetriableError {
                         error_msg: retry_err,
@@ -1617,6 +1648,7 @@ pub async fn run_prompt_with_changes(
         did_overflow_compact,
         api_error,
         incomplete,
+        answer_starts,
     )
 }
 
@@ -1783,6 +1815,8 @@ pub async fn run_prompt_with_content_and_changes(
     let prompt_start = Instant::now();
     let mut total_usage = Usage::default();
     let mut collected_text = String::new();
+    // Day 300: where later answers start in `collected_text` (#1401 residue).
+    let mut answer_starts: Vec<usize> = Vec::new();
     // Closing-text carrier — see PromptOutcome::text_since_last_tool (#808).
     let mut text_since_last_tool = String::new();
     let mut last_tool_error: Option<String> = None;
@@ -1833,6 +1867,7 @@ pub async fn run_prompt_with_content_and_changes(
                 last_tool_error: tool_err,
                 last_tool_name: tool_nm,
                 incomplete: inc,
+                answer_starts: starts,
             } => {
                 accumulate_usage(&mut total_usage, &usage);
                 collected_text = text;
@@ -1840,6 +1875,7 @@ pub async fn run_prompt_with_content_and_changes(
                 last_tool_error = tool_err;
                 last_tool_name = tool_nm;
                 incomplete = inc;
+                answer_starts = starts;
                 break;
             }
             PromptResult::RetriableError {
@@ -1965,6 +2001,7 @@ pub async fn run_prompt_with_content_and_changes(
         false,
         api_error,
         incomplete,
+        answer_starts,
     )
 }
 
@@ -2045,6 +2082,7 @@ async fn handle_stream_json_events(
 ) -> (PromptOutcome, Usage) {
     let mut usage = Usage::default();
     let mut collected_text = String::new();
+    let mut answer_starts: Vec<usize> = Vec::new();
     // Closing-text carrier — see PromptOutcome::text_since_last_tool (#808).
     let mut text_since_last_tool = String::new();
     // #991 item 3: byte offset where the current message's text starts, so a
@@ -2140,8 +2178,12 @@ async fn handle_stream_json_events(
                             last_tool_name = None;
                         }
                     }
-                    AgentEvent::MessageStart { .. } => {
+                    AgentEvent::MessageStart { message } => {
                         attempt_text_start = collected_text.len();
+                        // Day 300: same answer boundary as the text door; read by `-o`.
+                        if is_user_message(message) {
+                            note_answer_boundary(&mut answer_starts, &collected_text);
+                        }
                     }
                     // Both attempts already went out on the NDJSON wire, `providerRetry`
                     // between them (the consumer's cue); this keeps the outcome to the
@@ -2244,6 +2286,7 @@ async fn handle_stream_json_events(
         was_overflow: false,
         last_api_error,
         incomplete,
+        answer_starts,
     };
     (outcome, usage)
 }
@@ -2766,6 +2809,7 @@ mod tests {
             was_overflow: false,
             last_api_error: Some("503 Service Unavailable".to_string()),
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert_eq!(
             outcome.last_api_error,
@@ -2780,6 +2824,7 @@ mod tests {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert!(outcome_no_error.last_api_error.is_none());
     }
@@ -2794,6 +2839,7 @@ mod tests {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert_eq!(outcome.last_tool_name.as_deref(), Some("read_file"));
 
@@ -2805,6 +2851,7 @@ mod tests {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert!(outcome_none.last_tool_name.is_none());
     }
@@ -2877,6 +2924,7 @@ mod tests {
             was_overflow: true,
             last_api_error: Some("429 rate limit".to_string()),
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         let cloned = outcome.clone();
         assert_eq!(cloned.text, "hello world");
@@ -2905,6 +2953,7 @@ mod tests {
             was_overflow: true,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert!(outcome.was_overflow);
         assert_eq!(outcome.text, "compacted response");
@@ -2922,6 +2971,7 @@ mod tests {
             was_overflow: false,
             last_api_error: Some("500 internal server error".to_string()),
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert!(outcome.last_tool_error.is_some());
         assert!(outcome.last_api_error.is_some());
@@ -3351,6 +3401,7 @@ mod tests {
                 false,
                 None,
                 incomplete,
+                Vec::new(),
             ),
             PromptResult::FatalError {
                 error_msg,
@@ -3358,7 +3409,16 @@ mod tests {
                 ..
             } => {
                 let (text, api_error) = fatal_handoff(collected_text, error_msg);
-                build_outcome(text, String::new(), None, None, false, api_error, None)
+                build_outcome(
+                    text,
+                    String::new(),
+                    None,
+                    None,
+                    false,
+                    api_error,
+                    None,
+                    Vec::new(),
+                )
             }
             PromptResult::RetriableError { error_msg, .. } => build_outcome(
                 String::new(),
@@ -3368,6 +3428,7 @@ mod tests {
                 false,
                 Some(error_msg),
                 None,
+                Vec::new(),
             ),
             PromptResult::ContextOverflow { error_msg, .. } => build_outcome(
                 String::new(),
@@ -3377,6 +3438,7 @@ mod tests {
                 true,
                 Some(error_msg),
                 None,
+                Vec::new(),
             ),
         }
     }
@@ -3859,6 +3921,7 @@ mod tests {
             was_overflow: false,
             last_api_error: None,
             incomplete: None,
+            answer_starts: Vec::new(),
         };
         assert!(outcome.text.contains('🐙'));
         assert!(outcome.text.contains("日本語"));
@@ -3927,6 +3990,7 @@ mod fatal_text_handoff_tests {
             false,
             api_error,
             incomplete,
+            Vec::new(),
         )
     }
 

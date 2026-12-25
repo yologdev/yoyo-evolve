@@ -188,6 +188,7 @@ pub(super) fn finish_interrupted_turn(
         last_tool_error: state.last_tool_error,
         last_tool_name: state.last_tool_name,
         incomplete: state.incomplete,
+        answer_starts: state.answer_starts,
     }
 }
 
