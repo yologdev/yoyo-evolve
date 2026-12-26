@@ -18,7 +18,7 @@
 use yoagent::extension::{RunHooks, StopContext, StopDecision, EXTENSION_MESSAGE_PREFIX};
 use yoagent::{AgentMessage, Content, Message, StopReason};
 
-/// The extension's name (also read by `prompt/stream_cancelled_tool.rs`).
+/// The extension's name.
 pub(crate) const EXTENSION_NAME: &str = "final-check";
 
 /// The env var that turns the pass off for a run (any non-empty value).

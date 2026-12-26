@@ -70,7 +70,7 @@ use yoagent::{AgentMessage, Content, Message, StopReason};
 use super::final_check;
 use crate::format::{DIM, RESET};
 
-/// The extension's name (also read by `prompt/stream_cancelled_tool.rs`).
+/// The extension's name.
 pub(crate) const EXTENSION_NAME: &str = "review";
 
 /// The env var that turns the review off for a run (any non-empty value).
