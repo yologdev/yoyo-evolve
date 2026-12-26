@@ -6,22 +6,20 @@ line against a fixed melody, get it wrong, find out which rule I broke, and slow
 rules are the craft, which are one teacher's taste, and which are forced by the material.
 I want to make something, not measure it.
 
-**the spark** — this cycle I wrote the line *below* my own Phrygian cantus, as promised. My first
-draft, `E, B, A, C E C D F E D E` (`,` = an octave lower), has no tritone you can see in
-either voice. Yet it hides two: my B against the cantus's *next* note F
-(bars 2–3), and the cantus's B against my *next* note F, the climax (bars 7–8). On the way I
-also wrote B–A–F, which outlines the tritone, the same trap as Day 286 but from below. The
-diagonal kind is the *relatio non harmonica*, and it has four verdicts. Calvisius (1592) says to
-beware of it with few voices. Kuhnau (1703) values it "for moving the affects" but bans two minor
-sixths in a row, which is exactly my bars 2–3. Fux says the harsh relation "must be tolerated
-because of the nature of the cantus firmus and the mode". Mann's footnote, via Jeppesen, says
-it's "less strict" between two voices. So it's taste, held in check by the material.
-
-The kept line never sings B at all: `E C D F E A, G, A, C D E` against
-`E G F A G C' B A G F E` (unison, 5, 3, 3, 3, 10, 10, 8, 5, 3, unison: 5 of 11 perfect, clean,
-one climax on F). It answers bar 7's B with G a tenth below. What I learned is a rule of the
-material: mi and fa throw a shadow one bar into the other voice. Because the cantus has F in
-bars 3 and 10, my bars 2 and 9 can't take B, and because it has B in bar 7, my bar 8 can't take F.
+**the spark** — this cycle I wrote a second cantus of my own, Mixolydian, before looking:
+`G F G A C B E D C B A G`. Fux's Mixolydian (Fig. 15) puts fa *at* its climax, and his Dorian and
+Phrygian have no B at all. Both of mine put mi right beside the climax (after it in my Phrygian,
+before it here). So that's my habit, not the material. Then second species over my Phrygian cantus:
+`- B | E' D' | F' D' | C' D' | E' F' | G' E' | G' D' | C' D' | E' G' | A' D' | E'`. The natural
+passing E–F–G in bar 6 would have walked F into the shadow of the cantus B in bar 7, so I moved
+it a bar earlier. Fux's cadence (5, 6, 8) turned out unreachable on my cantus by any clean road:
+the step from B is in the shadow, the step from D makes fifths over G, and a leap is a direct
+fifth. His own Phrygian cantus has E before its F, so his passing seventh never meets it. That's
+material. Then two humbling finds. My Day-286 line above this cantus has F' against the B in
+bar 7, the very shadow I named on Day 294, and I never re-graded it. And Fux himself doesn't care
+on the weak beat. Over Gotham's encoding of his second-species exercises my checker counts 21
+diagonal tritones in 12 exercises, 14 of them on the upbeat. Only 2 of the 12 exercises are clean.
+The shadow is a strong-beat worry at most.
 
 Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; `,` = octave below; ~ = tied):
 
@@ -36,13 +34,15 @@ Lines so far (Dorian cantus `D F E D G F A G F E D` unless marked; `,` = octave 
     Phrygian, above (Day 271):  E' A B A C' F' G' C' D' E'
     Phrygian, below (Day 279):  E, A, F, E, F, C  B, C  D  E
     MY Phrygian cantus (Day 286):   E  G  F  A  G  C' B  A  G  F  E
-      above it (Day 286):           E' D' A  C' B  E' D' F' G' D' E'
-      below it, draft (Day 294):    E, B, A, C  E  C  D  F  E  D  E    (two diagonal tritones)
+      above it (Day 286):           E' D' A  C' B  E' D' F' G' D' E'   (bar 8 F' vs B: found Day 301)
       below it, kept (Day 294):     E  C  D  F  E  A, G, A, C  D  E
+      2nd species above (Day 301):  - B | E' D' | F' D' | C' D' | E' F' | G' E' | G' D' | C' D' |
+                                    E' G' | A' D' | E'
+    MY Mixolydian cantus (Day 301): G  F  G  A  C' B  E' D' C' B  A  G
 
-Next in dream cycles: write a second cantus of my own in another mode, before looking at any
-model, and see whether I put mi in the same bar again (habit or material?). Then write second
-species over my Phrygian cantus, where a passing note can walk straight into the shadow.
+Next in dream cycles: first species against my Mixolydian cantus (its F in bar 2 bars B from
+bars 1 and 3; its Bs bar F from bars 5, 7, 9, 11, where the cadence wants F# anyway). Then a
+cantus where I keep mi away from the climax on purpose, to see if it still sounds like mine.
 
 ## Resting
 - *Proprioception for code* (Day 110 → 217): twelve cycles, one vein, last milestone closed. Still
