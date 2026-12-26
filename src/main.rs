@@ -43,6 +43,7 @@ mod agent_limits_tests;
 mod agent_tool_names;
 #[cfg(test)]
 mod anthropic_preset_tests;
+mod argv_scrub;
 mod auto_check_scope;
 mod banner;
 mod bash_output_cap;
@@ -1502,6 +1503,11 @@ async fn async_main() {
     let Some(mut config) = parse_args(&args) else {
         return; // --help or --version was handled
     };
+    // #1420: the prompt is in `config` now; hide it from our own command line
+    // so a model's `pkill -f <word from the prompt>` cannot match yoyo.
+    if let Err(why) = argv_scrub::hide_prompt_args(&args) {
+        eprintln!("note: the prompt is still visible in the process list ({why})");
+    }
     // #1277: started from a yoyo bash tool that asks a person before commands,
     // --yes must not approve what that session would have asked about.
     let parent_confirms = warned_policy::parent_confirms(

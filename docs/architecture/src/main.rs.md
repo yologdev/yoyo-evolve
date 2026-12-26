@@ -13,3 +13,12 @@
 **Auto-continue (`run_piped_mode`'s loop):** the old `response.text.push_str("\n\n"); push_str(&cont_outcome.text)` is now `response.append_turn(&cont_outcome)`, which keeps those exact bytes and records the boundary (and shifts the continuation's own boundaries). **Superseded claim, recorded rather than erased:** the Day-171 bullet above says continuation text is accumulated "so `emit_output`, `--output` and `--output-format json` report the whole turn rather than its first slice". That still holds for `--print` and `-o`; for json the whole turn is now split across `earlier_responses` and `response` (nothing dropped), with `response` the last continuation's answer.
 
 **Tests** (`tests/print_stdout_contract.rs`, stub sequence: a `bash` turn, then `FIRST_ANSWER`, then `CHECKED_ANSWER`): `json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed` (3 requests, `response == CHECKED_ANSWER`, `earlier_responses == [FIRST_ANSWER]`), `json_without_final_check_has_no_earlier_responses_key` (`YOYO_NO_FINAL_CHECK=1`, 2 requests, key absent), `print_mode_final_check_prints_both_answers_separated` (stdout exactly `FIRST\n\nCHECKED`), `plain_prompt_mode_final_check_streams_both_answers_separated` (already passed before the fix: the streamed door was never glued). Before the fix the json and `--print` rows failed with the glued string as `left`.
+
+### `src/main.rs` — Day 301 (19:58), #1420: the prompt is hidden from the process list
+
+`main` calls `argv_scrub::hide_prompt_args(&args)` right after `parse_args` returns a `Config`, and
+prints one `note:` line if it refuses. From that point `std::env::args()` (which glibc re-reads
+from the original argv memory) returns `[hidden]***` in place of the prompt words; `args` in `main`
+is an owned copy taken before, so `parse_args` and `time_budget::init_from_args` are unaffected.
+Do not add a later `std::env::args()` reader that needs the prompt: read `config.prompt_arg`.
+Details, test, gaps and rejected candidates: `docs/architecture/src/argv_scrub.rs.md`.

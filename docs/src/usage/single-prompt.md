@@ -49,6 +49,18 @@ text, and `yoyo --system --yes hi` uses `--yes` as the system prompt without tur
 auto-approve. Flags that take a value are still read from it (`yoyo --system --model x` picks
 model `x`); that is tracked in #1114.
 
+## The prompt is hidden from the process list (Linux)
+
+On Linux, once yoyo has read its arguments it overwrites the prompt in its own command line
+with `[hidden]***…` (same length), so `ps`, `pgrep -f` and `pkill -f` no longer see it. Without
+this, `yoyo -p "fix server.py and restart it"` could be killed by the model's own
+`pkill -f server.py`, which matches every process whose command line holds that word, yoyo's
+included (#1420). The `-p`/`--prompt` value, bare prompt words, words after `--`, and the values
+of `--system` and `--append-system-prompt` are hidden; flags and other values stay readable.
+On macOS and other systems the command line is left as it is; there, piping the prompt on stdin
+(`echo "..." | yoyo`) keeps it off the command line. A model that kills processes by the name
+`yoyo`, or by a word in another argument, can still stop it.
+
 ## When to use it
 
 Single-prompt mode is useful for:
