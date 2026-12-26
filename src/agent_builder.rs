@@ -1394,6 +1394,7 @@ pub(crate) fn system_prompt_over_window_message(
 /// Holds all configuration needed to build an Agent.
 /// Extracted from the 12-argument `build_agent` function so that
 /// creating or rebuilding an agent is just `config.build_agent()`.
+#[derive(Clone)]
 pub struct AgentConfig {
     pub model: String,
     pub api_key: String,
@@ -1833,7 +1834,11 @@ impl AgentConfig {
             final_check,
         ));
         // #1402: then a read-only reviewer that sees only the request and the files.
-        let child = crate::tools::build_review_agent_tool(self, &yoagent::SharedState::new());
+        // #1412: built per review, so its duration bound is in its own limits.
+        let review_config = self.clone();
+        let child = move |bound| {
+            crate::tools::build_review_agent_tool(&review_config, &Default::default(), bound)
+        };
         agent = agent.with_extension(review::ReviewExtension::new(child));
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).

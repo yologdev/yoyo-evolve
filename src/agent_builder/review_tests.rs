@@ -319,14 +319,34 @@ fn gate_table() {
     );
 }
 
+/// #1412: off unless asked; `YOYO_NO_REVIEW` wins over `YOYO_REVIEW`.
 #[test]
-fn enabled_now_honours_the_off_switch() {
-    // Not single-shot under `cargo test`, so off regardless; the env half is
-    // the same "unset or empty means not disabled" rule `enabled_now` applies.
-    let switch_unset = |v: Option<&str>| v.is_none_or(|v| v.is_empty());
-    assert!(switch_unset(None));
-    assert!(switch_unset(Some("")));
-    assert!(!switch_unset(Some("1")));
+fn the_review_is_opt_in_and_the_off_switch_wins() {
+    let rows: &[(Option<&str>, Option<&str>, bool)] = &[
+        (None, None, false),
+        (Some(""), None, false),
+        (Some("0"), None, false),
+        (Some("false"), None, false),
+        (Some("no"), None, false),
+        (Some("1"), None, true),
+        (Some("true"), None, true),
+        (Some(" YES "), None, true),
+        (Some("TRUE"), Some(""), true),
+        (Some("1"), Some("1"), false),
+        (None, Some("1"), false),
+    ];
+    for &(enable, disable, want) in rows {
+        assert_eq!(switched_on(enable, disable), want, "{enable:?} {disable:?}");
+    }
+}
+
+/// The child's limits keep the turn and token caps when the bound is added.
+#[test]
+fn child_limits_carry_the_bound_and_the_caps() {
+    let l = child_limits(REVIEWER_MAX_TURNS, Duration::from_secs(7));
+    assert_eq!(l.max_turns, REVIEWER_MAX_TURNS);
+    assert_eq!(l.max_total_tokens, 1_000_000);
+    assert_eq!(l.max_duration, Duration::from_secs(7));
 }
 
 // --- the hook, driven through a real agent loop ---------------------------
@@ -402,11 +422,13 @@ fn extension(
     final_check_on: bool,
 ) -> (ReviewExtension, Arc<std::sync::Mutex<Vec<String>>>) {
     let tasks = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let fake = FakeReviewer {
+        answer,
+        tasks: tasks.clone(),
+    };
     let ext = ReviewExtension {
-        child: Arc::new(FakeReviewer {
-            answer,
-            tasks: tasks.clone(),
-        }),
+        child: Arc::new(move |_| Arc::new(fake.clone()) as Arc<dyn AgentTool>),
+        grace: BACKSTOP_GRACE,
         enabled: || true,
         budget: || None,
         final_check_continues: if final_check_on {
@@ -770,5 +792,110 @@ fn the_review_extension_gets_the_review_child() {
     assert!(
         child_line.contains("build_review_agent_tool("),
         "{child_line}"
+    );
+}
+
+/// A provider that takes `delay` per answer: turns long enough for a short
+/// duration bound to fall between them.
+struct Slow {
+    inner: MockProvider,
+    delay: Duration,
+}
+
+#[async_trait::async_trait]
+impl yoagent::provider::StreamProvider for Slow {
+    async fn stream(
+        &self,
+        config: yoagent::provider::StreamConfig,
+        tx: tokio::sync::mpsc::UnboundedSender<yoagent::provider::StreamEvent>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Message, yoagent::provider::ProviderError> {
+        tokio::time::sleep(self.delay).await;
+        self.inner.stream(config, tx, cancel).await
+    }
+}
+
+/// #1412: a review stopped by its duration bound still puts its spend in
+/// the run's record (`sub_agents` in json output, `/cost`). The real child
+/// (production's `dress_sub_agent` with the bound in its flavor) runs over a
+/// provider that takes 50 ms per turn and bills every turn; the bound is
+/// 120 ms (half of a 240 ms time budget left) and the backstop 1.5 s past it,
+/// while the child's 40 turns would take 2 s. Before #1412 the bound was an
+/// outer timeout that dropped the child, and its spend with it.
+#[tokio::test]
+async fn a_review_cut_short_by_its_bound_keeps_its_spend() {
+    let billed = yoagent::Usage {
+        input: 1000,
+        output: 10,
+        ..Default::default()
+    };
+    let child: ChildFactory = Arc::new(move |bound| {
+        let script: Vec<MockResponse> = (0..60)
+            .map(|i| {
+                MockResponse::ToolCallsWithUsage(
+                    vec![MockToolCall {
+                        name: "bash".into(),
+                        arguments: serde_json::json!({ "command": format!("check {i}") }),
+                        provider_metadata: None,
+                    }],
+                    billed.clone(),
+                )
+            })
+            .collect();
+        let flavor = crate::tools::DispatchFlavor {
+            max_duration: Some(bound),
+            ..crate::tools::REVIEW_AGENT_FLAVOR
+        };
+        let provider = Slow {
+            inner: MockProvider::new(script),
+            delay: Duration::from_millis(50),
+        };
+        let tool = crate::tools::dress_sub_agent(
+            yoagent::SubAgentTool::from_provider(
+                flavor.name,
+                Arc::new(provider),
+                ModelConfig::mock(),
+            ),
+            &child_config(),
+            "mock",
+            "mock",
+            vec![Arc::new(Noop("bash")) as Arc<dyn AgentTool>],
+            &yoagent::SharedState::new(),
+            &flavor,
+        )
+        .with_api_key("test-key");
+        Arc::new(tool) as Arc<dyn AgentTool>
+    });
+    let ext = ReviewExtension {
+        child,
+        grace: Duration::from_millis(1500),
+        enabled: || true,
+        budget: || Some((0.9, Duration::from_millis(240))),
+        final_check_continues: |_| false,
+        cwd: || "/w".to_string(),
+        git_state: || None,
+    };
+    let script = vec![
+        call("write_file", serde_json::json!({ "path": "out.txt" })),
+        MockResponse::Text("Done.".into()),
+    ];
+    let mut agent = Agent::from_provider(MockProvider::new(script), ModelConfig::mock())
+        .with_tools(vec![Box::new(Noop("write_file"))])
+        .with_extension(ext);
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    agent.prompt_with_sender("make out.txt say hi", tx).await;
+    agent.finish().await;
+
+    let spend: Vec<_> = crate::prompt::sub_agent_spend_by_call()
+        .into_iter()
+        .filter(|(id, _)| id == "yoyo-review")
+        .collect();
+    assert_eq!(spend.len(), 1, "one review recorded: {spend:?}");
+    let (_, s) = &spend[0];
+    assert_eq!(s.runs, 1);
+    assert!(
+        s.usage.input >= 1000 && s.usage.input < 40_000,
+        "billed turns, fewer than the turn cap's: {:?}",
+        s.usage
     );
 }

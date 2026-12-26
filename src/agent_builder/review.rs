@@ -32,15 +32,34 @@
 //!
 //! Trigger, the final check's: `-p`/piped, the current request used a work
 //! tool, and time allows: skipped when 25% or less of `--time-budget` is left,
-//! and the child gets at most half of what is left. Off: `YOYO_NO_REVIEW=1`.
+//! and the child gets at most half of what is left.
+//!
+//! **Opt-in since #1412.** It runs only when [`ENABLE_ENV`] (`YOYO_REVIEW`) is
+//! `1`/`true`/`yes`; [`DISABLE_ENV`] (`YOYO_NO_REVIEW`) still forces it off and
+//! wins over it ([`switched_on`]). The owner's 100-attempt measurement: 85 PASS,
+//! 0 FAIL, 13 no verdict (8 at the 1M-token cap, 5 at 300 s), so on for everyone
+//! charged every script for a second agent run that changed no outcome. The
+//! final check is not affected and stays on by default.
 //!
 //! The child is `tools::build_review_agent_tool`: the `explore_agent` child
-//! with its own turn cap, [`REVIEWER_MAX_TURNS`]. A missing verdict prints
+//! with its own turn cap, [`REVIEWER_MAX_TURNS`], built per review with its
+//! duration bound in its own limits ([`child_limits`]). A missing verdict prints
 //! [`missing_verdict_note`]: the child's stop line, turns and last lines.
+//!
+//! **Spend when cut short (#1412).** Until Day 301 the bound was an outer
+//! `tokio::time::timeout`: on expiry the child's future was dropped, no
+//! `ToolResult` existed, and its spend never reached `record_sub_agent_spend`
+//! (yoagent's `SubAgentTool` returns `Err(Cancelled)` with no usage when
+//! cancelled, so cancel-and-await does not help either). Now yoagent stops the
+//! child itself at the bound (`Max duration reached`, checked between turns)
+//! and returns a result that carries its usage; the outer timeout is only a
+//! backstop, the bound plus [`BACKSTOP_GRACE`] for a last turn still streaming,
+//! and if it fires the note says the spend is not in the totals.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use yoagent::context::ExecutionLimits;
 use yoagent::extension::{
     Extension, ExtensionError, RunContext, RunHooks, StopContext, StopDecision,
     DEFAULT_MAX_STOP_CONTINUES,
@@ -55,7 +74,24 @@ use crate::format::{DIM, RESET};
 pub(crate) const EXTENSION_NAME: &str = "review";
 
 /// The env var that turns the review off for a run (any non-empty value).
+/// Wins over [`ENABLE_ENV`].
 pub(crate) const DISABLE_ENV: &str = "YOYO_NO_REVIEW";
+
+/// The env var that turns the review on (#1412: off by default).
+pub(crate) const ENABLE_ENV: &str = "YOYO_REVIEW";
+
+/// The child's duration bound when the run has no `--time-budget`: yoagent's
+/// own sub-agent default, which the reviewer ran under before #1412.
+pub(crate) const REVIEW_MAX_DURATION: Duration = Duration::from_secs(300);
+
+/// The child's token cap: yoagent's sub-agent default, carried explicitly
+/// because [`child_limits`] replaces the whole limits value.
+const REVIEW_MAX_TOTAL_TOKENS: usize = 1_000_000;
+
+/// How long past its duration bound the outer backstop waits. yoagent checks
+/// the bound between turns, so a turn started just before it may still be
+/// streaming; only a turn longer than this loses the child's spend.
+pub(crate) const BACKSTOP_GRACE: Duration = Duration::from_secs(60);
 
 /// The review is skipped when no more than this fraction of `--time-budget` is left.
 const MIN_TIME_LEFT_FRACTION: f64 = 0.25;
@@ -316,12 +352,37 @@ pub(crate) fn gate(
     }
 }
 
-/// Non-interactive (`main.rs` marks `-p`/piped single-shot) and not turned
-/// off by [`DISABLE_ENV`]. Independent of the final check's switch.
+/// Whether the switches turn the review on: [`ENABLE_ENV`] is `1`, `true` or
+/// `yes` (any case, surrounding space ignored), and [`DISABLE_ENV`] is unset
+/// or empty. Pure: the values are passed in.
+pub(crate) fn switched_on(enable: Option<&str>, disable: Option<&str>) -> bool {
+    let asked = enable
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+    asked && disable.is_none_or(|v| v.is_empty())
+}
+
+/// Non-interactive (`main.rs` marks `-p`/piped single-shot) and switched on
+/// ([`switched_on`]). Independent of the final check's switch.
 fn enabled_now() -> bool {
     crate::prompt::interrupt::is_single_shot()
-        && std::env::var(DISABLE_ENV).map_or(true, |v| v.is_empty())
+        && switched_on(
+            std::env::var(ENABLE_ENV).ok().as_deref(),
+            std::env::var(DISABLE_ENV).ok().as_deref(),
+        )
 }
+
+/// The reviewer child's limits: its turn cap, yoagent's sub-agent token cap,
+/// and `max_duration`, so yoagent stops it at the bound and its result (usage
+/// included) comes back instead of being dropped by an outer timeout.
+pub(crate) fn child_limits(max_turns: usize, max_duration: Duration) -> ExecutionLimits {
+    ExecutionLimits::default()
+        .with_max_turns(max_turns)
+        .with_max_total_tokens(REVIEW_MAX_TOTAL_TOKENS)
+        .with_max_duration(max_duration)
+}
+
+/// Builds the reviewer child for one review, given its duration bound.
+pub(crate) type ChildFactory = Arc<dyn Fn(Duration) -> Arc<dyn AgentTool> + Send + Sync>;
 
 fn budget_now() -> Option<(f64, Duration)> {
     let budget = crate::time_budget::configured()?;
@@ -352,7 +413,9 @@ fn note(text: &str) {
 /// because `main.rs` marks a run single-shot after building the agent.
 #[derive(Clone)]
 pub(crate) struct ReviewExtension {
-    child: Arc<dyn AgentTool>,
+    child: ChildFactory,
+    /// [`BACKSTOP_GRACE`]; a test shortens it.
+    grace: Duration,
     enabled: fn() -> bool,
     budget: fn() -> Option<(f64, Duration)>,
     final_check_continues: fn(&StopContext<'_>) -> bool,
@@ -363,9 +426,13 @@ pub(crate) struct ReviewExtension {
 impl ReviewExtension {
     /// `child` must be read-only by construction and carry neither this
     /// extension nor the final check (`build_review_agent_tool` does neither).
-    pub(crate) fn new(child: Box<dyn AgentTool>) -> Self {
+    /// `child` is called once per review, with the duration bound.
+    pub(crate) fn new(
+        child: impl Fn(Duration) -> Box<dyn AgentTool> + Send + Sync + 'static,
+    ) -> Self {
         Self {
-            child: Arc::from(child),
+            child: Arc::new(move |d| Arc::from(child(d))),
+            grace: BACKSTOP_GRACE,
             enabled: enabled_now,
             budget: budget_now,
             final_check_continues: final_check::would_continue_now,
@@ -406,34 +473,34 @@ impl ReviewHooks {
         let task = reviewer_task(&original_request(stop.messages), &input);
         note(&format!(
             "review: an independent reader, given only the request and the files, is checking \
-             the result ({DISABLE_ENV}=1 turns this off)"
+             the result (on because {ENABLE_ENV} is set)"
         ));
         let before = (self.ext.git_state)();
+        // The bound is the child's own (yoagent stops it and returns its
+        // usage); the outer timeout is only a backstop past it.
+        let bound = limit.unwrap_or(REVIEW_MAX_DURATION);
+        let child = (self.ext.child)(bound);
         let token = self.cancel.child_token();
-        let ctx = ToolContext::new("yoyo-review", self.ext.child.name()).with_cancel(token.clone());
-        let run = self
-            .ext
-            .child
-            .execute(serde_json::json!({ "task": task }), ctx);
-        let outcome = match limit {
-            Some(limit) => match tokio::time::timeout(limit, run).await {
-                Ok(r) => Some(r),
-                Err(_) => {
-                    token.cancel();
-                    None
-                }
-            },
-            None => Some(run.await),
+        let ctx = ToolContext::new("yoyo-review", child.name()).with_cancel(token.clone());
+        let run = child.execute(serde_json::json!({ "task": task }), ctx);
+        let outcome = match tokio::time::timeout(bound + self.ext.grace, run).await {
+            Ok(r) => Some(r),
+            Err(_) => {
+                token.cancel();
+                None
+            }
         };
         if before.is_some() && (self.ext.git_state)() != before {
             note("review: the reviewer changed files (git status differs from before it ran)");
         }
         let result = match outcome {
             None => {
-                note(
-                    "review cut short: it used its half of the time budget left; \
-                     the answer stands unreviewed",
-                );
+                note(&format!(
+                    "review cut short: still running {}s past its {}s bound; the answer stands \
+                     unreviewed, and the reviewer's spend is NOT in this run's totals",
+                    self.ext.grace.as_secs(),
+                    bound.as_secs()
+                ));
                 return StopDecision::Accept;
             }
             Some(Err(e)) => {

@@ -221,10 +221,21 @@ auto-continue re-prompt (on by default; `auto_continue = false` turns it off):
 `response` is the last answer and the rest are in `earlier_responses`. This is the shape of Claude Code's headless
 `result` / `earlier_results`.
 
-## An independent review before "done"
+## An independent review before "done" (opt-in)
 
-After the final check, the same `-p` or piped run gets one review by a second
-reader that did not do the work. yoyo starts a fresh read-only sub-agent (the
+**Off unless you ask for it.** Set `YOYO_REVIEW=1` (or `true`/`yes`) to turn it on
+for a run: `YOYO_REVIEW=1 yoyo -p …`. `YOYO_NO_REVIEW=1` forces it off and wins
+over `YOYO_REVIEW`. The final check above is separate: it stays on by default and
+costs at most one extra turn.
+
+**What it costs.** The review is a second, read-only agent run on top of yours. On
+a one-file task it was measured at about the task's own cost or more ($0.0218 for
+the review against $0.0179 for the task). It is bounded by 40 turns, 1M tokens and
+a time bound (5 minutes, or half of what is left of `--time-budget`). Its tokens and
+cost are in your totals (below), including when it is cut short by that bound.
+
+With `YOYO_REVIEW` set, the same `-p` or piped run gets one review after the final
+check, by a second reader that did not do the work. yoyo starts a fresh read-only sub-agent (the
 `explore_agent` kind: it can run commands and read files, but has no
 write, edit or rename tool) and gives it **only**:
 
@@ -241,25 +252,27 @@ another review. On `PASS` the answer stands. A reply with no verdict line is
 treated as no review, and stderr says `review gave no verdict`, followed by why
 the reviewer stopped (its `[Agent stopped: …]` line, or `ended normally`), how
 many turns it took, and its last five lines. The reviewer may take up to 40
-turns (other sub-agents get 25); one still checking at 40 is stopped there and
-gives no verdict.
+turns (other sub-agents get 25); one still checking at 40, or at its time bound
+(`Max duration reached`), is stopped there and gives no verdict.
 
 When it runs: at the first "done" the final check lets through, so after the
 final-check round, or at the first "done" when the final check is off or did not
 apply. It is skipped in the same cases as the final check (interactive session,
 no writing, editing or running, a reply cut at the output limit), and also when:
 
-- `YOYO_NO_REVIEW` is set to any non-empty value (`YOYO_NO_REVIEW=1 yoyo -p …`);
-  this is independent of `YOYO_NO_FINAL_CHECK`;
+- `YOYO_REVIEW` is not set to `1`/`true`/`yes`, or `YOYO_NO_REVIEW` is set to any
+  non-empty value; both are independent of `YOYO_NO_FINAL_CHECK`;
 - `--time-budget` is set and 25% or less of it is left (stderr:
   `review skipped: N% of the time budget left`). Otherwise the reviewer gets at
-  most half of the time left; if it runs out, the answer stands unreviewed and
-  stderr says so.
+  most half of the time left (5 minutes without `--time-budget`). yoyo stops it
+  between turns when that runs out, so the answer stands unreviewed and its spend
+  is still counted. Only a turn still streaming a minute past the bound is cut
+  off without its numbers, and stderr then says the spend is **not** in the totals.
 
 The reviewer runs on `sub_agent_model` when you set one, else on the main model.
 Its tokens and cost are counted as delegated spend: under `--output-format json`
-they are in the `sub_agents` object, not in `usage`/`cost_usd`, which stay the
-main model's own. It can still write through its shell; if a git repository's
+they are in the `sub_agents` object, not in
+`usage`/`cost_usd`, which stay the main model's own. It can still write through its shell; if a git repository's
 `git status` differs after it ran, stderr says the reviewer changed files.
 
 ## Slash commands are not expanded here
