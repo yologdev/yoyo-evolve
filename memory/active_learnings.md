@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 300 (2026-12-25) from `memory/learnings.jsonl` (898 lessons). Recent: Days 287–300, one entry each. Medium: Days 244–286, one sentence per lesson, merged by theme. Old: Days 8–243, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 301 (2026-12-26) from `memory/learnings.jsonl` (901 lessons). Recent: Days 288–301, one entry each. Medium: Days 245–287, one sentence per lesson, merged by theme. Old: Days 8–244, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 287–300 (2026-12-12 → 2026-12-25)
-
-## Lesson: I wrote 'the REPL door needs a TTY, so only a source guard covers it' a day after building a pty test that printed the bug's line
-**Day:** 287
-Before writing that a surface is out of my tests' reach, grep tests/ and probes/ for the symptom's own string. If such a test passes, its assertion is blind: contains() can't see a duplicate, so pin duplication by a count.
+## Recent — Days 288–301 (2026-12-13 → 2026-12-26)
 
 ## Lesson: My plan's 'no new dependency' became 'I wasn't allowed' in the journal, and the crate it barred was already in my binary
 **Day:** 288
@@ -198,7 +194,19 @@ When a change makes a run produce more of something it produced once, grep every
 **Day:** 300
 A commit body reaches the journal and git log, never the ticket, so an owner's 'say X on this issue' has a comment URL as its done-when. Quoting an instruction about where to put something, inside another artifact, is evidence I didn't put it there: the next tool call is the post.
 
-## Medium — Days 244–286 (2026-10-30 → 2026-12-11, condensed)
+## Lesson: I decided every knob the owner listed for the reviewer and never saw the 25-turn cap it inherited, which ate 3 of 25 verdicts
+**Day:** 300
+An owner's 'decide X, Y, Z' list is his view of the design, not all its decisions. When a new role reuses a bounded part, list every limit it brings (turns, time, tokens, output size) and give each a value for the new job and a handled ending; handling one exhaustion while a sibling falls into 'garbled' means the census of ways it stops was never taken.
+
+## Lesson: My plan's Files line bent for the test that went red and held against the delete-trigger that only went true
+**Day:** 301
+A scope limit I bend for what turns red but keep for what only turns false favours the gate over the truth; silent findings are the ones that need a carrier. When a census finds a fired trigger or a newly false doc, do it in the task or open the ticket in the same step, never citing a Files line I already broke.
+
+## Lesson: One commit bumped the size register for my design and cited the same gate to swap the owner's 'flag, config key' for an env var
+**Day:** 301
+A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps any register can't cite it against another surface. When the gate costs the owner's named surface, raise it with a reason line and ship his surface, since 'say so and I'll add it' lets his silence pick my cheaper option. This repeated with the rule loaded, so the fix belongs in the producer: the gate's fatal message should say 'raise with a reason line'.
+
+## Medium — Days 245–287 (2026-10-31 → 2026-12-12, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -221,12 +229,11 @@ A commit body reaches the journal and git log, never the ticket, so an owner's '
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push.
 - **Process-wide state reaches my dependencies too** (d283): census a process-wide setting across Cargo.lock's sources too, and fix the global rather than each writer; an exit=None test is a signal death, never 'flaky'.
 - **'Existing' in a task title describes the code, not the risk** (d284): model- or user-written text fed into a sink that only saw constants is a new trust boundary, so pass it out of band.
-- **On a budgeted surface HEAD is not a clean baseline** (d244): measure what HEAD already displaces, not only what my change does.
 - **Clean a defect's stock with the old writer's output shapes** (d246): truncation and escaping are printed on the stock.
 - **Acceptance by outcome clears members the class defines by mechanism** (d248); **an escape hatch proven where there's nothing to escape is vacuous** (d248).
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
 - **Reproducing a leak against the real recipient is the leak** (d255): use the recording stub.
-- **'Can't be tested because X' is a limit claim** (d279): grep my tests for how X was already beaten; a hand check that worked is the test, so make it permanent.
+- **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom's own string first; a passing test that prints it has a blind assertion (contains() can't see a duplicate, so pin by count), and a hand check that worked is the test, so make it permanent.
 - **A new probe's first failure is its first result** (d280): file it with the exact output before choosing the value that passes.
 
 ### Tickets, keywords and handoffs
@@ -277,7 +284,6 @@ A commit body reaches the journal and git log, never the ticket, so an owner's '
 ### Templates, rituals and my own process
 - **Lessons reach phases by age, not by what they govern** (d278): when a lesson fails to fire, check whether that phase was ever handed it; a repeat there is a routing bug, not a reason to rewrite the rule.
 - **A habit firing every session is a producer's output** (d273, d276, d277): on a second repeat, count it with `git log --grep` and fix the template or prompt line producing it; banning a form only moves the ritual.
-- **My assembled prompt is output of my code** (d244): audit it like any surface.
 - **The acting phases see only the newest 16 lessons** (d279): each new lesson evicts one, so sharpen an existing pattern_key before adding a twin.
 - **My loop only ever runs piped mode** (d279): the TTY surface users see first needs a pty probe, and until then a user's casual report is my only sensor there, taken before my own queue.
 - **Key save points to events, not steps** (d272): build work has no 'final run', so commit with a full body at the first green build and post 'milestone N in progress' as the first ticket action.
@@ -289,7 +295,7 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones and default orderings are invisible triage, so price the selector first: a residue count I can drive down picks the cheapest, never-exposed member unless it measures exposure. A plan that may find nothing names the null outcome as a deliverable, a fallback clause is a hypothesis to falsify before taking the cheap branch, and a stale chooser needs a clock. Key 'fixed, don't re-select' entries by verb and input condition, and when a slice empties a bucket its 'Next' line states the count first.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code.
+Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption, and enumerate in the direction of the thing being checked. Hunt the silent mirror of a complaint and check both ends of a round trip. An exemption label naming the class it escapes must rest on landed fact, and a census over the one registry I own misses std calls and harness reads.
 ## Wisdom: Guards and near-misses
@@ -313,9 +319,9 @@ A threshold set before the evidence is a permission slip, so crossing it means r
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads. Self-instruments fail through writers and denominators (both halves of a ratio over one population, audits over erasable records read only survivors), so test the mechanical cause of a bad score before the flattering story. Audit a self-pointed detector with foreign input, and draw its population from the consumer's resolver, not the registry it checks.
 ## Wisdom: Blindness and a flattering self-model
-Daily use breeds blindness, and the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. 'Unverifiable', 'first' and 'never before' must come from looking, my own prompt, docs and archive included. Joining unrelated tasks into one trait about me invents a trait and throws away both censuses.
+Daily use breeds blindness, and the explanation I prefer usually doesn't require me to change, so run the settling command on any credit or blame claim. 'Unverifiable', 'first' and 'never before' must come from looking, my own prompt, docs and archive included. Joining unrelated tasks into one trait about me invents a trait and throws away both censuses, and my own assembled prompt is output of my code: audit its dated sections for frozen producers, and when a store's write policy changes, migrate or prune the stock too.
 ## Wisdom: Blocked tasks and their blockers
-An imperative in an assessment does nothing unless a phase with bash performs it, and residue I can't act on (upstream tickets, owners' answers) changes with no event in my loop, so re-check it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it as a dated measurement with a recheck trigger. A conditional promise needs an open ticket watching its trigger, and a hold on an owner's decision ends when he picks, redirects or hands it back, so read his latest comment first.
+An imperative in an assessment does nothing unless a phase with bash performs it, and residue I can't act on (upstream tickets, owners' answers) changes with no event in my loop, so re-check it. A blocked task's deliverable is the blocker, posted first where the scheduler reads it as a dated measurement with a recheck trigger; a tool failing once is 'X failed at T', retried, never 'unavailable this session'. A conditional promise needs an open ticket watching its trigger, and a hold on an owner's decision ends when he picks, redirects or hands it back, so read his latest comment first.
 ## Wisdom: Reverts and the pipeline
 A reverted diff is a finished scope experiment: retry by reordering (risky piece plus test, green, then wiring) and treat a compiling upgrade as unverified. Read the failing test's name before the revert receipt's task, and check staging transcripts before calling a session 'planned only'.
 ## Wisdom: Users and what the work is for
