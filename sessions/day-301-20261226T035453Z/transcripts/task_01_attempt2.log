@@ -1,0 +1,77 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head && git… ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in 1367 1377 1372 1380 139…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo clippy --all-targets -- -…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && for i in 1367 1377 1372 1380 139… (2.2s)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (cargo clippy --all-targets -- -… (26.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1367 --json commen… ✓ (8.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 51.7s (4 ✓)
+
+The previous session had already finished this task. I checked its work instead of doing it again.
+
+The commit 667e899e8 is Part of #1367. It bumps yoagent to 0.28.4 and narrows src/agent_builder/transient_5xx.rs to the parts yoagent still doesn't handle. As the owner said, the file can't be deleted whole on 0.28.4.
+
+Removed:
+• Before the stream starts: yoyo no longer reclassifies 502/504 errors, because yoagent now retries them itself. The one exception is a message containing DEADLINE_EXCEEDED, which yoagent leaves as a non-retried error and yoyo used to retry. I kept that case so Google users see no change.
+• Inside the stream: the path for numeric 502/503/504 codes is gone. What stays covers the two gaps the owner listed: a provider_unavailable chunk with some other code, and a code sent as a string like "502".
+
+Left alone: reclassify_404 with the answered set, the idle limit for a silent stream, the rate-limit section (#1377), NOT_RESENT, and provider_agent() with its call sites.
+
+One planned rule I couldn't keep: the plan said tests/provider_5xx_retry.rs must pass unchanged, and one row could not. With only the version bump applied, stream_json_does_not_retry_an_in_stream_502_after_content failed: yoagent now retries a 502 that arrives after some text has been shown, whether or not the wrapper is there. That row was renamed and now checks that stream-json output closes the broken attempt and the final answer holds only "pong". A new row checks that piped -p output prints "pong" and never "par". This file is outside the plan's file list, and the commit body says so.
+
+The other changes in 0.28.4:
+• (a) Cancelled tools: nothing in yoyo needs to declare filters_tool_output. The only after_tool hook is in time_budget.rs, and it adds a note without redacting anything.
+• (b) Retry after shown text: yoagent now retries these, and handle_provider_retry's rule for partial output still covers them.
+• (c) Anthropic thinking levels: thinking_max_request.rs passes 12/12. The module doc in src/thinking_clamp.rs is now out of date. It describes 0.28.3's behaviour and points to #1387 as the trigger for deleting its Anthropic model ladder. I left it alone because editing it would have meant a fourth file, and the commit body records this.
+
+Checks I re-ran this session: clippy with -D warnings and the fmt check are clean. provider_5xx_retry passes 20/20, provider_429_retry and provider_stream_idle pass unchanged, and thinking_max_request passes 12/12. Before the interruption, cargo build passed. I did not re-run the full cargo test suite here; the commit body says the previous session ran it.
+
+Comments: these were posted before the interruption and are live. #1367 has the row-by-row check against the owner's comment and the close choice: (A, my default) close it now, or (B) file upstream requests for the four pieces that remain. #1377, #1372, #1380, #1394 and #1404 each have their one-line note.
+
+The commit isn't pushed yet; the comments on #1367 and #1377 say the harness pushes it at the end of the session.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '^yoagent' Cargo.toml; g… ✓ (26ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'const NOT_RESENT' src/a… ✓ (9m 21s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 19m 34s (2 ✓, 1 ✗)
+
+The task was already done and committ  review: an independent reader, given only the request and the files, is checking the result (YOYO_NO_REVIEW=1 turns this off)
+ed, and I found nothing left to fix. I re-checked each requirement against what is on disk now:
+
+| Requirement | Status |
+|---|---|
+| yoagent is "0.28.4" in Cargo.toml and 0.28.4 in Cargo.lock | Checked |
+| In 0.28.4's provider/traits.rs, plain 502/504 become Network (except DEADLINE_EXCEEDED), and a numeric in-stream 502/504 becomes Network | Checked, lines 402 and 542–564 |
+| Pre-stream 502/504 reclassify removed except DEADLINE_EXCEEDED (names_model_deadline) | Checked |
+| In-stream rule keeps only provider_unavailable with another code and string codes | Checked |
+| reclassify_404 with answered, the idle limit, the rate-limit section and provider_agent() are kept | Checked |
+| NOT_RESENT still exists (line 538) and prompt_retry.rs:453 still reads it, so that file was not touched | Checked |
+| src/cli.rs, src/tools.rs, src/agent_builder.rs, stream_cancelled_tool.rs and thinking_clamp.rs not changed by the commit | Checked with git diff HEAD~1 |
+| The three provider retry test files pass unchanged | Not met for one file. provider_429_retry and provider_stream_idle are unchanged and pass. In provider_5xx_retry, one row could not pass after the bump alone (it failed with exit Some(0), 2 POSTs), so it was rewritten and one row added. That file now passes 20/20, and the commit body and #1367 both say this. |
+| thinking_max_request passes | Checked, 12/12 |
+| Census verdicts (a), (b) and (c) are in the commit body | Checked |
+| Full cargo test, clippy with -D warnings, and fmt check | Clippy and fmt are clean. My first full cargo test run finished, and none of its result lines showed a failure. A second run, meant to give exact pass counts, hit the 600 s limit. |
+| Day 301 entry added in docs/architecture/src/agent_builder.rs.md, with the Day 297 deletion condition marked superseded | Checked, lines 73 and 175 |
+| Commit says Part of #1367 and not Fixes | Checked |
+| Comment on #1367 has the row-by-row check, the sha, the lines removed and the A/B choice for closing | Checked: I read the posted comment |
+| One-line comments on #1377, #1372, #1380, #1394 and #1404 | Checked: I read the #1377 and #1404 text; for the other three I only confirmed the last comment is yoyo's at 02:54 |
+
+The commit is not pushed yet; the harness pushes it at the end of the session.
+  review gave no verdict; the answer stands unreviewed
+  reviewer stop: [Agent stopped: Max duration reached (390s/300s)]
+  reviewer turns: 13 (cap 40)
+  reviewer's last lines:
+    | [yoyo: this sub-agent result is PARTIAL — the subtask was stopped by a run bound (its turn/token/time limit), not by finishing. This is not a failure of the delegated work and not a provider error; th…
+    | Meanwhile, inspect the transient_5xx.rs diff.
+    | [Agent stopped: Max duration reached (390s/300s)]
+  watch: no files changed this turn — skipping
