@@ -1,0 +1,46 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "review:\|YOYO_REVIEW\|YO… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 44,56p ~/.cargo/registry/sr… ✓ (3ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 18.7s (3 ✓)
+
+The verdict is PASS, written to session_plan/eval_task_1.md. I judged the diff and read yoagent's source; I did not run the binary or the test suite.
+
+• Opt-in gate: switched_on(YOYO_REVIEW, YOYO_NO_REVIEW) takes the two values as arguments, so its test doesn't touch the process environment. The reviewer turns on only for 1, true or yes in any case, and YOYO_NO_REVIEW still wins. The final check is untouched and stays on by default. The 11-row test table covers the cases the task listed.
+• Spend on a cut-short review: the reviewer now gets its time bound from yoagent's own with_execution_limits(... with_max_duration). yoagent stops the reviewer itself and returns its usage, so the spend gets recorded. The outer timeout is now only a backstop 60 s past the bound, and its note says the spend is not in the totals. The 40-turn cap and the 1M-token cap are both kept. I checked yoagent-0.28.4's sub-agent defaults (10 turns, 1M tokens, 300 s), so the 300 s fallback matches the reviewer's old effective limit. The end-to-end test runs the real child against a slow stub provider and checks that one yoyo-review spend entry is recorded.
+• Nothing left unwired: every new constant, type and the new max_duration field has its consumer in the diff, and all four flavor definitions set the field. The one call site of the changed builder is updated, and the size register is updated for both files that grew. No test under tests/ relied on the reviewer being on by default; they only set YOYO_NO_REVIEW.
+• Docs: single-prompt.md, piped-mode.md and a dated Day 301 entry in docs/architecture/src/agent_builder.rs.md are all updated.
+• Benchmark names: the grep over review.rs and review_tests.rs found none.
+
+One done-when row is unverified: I didn't check whether the decision comment was posted on #1412, because that isn't in the diff.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -c '```' session_plan/eval_ta… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The verdict is still PASS, and the file on disk meets every requirement the request sets for it.
+
+The verdict file (checked against the request by reading session_plan/eval_task_1.md back):
+• It is at the requested path, session_plan/eval_task_1.md.
+• It has no code fences.
+• It has one Verdict: line, a Reason: line and the four Checked: lines in the requested order: intent_alignment, forgotten_touchpoints, doc_sync, product_surface.
+• Each Checked: line has exactly one verdict word, PASS, and a reason longer than ten characters saying what I looked at.
+• No < characters are left, so no placeholder was copied in.
+• No N/A is used, so none appears where it isn't allowed.
+• Every Checked: line is PASS, which matches the overall PASS.
+
+How I judged the diff:
+• Library dependency: I checked it against the request's own reference, yoagent-0.28.4 src/sub_agent.rs. The diff uses with_execution_limits and ExecutionLimits::with_max_duration rather than rebuilding them. yoagent's default sub-agent limits there (10 turns, 1M tokens, 300 s) confirm the caps the diff carries over.
+• Benchmark names: I ran the request's grep for terminal.?bench|frontier|harbor on review.rs and review_tests.rs, and it found nothing.
+• Tests that relied on the old default: I cross-checked with my own grep of tests/ for YOYO_REVIEW and YOYO_NO_REVIEW rather than the request's grep -rn "review:" tests/. Only YOYO_NO_REVIEW is set there.
+• Build and tests: I didn't re-run them. The harness reports both pass, and the request said not to re-run the suite.
+• The binary: I didn't run it to try the feature. I relied on the diff and its end-to-end mock-provider test instead.
+• The comment on #1412: I didn't check it. It's a step for the implementer and isn't part of the diff I was asked to judge.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

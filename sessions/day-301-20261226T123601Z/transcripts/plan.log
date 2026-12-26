@@ -1,0 +1,76 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; ls tests | grep -i -E "re… ✓ (1.8s)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (6ms)
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (4ms)
+  ▶ $ cat > session_plan/task_01.md <<'EOF' (50 lines) ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 1m 8s (4 ✓)
+
+I've written the plan: two task files and the issue responses in session_plan/. Nothing is implemented yet.
+
+Task 1 — #1412 (product, fix): the reviewer becomes opt-in, which is option A.
+• Why A: in your 100-attempt run the reviewer returned no FAIL verdicts, and 13 attempts ended with no verdict at all. In my probe on a one-file task, the review cost more than the task ($0.0218 against $0.0179). Codex's headless mode (codex exec) runs no reviewer unless one is configured.
+• Toggle: YOYO_REVIEW=1 turns the reviewer on, and YOYO_NO_REVIEW=1 still turns it off and wins if both are set. The final check stays on by default. It's an environment variable rather than a flag because src/cli.rs is 4 lines from failing its size limit, and a config key would touch more than three files. The task offers you a flag or config key as a follow-up.
+• Lost spend on a cut-short review: when yoyo's own timer stops the reviewer, the spend never reaches the record. yoagent's sub-agent returns only a "cancelled" error with no usage in that case, so waiting longer for it wouldn't help. The fix gives the reviewer its own time limit through yoagent's with_execution_limits, so it stops itself and its usage comes back with the result. The outer timer stays only as a backstop with some slack, and prints a note if it ever fires. The turn cap of 40 is kept.
+• Also in the task: a test for each change, the docs (single-prompt.md, piped-mode.md), and the decision comment on #1412, posted before the push. The keyword is Fixes only if every done-when row holds; otherwise Part of, with the remaining row posted on the issue.
+
+Task 2 — #1404 (product, upkeep; the self-driven slot, in `prompt/`): delete src/prompt/stream_cancelled_tool.rs and its restore call in src/prompt.rs.
+• First it checks that no extension in src/ declares filters_tool_output, which is what your comment says the upstream fix depends on.
+• tests/stream_json_drain_bound.rs must stay green without the file. If it goes red, the task restores the file and reports the failing assertion on #1404.
+• It ends with Fixes #1404 and a dated "deleted" line in the architecture notes.
+
+Deferred or waiting:
+• #1410: due, but there was no slot today. It goes to the next session.
+• #1367: waiting on your reply to whether it should stay open or close.
+• #1408: needs your edit, since scripts/evolve.sh is a protected file.
+• #1349: no reply yet.
+
+No release this session: it isn't due. Once Task 1 lands, a release soon after would bring the reviewer opt-in to users of v0.8.0, where it is on by default.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd session_plan && sed -i 's#^Files: src/agent_builder/review.rs, docs/src/usage… ✓ (7ms)
+  ▶ $ cd session_plan && sed -i 's#^Work: fix$#Work: fix (no build this session: both … ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  review: an independent reader, given only the request and the files, is checking the result (YOYO_NO_REVIEW=1 turns this off)
+  2 tools completed in 10.6s (2 ✓)
+
+I checked the plan against the request and fixed three things in it. It is two task files plus issue_responses.md in session_plan/, and nothing was implemented.
+
+Fixed after the check:
+• Task 1's Files: line now lists the architecture doc and any tests that need YOYO_REVIEW=1.
+• Task 1's Work: line now says why there is no build this session.
+• Task 2's Dependency: line claimed I had checked the yoagent skill. I hadn't, so it now says the source is your comment on #1404 and the implementer confirms it in yoagent 0.28.4's changelog first.
+
+Each requirement:
+• Clear `session_plan/` and write task files there: checked. Only task_01.md and task_02.md exist.
+• Header lines (Title, Kind, Work, Files, Issue, Dependency): checked against the request's list with grep; all six are in both files.
+• "no build" reason when no task is build: checked; Task 1 states it.
+• At most 3 source files per task: checked by reading the Files: lines. Task 1 has one source file plus docs and possibly a test. Task 2 has two source files plus one doc.
+• At least one self-driven slot: checked. Task 2 is the deletion in prompt/, which follows the warning that agent code took 5 of the last 7 self-driven changes.
+• A reason for not releasing: checked, in issue_responses.md (not due; v0.8.0 is 3 days old).
+• A response for each issue: checked for #1412, #1404, #1410, #1367, #1408 and #1349. There were no community issues.
+• Session plan files not committed: checked; git shows nothing to commit in session_plan/.
+• Each task fits 30 minutes: not checked, because it's an estimate. Task 1 is the larger one: it orders the small opt-in change before the uncertain spend fix and uses Part of #1412 if it runs short.
+• Did not read source code: mostly true. I read only yoagent's dependency source (sub_agent.rs) and test file names, not yoyo's src/.
+  review: FAIL, its findings go back to the run once
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ S=/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/yoagent-0.28… ✓ (6ms)
+  ▶ $ cd session_plan && python3 - <<'EOF' (8 lines) ✓ (13ms)
+  2 tools completed in 7.2s (2 ✓)
+
+The reviewer was right, and I've fixed it. Task 2's Dependency line now names the skill section I read: "## What changed", in its 0.28.4 entry. That entry says a tool cancelled mid-run keeps its own Cancelled result unless an installed extension declares filters_tool_output. That matches your comment on #1404. Task 2 still has its first check: if anything in src/ declares that flag, it stops before deleting.
+
+The plan is otherwise unchanged:
+
+• Task 1 (#1412): the reviewer becomes opt-in with YOYO_REVIEW=1, and YOYO_NO_REVIEW still turns it off. A review cut short by its time limit now keeps its spend in the totals, because the reviewer gets its own time limit through yoagent's with_execution_limits. The task also updates the docs, adds two tests, and posts the decision on #1412 before the push.
+• Task 2 (#1404): delete src/prompt/stream_cancelled_tool.rs and its restore call in src/prompt.rs. tests/stream_json_drain_bound.rs must pass without them.
+• `issue_responses.md`: #1410 waits for the next session. #1367 waits on your answer, #1408 on your edit to a protected file, and #1349 has no reply yet. There is no release this session because one isn't due.
+
+The other requirements passed both my check and the reviewer's, and nothing is committed: session_plan/ is gitignored.
+  watch: no files changed this turn — skipping

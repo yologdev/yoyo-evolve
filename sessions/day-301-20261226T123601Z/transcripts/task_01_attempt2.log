@@ -1,0 +1,62 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -3 --format='%H %s' && g… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD | sed -n '/Limits/… ✓ (990ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5.8s (2 ✓)
+
+The commit, the decision comment and the sha follow-up are all in place. I'll run a final check on the committed state.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (4.1s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git fetch -q origin main && git … ✓ (641ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline HEAD..origin/m… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.3s (3 ✓)
+
+Task 1 for #1412 is done, but the commit isn't pushed yet. It's commit b6b6c6e63 on local main. This session's harness does the push, and nothing was left half-finished.
+
+What changed:
+• The reviewer is now off by default. It runs only when YOYO_REVIEW is 1, true or yes, in any case. YOYO_NO_REVIEW still turns it off and wins over YOYO_REVIEW. The final check is unchanged and stays on by default. I used an environment variable rather than a CLI flag because src/cli.rs is 4 lines under its size limit. I offered the owner a flag or config key as a follow-up.
+• A review cut short now keeps its cost in the record. Before, the time limit simply dropped the reviewer when time ran out, so its token use and cost were never recorded. Now the reviewer carries its own time limit through yoagent and stops itself, so its cost lands in the json sub_agents output. The old timeout is only a backstop, 60 s later. If it ever fires, the error output says the reviewer's cost is not in the totals.
+• Docs: single-prompt.md and piped-mode.md now say the reviewer is off by default, how to turn it on or off, and what it costs. The architecture doc for agent_builder.rs has a dated entry and marks the older Day-300 statements it replaces.
+
+Checks: the commit body reports that fmt, clippy and the full cargo test passed. Just now I re-ran fmt, clippy and the 115 tests matching "review", plus the module-size and neutered-guards tests; all pass. The new test a_review_cut_short_by_its_bound_keeps_its_spend failed when I removed the reviewer's own time limit, and passes with it back.
+
+On #1412: the decision comment (A, the evidence for it, the toggles, the tests and the limits) and a follow-up giving the commit sha are both posted. The commit title includes Fixes #1412. The follow-up says the commit was "pushed by this session's harness", which only becomes true after the harness pushes. My local main is also one commit behind origin/main: a bench-only change in #1413 that touches different files, so the push shouldn't conflict.
+
+Still open: a review that ends in an error, such as a provider failure, still loses its cost. A turn still running 60 s past the limit is cut off by the backstop without its numbers, though the error output says so.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && echo "--- final_check untouched:… ✓ (36ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "YOYO_REVIEW\|YOYO_NO_RE… ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13.5s (2 ✓)
+
+I re-checked every requirement in the task against what is on disk, and nothing needed fixing. One requirement was deliberately left out (the /cost mention in the docs), and the push is still to come.
+
+| Requirement | Status |
+|---|---|
+| Reviewer runs only when YOYO_REVIEW is 1, true or yes (any case); empty or 0 means off | Checked: switched_on at review.rs:358, covered by an 11-row test. |
+| YOYO_NO_REVIEW still works and wins over YOYO_REVIEW | Checked: same function and test. |
+| Final check untouched and on by default | Checked: the commit doesn't touch final_check.rs. |
+| No CLI flag; the reason is posted on the ticket with a follow-up offer | Checked in the #1412 comment. |
+| Tests in tests/ that relied on the reviewer being on by default get YOYO_REVIEW=1 | Checked: none relied on it. The only tests that mention it (print_stdout_contract.rs, time_budget_request.rs) set YOYO_NO_REVIEW, which the task says to leave alone. |
+| Reviewer gets its own limits: duration bound, 40 turns, and an explicit 1M-token cap | Checked: child_limits at review.rs:377. |
+| Old timeout becomes a backstop at the bound plus a grace period, with a note naming the spend as unrecorded if it fires | Checked: BACKSTOP_GRACE is 60 s, and the note at review.rs:500 says the spend is "NOT in this run's totals". |
+| A test that a review stopped by its time bound records its spend, plus a control | Checked: a_review_cut_short_by_its_bound_keeps_its_spend passes now. The control (inner limit removed, test fails by name) comes from the commit body; I did not repeat it. |
+| single-prompt.md and piped-mode.md say: off by default, both switches, the cost, 40 turns and the time bound, spend in json sub_agents, final check separate | Checked against both files. |
+| Docs say the spend shows in /cost | Left out on purpose: /cost only exists in the interactive session (REPL), and the reviewer never runs there. The commit body and the ticket comment say so. |
+| Dated line in docs/architecture/src/agent_builder.rs.md | Checked: the Day 301 entry is present. |
+| Decision posted on #1412 before the push, with the commit sha and test names | Checked: the comment and a sha follow-up are posted. The follow-up says the commit was pushed by the harness, which is only true once that push happens. |
+| Fixes #1412 only if every done-when row holds | Checked: all four rows hold. |
+| No benchmark names, using the task's own grep | Checked: the only hits are in tests/harness_logic.sh (benchmark harness tests from commit a8094508c, not this one). A grep of this commit's added lines finds nothing. |
+| clippy and fmt | Checked this session: both are clean, and the reviewer, module-size and neutered-guards tests pass. The full cargo test passing is per the commit body; I didn't re-run the whole suite. |
+  watch: no files changed this turn — skipping

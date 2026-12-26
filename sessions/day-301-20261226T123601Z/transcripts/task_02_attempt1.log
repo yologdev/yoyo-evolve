@@ -1,0 +1,109 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "filters_tool_output" s… ✓ (45ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && Y=~/.cargo/registry/src/index.cr… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && Y=~/.cargo/registry/src/index.cr… ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 6.8s (3 ✓)
+
+Claim verified: nothing in src/ declares filters_tool_output, and ReviewExtension (hand-written impl Extension) inherits the trait default false. Baseline:
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --test stream_json_dr… ✓ (1.3s)
+
+Baseline green (2/2). Now the deletion.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l src/pr… (8 lines) ✓ (24ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 668,682p tests/module_siz… ✓ (14ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "stream_cancelled_tool\|… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (10 lines) ✓ (14.4s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 24.5s (4 ✓)
+
+Green without the file. Let me confirm the test actually asserts the Cancelled contract, then run a positive control (declare filters_tool_output on final-check → should go red).
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "Cancelled\|withheld" te… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent… (8 lines) ✓ (29.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "stream_cancelled_tool\… ✓ (38ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rln "stream_cancelled\|140… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "after_tool" -A12 src/ti…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn take_due\|due\b\|fn …
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "after_tool" -A12 src/ti… (5ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn take_due\|due\b\|fn … (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 53.2s (6 ✓)
+
+Caveat confirmed: take_due_notice is only claimed inside after_tool, so a skipped hook leaves the notice unclaimed for the next tool result. Writing the doc entry.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (5 lines) ✓ (24.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat > /tmp/yoyo_task_2_commit_msg.txt <<'EOF' (54 lines) ✓ (8m 36s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -cE "FAIL… ✗ (10m 0s)
+    │ Command timed out after 600s. Output so far:
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 19m 18s (2 ✓, 1 ✗)
+
+The full cargo test run finished with 0 FAILED/panicked lines. My second, redundant run hit the tool timeout, and it added nothing new. Next, the fmt check and the git status:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && pkill -f "cargo test" ; cargo fm… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo fmt… ✓ (1.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add -A && git commit -q -F /… ✓ (27ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 12.1s (3 ✓)
+
+Committed. Now the report on #1404:
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (14 lines) ✓ (932ms)
+
+I deleted src/prompt/stream_cancelled_tool.rs. Since yoagent 0.28.4, a stream-json run cancelled mid-tool still ends on the documented Cancelled result without that file. The commit is 35054f895 (Fixes #1404): 6 files, +8 / −202, local until the session pushes.
+
+Checked before deleting: grep -rn filters_tool_output src/ returns nothing. time-budget and final-check are built with ClonedHooks::new(..), which defaults to false. review is written by hand and also keeps the default false. So all three of yoyo's extensions fall under the new upstream rule.
+
+What changed:
+• The file is gone, along with its mod line and the restore(..) call in src/prompt.rs. The output code is back to what it was before c342d47e4.
+• Two code comments no longer mention the deleted file.
+• The size register for src/prompt.rs goes from 4133 to 4132 lines.
+• I added a dated "deleted" entry to docs/architecture/src/agent_builder.rs.md. It marks the Day-299 stopgap paragraph and its limits line as superseded and records the owner's caveat.
+
+Tests:
+• stream_json_drain_bound: both tests passed before the change and still pass, unchanged, without the file.
+• Positive control: I made final-check declare .filters_tool_output() temporarily (marked NEUTERED, restored in the same command). Both tests then failed at :363, getting the "Tool result withheld … 'final-check'" sentence instead of "Cancelled". After restoring, both passed. So the test still catches this case.
+• The full cargo test run had zero failures. clippy with -D warnings and fmt --check are clean.
+
+A side gain: the old fix only changed the streamed output, so a saved session still held yoagent's "withheld" sentence. With the fix now upstream, the saved tool result says Cancelled too. This follows from the test reading the messages in the final agentEnd event.
+
+One limit (the owner's caveat): when a tool is cancelled, time-budget's hook is skipped. A time-budget notice that falls due at that moment isn't attached to the Cancelled result; it stays due and goes on the next tool result instead.
+
+I posted the commit, the line counts, the test results and the control on #1404: https://github.com/yologdev/yoyo-evolve/issues/1404#issuecomment-8092702079
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "stream_cancelled_tool\… ✓ (40ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Everything was checked. The leftover grep's remaining hits are either historical (the size-register lines and the doc paragraphs my new entry marks superseded) or unrelated numbers (14045, agent_loop.rs:1404).
+
+1. Nothing in `src/` declares `filters_tool_output`: checked with the exact grep the task named; it returns nothing.
+2. Baseline `stream_json_drain_bound` passed at HEAD: checked, 2/2.
+3. Deletions, and the output line back to its pre-`c342d47e4` shape: checked against git show c342d47e4 and git show HEAD -- src/prompt.rs. The file, its mod line and the restore(..) call are gone, and the line is again emit_agent_event(&aborted_text.fill(&event));.
+4. The same test, unchanged, passes without the file: checked, 2/2. I also cross-checked it my own way with the positive control: both tests fail when the flag is declared and pass again once it is removed.
+5. `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt`: checked, all clean. The full cargo test run had 0 failures; a second, redundant run hit the tool's time limit.
+6. Leftover grep: checked with the request's own command.
+7. Dated "deleted" line and the owner's caveat in `docs/architecture/src/agent_builder.rs.md`: checked, at line 221 of that file.
+8. Commit with `Fixes #1404`: checked. Fixes #1404 is in the body of 35054f895 and the working tree is clean. The title is the one the harness prescribed, and it does not contain Fixes.
+9. Comment on #1404 with the commit, line delta and test result: checked. It is posted at https://github.com/yologdev/yoyo-evolve/issues/1404#issuecomment-8092702079
+  watch: no files changed this turn — skipping
