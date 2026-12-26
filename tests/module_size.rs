@@ -676,7 +676,9 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // Day 300: #1401 residue — +64: `answer_starts` threaded through PromptResult::Done,
     // build_outcome and both run loops, plus the field in ~15 test literals (the
     // helpers and their tests live in prompt/answers.rs).
-    ("src/prompt.rs", 4133),
+    // -1 Day 301 (#1404): `mod stream_cancelled_tool;` deleted with its file (yoagent 0.28.4
+    // keeps a cancelled tool's own `Cancelled` result for non-filtering extensions).
+    ("src/prompt.rs", 4132),
     // Day 183: first entry for this file — 2042, i.e. 42 past MAX_MODULE_LINES and
     // so inside OVERSHOOT_GRACE_LINES, which is why it warned instead of failing.
     // Registering it is this gate's OWN stated remedy for a grace-band overshoot
