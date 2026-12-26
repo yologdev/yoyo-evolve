@@ -452,19 +452,70 @@ fn text_mode_retries_an_in_stream_502_chunk_before_any_content() {
     );
 }
 
-/// Near-miss: part of the reply ("par") was already delivered when the
-/// 502 chunk arrived. Re-sending would show the text twice or lose it, so
-/// the call is NOT retried per call.
+/// Part of the reply ("par") was already delivered when the 502 chunk
+/// arrived. Superseded claim, recorded rather than erased: until Day 301 this
+/// row was `stream_json_does_not_retry_an_in_stream_502_after_content` and
+/// asserted exit 1 after one POST, because yoyo's wrapper only retried before
+/// content. yoagent 0.28.4 (#495) makes a numeric in-stream 502 `Network`
+/// itself and retries it whether or not content was shown (the owner's third
+/// difference on #1367); the bump alone, wrapper unchanged, flipped this row.
+/// What a stream-json consumer gets instead: the dying attempt's message is
+/// closed with `stopReason: "error"` BEFORE the `providerRetry` cue (so it
+/// can drop "par"), and the run's final messages carry only the retry's text.
 #[test]
-fn stream_json_does_not_retry_an_in_stream_502_after_content() {
+fn stream_json_retries_an_in_stream_502_after_content_and_closes_the_dying_attempt() {
     let body = format!(
         "{}\n\ndata: {OPENROUTER_502_CHUNK}\n\n",
         chunk(r#"{"role":"assistant","content":"par"}"#, "null")
     );
     let r = run_with(sse_response(&body), true);
     let d = describe(&r);
-    assert_eq!(r.code, Some(1), "{d}");
-    assert_eq!(r.posts, 1, "a 502 after delivered text is not retried: {d}");
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "yoagent re-sends the call: {d}");
+    let evs = events(&r);
+    let ty = |e: &serde_json::Value| e.get("type").and_then(|t| t.as_str()).map(str::to_owned);
+    let retry_at = evs
+        .iter()
+        .position(|e| ty(e).as_deref() == Some("providerRetry"))
+        .unwrap_or_else(|| panic!("no providerRetry: {d}"));
+    let closed = evs[..retry_at]
+        .iter()
+        .rev()
+        .find(|e| ty(e).as_deref() == Some("messageEnd"))
+        .unwrap_or_else(|| panic!("no messageEnd before providerRetry: {d}"));
+    assert_eq!(
+        closed["message"]["stopReason"].as_str(),
+        Some("error"),
+        "the dying attempt is not closed as an error: {d}"
+    );
+    let end = evs
+        .iter()
+        .rev()
+        .find(|e| ty(e).as_deref() == Some("agentEnd"))
+        .unwrap_or_else(|| panic!("no agentEnd: {d}"));
+    let kept = end["messages"].to_string();
+    assert!(kept.contains("pong"), "{d}");
+    assert!(!kept.contains("\"par\""), "the dying partial was kept: {d}");
+}
+
+/// The same 502-after-"par" in text `-p` with stdout a pipe: the retry runs
+/// per call and the dying partial never reaches stdout (`RetrySafeGate`,
+/// #991), so a script reads "pong" once and never "par".
+#[test]
+fn text_mode_retries_an_in_stream_502_after_content_without_printing_the_partial() {
+    let body = format!(
+        "{}\n\ndata: {OPENROUTER_502_CHUNK}\n\n",
+        chunk(r#"{"role":"assistant","content":"par"}"#, "null")
+    );
+    let r = run_with(sse_response(&body), false);
+    let d = describe(&r);
+    assert_eq!(r.code, Some(0), "{d}");
+    assert_eq!(r.posts, 2, "{d}");
+    assert!(r.stdout.contains("pong"), "{d}");
+    assert!(
+        !r.stdout.contains("par"),
+        "the dying partial reached stdout: {d}"
+    );
 }
 
 /// Near-miss: an in-stream 400 (no provider_unavailable) is the server

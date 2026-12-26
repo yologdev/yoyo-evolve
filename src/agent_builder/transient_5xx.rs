@@ -1,56 +1,52 @@
-//! Retry a provider's transient 502/504 per call: pre-stream (Day 297, #1365)
-//! and in-stream before any content (Day 298, #1374).
+//! Per-call retry rules yoagent does not have: the residue of #1365/#1374
+//! after the yoagent 0.28.4 bump (Day 301, #1367).
 //!
-//! **Why this exists.** yoagent 0.28.3 classifies an HTTP error status in
-//! `ProviderError::classify_with_retry_after_redacted` (`provider/traits.rs`):
-//! only 429/503/529 become the retryable `RateLimited`; every other status,
-//! 502 Bad Gateway and 504 Gateway Timeout included, becomes `Api(..)`, and
-//! `ProviderError::is_retryable` (`retry.rs`) is true only for `RateLimited`
-//! and `Network`. So yoagent's per-call retry (`agent_loop.rs`, the match on
-//! `config.provider.stream(..)`'s result) never fired for a gateway error: a
-//! `yoyo -p --output-format stream-json` run ended in 0 s after one request,
-//! and the text path only recovered through yoyo's whole-prompt retry, which
-//! restarts from turn 1. The upstream ask is #1366; when yoagent retries
-//! 502/504 itself, delete this file and its two call sites in
-//! `agent_builder.rs` (`provider_agent`, `openai_family_agent`).
+//! **What yoagent 0.28.4 does itself, so this file no longer does.**
+//! `ProviderError::classify_with_retry_after_redacted` (`provider/traits.rs`)
+//! makes an HTTP 502 or 504 `Network`, keeping the status and the proxy's
+//! text, for every provider; `classify_sse_error_event_redacted` does the
+//! same for an in-stream chunk whose numeric `error.code` is 502/504 (503 and
+//! 529 were already `RateLimited`). Both are retried by yoagent's per-call
+//! retry (`agent_loop.rs`, the match on `config.provider.stream(..)`'s
+//! result), whether or not the dying attempt had streamed content; when it
+//! had, yoagent closes that message first and yoyo's `handle_provider_retry`
+//! / `RetrySafeGate` apply the #989/#997 partial-output rule, exactly as for
+//! a 429/529 after content.
 //!
-//! **What yoagent's retry inspects** (read in `agent_loop.rs` ~2350-2420):
-//! the `Err` *returned* by `StreamProvider::stream`, not a `StreamEvent`. It
-//! retries any retryable `Err` while `attempt < max_retries` and the run is
-//! not cancelled; if the dying attempt had already streamed content, it
-//! closes that message first so consumers can drop it (and yoyo's
-//! `handle_provider_retry` then applies the #989/#997 partial-output rule).
-//! This wrapper therefore does not need to know whether output was streamed,
-//! but it only ever touches errors that cannot follow streamed output: the
-//! status strings it matches are built from the HTTP status line
-//! (`classify_eventsource_error`'s `InvalidStatusCode` arm, `HTTP 502 Bad
-//! Gateway: <body>`; Google's and Bedrock's non-success-status arms), which
-//! fail before the first byte of the body is read. A mid-stream error never
-//! carries that prefix, so the status rule never reclassifies one.
+//! Superseded claim, recorded rather than erased: from Day 297 to Day 300
+//! this paragraph said yoagent 0.28.3 made every status but 429/503/529
+//! `Api(..)`, that a `-p --output-format stream-json` run ended in 0 s on
+//! one 502, and "when yoagent retries 502/504 itself, delete this file and
+//! its two call sites". yoagent now retries them (#1366, yoagent #495), but
+//! the file cannot go whole: the rules below have no yoagent counterpart.
 //!
-//! **In-stream error chunks (Day 298, #1374 shape 1).** A flaky OpenRouter
-//! host can answer `200` and then send, as the first SSE chunk, `{"choices":
-//! [],"error":{"code":502,…,"metadata":{"error_type":"provider_unavailable"}}}`.
-//! yoagent's `classify_sse_error_event_redacted` makes that `Api(<chunk
-//! JSON>)`. [`in_stream_transient`] parses it and treats `error.code`
-//! 502/503/504 or `provider_unavailable` as transient, but only when the
-//! proxy in `stream` saw no content-bearing event go to the consumer
-//! ([`delivers_content`]): retrying after shown text would duplicate or lose
-//! it, so that case stays permanent, as before.
+//! **What stays, and why (each is a gap yoagent 0.28.4 has).**
+//! - [`reclassify`]: a leading-status 502/504 whose text names
+//!   `DEADLINE_EXCEEDED` (Google's 504 for a prompt the model could not
+//!   finish). yoagent deliberately leaves it `Api`; yoyo retried it before
+//!   the bump and still does, so the bump changes nothing for Google users.
+//! - [`in_stream_transient`]: an in-stream chunk with
+//!   `metadata.error_type == "provider_unavailable"` and a code yoagent does
+//!   not retry, a STRING code `"502"`..`"504"`, or a numeric 502/504 naming
+//!   `DEADLINE_EXCEEDED`. Only before any content ([`delivers_content`]).
+//! - [`reclassify_404`] and the `answered` set (#1374 shape 4).
+//! - The idle limit for a silent stream and the rate-limit window, below.
 //!
-//! **Which variant.** A 502/504 becomes `Network(msg)`, not `RateLimited`:
-//! `RateLimited` carries no message and prints a bare "Rate limited" (seen on
-//! the stream-json `providerRetry` event for 429/503), which would claim a
-//! quota problem the server never reported. `Network` keeps the server's own
-//! text, so the retry event and a final failure read `Network error: HTTP 502
-//! Bad Gateway: …`, and a 502/504 *is* an intermediary reporting it could not
-//! reach (or wait for) the upstream: a network-path failure.
+//! The status strings [`leading_status`] matches are built from the HTTP
+//! status line (`classify_eventsource_error`'s `InvalidStatusCode` arm,
+//! `HTTP 502 Bad Gateway: <body>`; Google's and Bedrock's non-success-status
+//! arms), which fail before the first byte of the body is read, so the
+//! status rules never reclassify a mid-stream error.
+//!
+//! **Which variant.** A reclassified error becomes `Network(msg)`, not
+//! `RateLimited`: `RateLimited` carries no message and prints a bare "Rate
+//! limited", which would claim a quota problem the server never reported.
+//! `Network` keeps the server's own text (yoagent 0.28.4 chose the same for
+//! its 502/504).
 //!
 //! **What stays permanent.** Everything else passes through untouched:
-//! 400/401/403/404, context overflow, cancellation, and **500**. A 500 is the
-//! 5xx most often a repeatable server bug (the same request fails the same
-//! way), so re-sending it per call spends the backoff for nothing; 429, 503
-//! and 529 already retry inside yoagent.
+//! 400/401/403, a 404 before the model answered, context overflow,
+//! cancellation, and **500**.
 //!
 //! Known limit: in text mode a 502 that persists through yoagent's retries
 //! still reaches yoyo's whole-prompt retry (`TRANSIENT_ERROR_SHAPES` has
@@ -130,10 +126,27 @@ pub(crate) fn leading_status(message: &str) -> Option<u16> {
     }
 }
 
-/// yoagent's classification, with a pre-stream 502/504 made retryable.
+/// Does an error's text name the model's own deadline? Google's 504 for a
+/// prompt the model could not finish says `DEADLINE_EXCEEDED`, and a router
+/// may quote it. yoagent 0.28.4 (`is_model_deadline`, `provider/traits.rs`)
+/// keys on the same substring to leave such a 502/504 `Api`, i.e. not
+/// retried; this wrapper retries it, as yoyo did before the bump (Day 301).
+fn names_model_deadline(message: &str) -> bool {
+    message.contains("DEADLINE_EXCEEDED")
+}
+
+/// The one pre-stream 502/504 yoagent 0.28.4 still leaves `Api`: a message
+/// naming `DEADLINE_EXCEEDED` ([`names_model_deadline`]). Every other
+/// leading-status 502/504 is already `Network` when it gets here
+/// (`ProviderError::classify`, yoagent #495), so this rule fires on nothing
+/// else. Kept so Google users' retries do not change with the bump; the
+/// gap is named on #1367.
 pub(crate) fn reclassify(err: ProviderError) -> ProviderError {
     match err {
-        ProviderError::Api(message) if matches!(leading_status(&message), Some(502 | 504)) => {
+        ProviderError::Api(message)
+            if matches!(leading_status(&message), Some(502 | 504))
+                && names_model_deadline(&message) =>
+        {
             ProviderError::Network(message)
         }
         other => other,
@@ -141,12 +154,19 @@ pub(crate) fn reclassify(err: ProviderError) -> ProviderError {
 }
 
 /// Is `message` (an `Api` error's text) an in-stream error chunk that
-/// reports a transient upstream failure? yoagent's
-/// `classify_sse_error_event_redacted` hands over the raw chunk JSON, e.g.
-/// OpenRouter's `{"choices":[],"error":{"code":502,…,"metadata":
-/// {"error_type":"provider_unavailable"}}}` (#1374 shape 1). Parsed, not
-/// substring-matched: prose that merely mentions "502" is not one. Text
-/// before the first `{` is tolerated in case a prefix is ever added.
+/// reports a transient upstream failure yoagent 0.28.4 does not retry?
+/// yoagent's `classify_sse_error_event_redacted` already makes a chunk with
+/// a NUMERIC `error.code` 502/504 `Network` and 503/529 `RateLimited`, so
+/// those never arrive here as `Api`. What is left, and what this reads:
+/// - `metadata.error_type == "provider_unavailable"` with any other code
+///   (yoagent does not read `metadata`);
+/// - a STRING code `"502"`/`"503"`/`"504"` (yoagent reads only numbers);
+/// - a numeric 502/504 that names `DEADLINE_EXCEEDED` (yoagent leaves it
+///   `Api`; same rule as [`reclassify`]).
+///
+/// Parsed, not substring-matched: prose that merely mentions "502" is not
+/// one. Text before the first `{` is tolerated in case a prefix is ever
+/// added.
 pub(crate) fn in_stream_transient(message: &str) -> bool {
     let Some(start) = message.find('{') else {
         return false;
@@ -158,17 +178,19 @@ pub(crate) fn in_stream_transient(message: &str) -> bool {
     let Some(error) = value.get("error") else {
         return false;
     };
-    let code = match error.get("code") {
-        Some(serde_json::Value::Number(n)) => n.as_u64(),
-        Some(serde_json::Value::String(s)) => s.parse::<u64>().ok(),
-        _ => None,
+    let gap_code = match error.get("code") {
+        Some(serde_json::Value::String(s)) => matches!(s.parse::<u64>(), Ok(502..=504)),
+        Some(serde_json::Value::Number(n)) => {
+            matches!(n.as_u64(), Some(502 | 504)) && names_model_deadline(message)
+        }
+        _ => false,
     };
     let unavailable = error
         .get("metadata")
         .and_then(|m| m.get("error_type"))
         .and_then(|t| t.as_str())
         == Some("provider_unavailable");
-    matches!(code, Some(502..=504)) || unavailable
+    gap_code || unavailable
 }
 
 /// Did this event put part of the reply in front of the consumer? Only
@@ -181,9 +203,11 @@ fn delivers_content(event: &StreamEvent) -> bool {
     !matches!(event, StreamEvent::Start | StreamEvent::Error { .. })
 }
 
-/// [`reclassify`], plus the in-stream rule: an error chunk reporting a
-/// 502/503/504 or `provider_unavailable` becomes retryable, but only when
-/// nothing of this call's reply was `delivered` (#1374 shape 1).
+/// [`reclassify`], plus the in-stream rule: a chunk [`in_stream_transient`]
+/// accepts becomes retryable, but only when nothing of this call's reply was
+/// `delivered` (#1374 shape 1). yoagent's own in-stream 502/504 retry has
+/// no such gate (it fires after shown text too, and yoyo's partial-output
+/// rule handles that); this residue keeps the gate it had.
 fn reclassify_call(err: ProviderError, delivered: bool) -> ProviderError {
     match err {
         ProviderError::Api(message) if !delivered && in_stream_transient(&message) => {
@@ -223,8 +247,8 @@ enum Inner {
     },
 }
 
-/// A `StreamProvider` that delegates every call and passes its result
-/// through [`reclassify`].
+/// A `StreamProvider` that delegates every call and passes its error
+/// through [`reclassify_call`] and [`reclassify_404`].
 pub(crate) struct Transient5xxRetry {
     inner: Inner,
     /// How long the stream may stay silent (#1374 shape 3), as the user set
@@ -843,16 +867,40 @@ mod tests {
         assert!(overflow.is_context_overflow(), "{overflow:?}");
     }
 
+    /// Day 301: yoagent 0.28.4 retries a plain 502/504 itself, for every
+    /// status prefix; what reaches [`reclassify`] as `Api` is only the
+    /// `DEADLINE_EXCEEDED` residue, which it still retries.
     #[test]
     fn google_and_bedrock_status_prefixes() {
-        for msg in [
-            "Google API error 502 Bad Gateway: ",
-            "Bedrock error 504 Gateway Timeout: ",
-            "Bedrock error 502 Bad Gateway (ServiceException): x",
+        for (status, msg) in [
+            (502, "Google API error 502 Bad Gateway: "),
+            (504, "Bedrock error 504 Gateway Timeout: "),
+            (502, "Bedrock error 502 Bad Gateway (ServiceException): x"),
         ] {
-            let e = reclassify(ProviderError::Api(msg.into()));
-            assert!(e.is_retryable(), "{msg}: {e:?}");
+            let e = ProviderError::classify(status, msg);
+            assert!(matches!(e, ProviderError::Network(_)), "{msg}: {e:?}");
         }
+        for (status, msg) in [
+            (
+                504,
+                r#"Google API error 504 Gateway Timeout: {"error":{"status":"DEADLINE_EXCEEDED"}}"#,
+            ),
+            (504, "HTTP 504 Gateway Timeout: 504 DEADLINE_EXCEEDED"),
+            (502, "Bedrock error 502 Bad Gateway: DEADLINE_EXCEEDED"),
+        ] {
+            let yoagent = ProviderError::classify(status, msg);
+            assert!(
+                matches!(yoagent, ProviderError::Api(_)),
+                "{msg}: {yoagent:?}"
+            );
+            let e = reclassify(yoagent);
+            assert!(matches!(e, ProviderError::Network(_)), "{msg}: {e:?}");
+        }
+        // A deadline on a status that is not a gateway's stays permanent.
+        let e = reclassify(ProviderError::Api(
+            "HTTP 500 Internal Server Error: DEADLINE_EXCEEDED".into(),
+        ));
+        assert!(!e.is_retryable(), "{e:?}");
         let e = reclassify(ProviderError::Api(
             "Google API error 500 Internal Server Error: ".into(),
         ));
@@ -908,13 +956,23 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let cancel = tokio_util::sync::CancellationToken::new();
         let p = Transient5xxRetry::new(FailsWith(|| {
-            ProviderError::Api("HTTP 502 Bad Gateway: ".into())
+            ProviderError::Api("HTTP 504 Gateway Timeout: DEADLINE_EXCEEDED".into())
         }));
         let e = p
             .stream(stream_config(), tx.clone(), cancel.clone())
             .await
             .unwrap_err();
         assert!(e.is_retryable(), "{e:?}");
+        // Day 301: a bare `Api("HTTP 502 …")` is no longer touched; yoagent
+        // 0.28.4 never produces one (its classifier makes it `Network`).
+        let p = Transient5xxRetry::new(FailsWith(|| {
+            ProviderError::Api("HTTP 502 Bad Gateway: ".into())
+        }));
+        let e = p
+            .stream(stream_config(), tx.clone(), cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
         let p = Transient5xxRetry::new(FailsWith(|| {
             ProviderError::Api("HTTP 500 Internal Server Error: ".into())
         }));
@@ -931,7 +989,8 @@ mod tests {
         assert!(in_stream_transient(&format!(
             "prefix: {OPENROUTER_502_CHUNK}"
         )));
-        for code in ["503", "504", "\"502\""] {
+        // The string codes yoagent 0.28.4 does not read.
+        for code in ["\"502\"", "\"503\"", "\"504\""] {
             let m = format!(r#"{{"error":{{"code":{code},"message":"x"}}}}"#);
             assert!(in_stream_transient(&m), "{m}");
         }
@@ -939,7 +998,18 @@ mod tests {
         assert!(in_stream_transient(
             r#"{"error":{"code":500,"metadata":{"error_type":"provider_unavailable"}}}"#
         ));
+        // A numeric 502/504 naming the model's own deadline (yoagent: `Api`).
+        assert!(in_stream_transient(
+            r#"{"error":{"code":504,"message":"x","status":"DEADLINE_EXCEEDED"}}"#
+        ));
+        // Day 301: plain numeric 502/503/504 are yoagent's now, not ours.
+        for code in [502, 503, 504] {
+            let m = format!(r#"{{"error":{{"code":{code},"message":"x"}}}}"#);
+            assert!(!in_stream_transient(&m), "{m}");
+        }
         for m in [
+            r#"{"error":{"code":"500","message":"x"}}"#,
+            r#"{"error":{"code":"5020","message":"x"}}"#,
             r#"{"error":{"code":400,"message":"bad request"}}"#,
             r#"{"error":{"code":500,"message":"internal"}}"#,
             r#"{"error":{"code":5020}}"#,
@@ -964,8 +1034,40 @@ mod tests {
         let e = reclassify(ProviderError::Api(OPENROUTER_502_CHUNK.into()));
         assert!(matches!(e, ProviderError::Api(_)), "{e:?}");
         // The status rule is unchanged whether or not content was delivered.
-        let e = reclassify_call(ProviderError::Api("HTTP 502 Bad Gateway: ".into()), true);
+        let e = reclassify_call(
+            ProviderError::Api("HTTP 504 Gateway Timeout: DEADLINE_EXCEEDED".into()),
+            true,
+        );
         assert!(e.is_retryable(), "{e:?}");
+    }
+
+    /// What yoagent 0.28.4's in-stream classifier hands the wrapper, then
+    /// what the wrapper makes of it before any content: the numeric 502/504
+    /// is already `Network`; each gap the owner named on #1367 is `Api`
+    /// from yoagent and `Network` after the wrapper.
+    #[test]
+    fn yoagent_in_stream_classifier_then_ours() {
+        use yoagent::provider::classify_sse_error_event;
+        for covered in [
+            OPENROUTER_502_CHUNK,
+            r#"{"error":{"code":504,"message":"Upstream timed out"}}"#,
+        ] {
+            let e = classify_sse_error_event(covered);
+            assert!(matches!(e, ProviderError::Network(_)), "{covered}: {e:?}");
+        }
+        for gap in [
+            r#"{"error":{"code":"502","message":"x"}}"#,
+            r#"{"choices":[],"error":{"code":500,"message":"x","metadata":{"error_type":"provider_unavailable"}}}"#,
+            r#"{"error":{"code":504,"message":"x","status":"DEADLINE_EXCEEDED"}}"#,
+        ] {
+            let yoagent = classify_sse_error_event(gap);
+            assert!(
+                matches!(yoagent, ProviderError::Api(_)),
+                "{gap}: {yoagent:?}"
+            );
+            let e = reclassify_call(yoagent, false);
+            assert!(matches!(e, ProviderError::Network(_)), "{gap}: {e:?}");
+        }
     }
 
     #[test]
