@@ -16,12 +16,15 @@
 //!   `xhigh` goes out as `high` (types.rs, footnote ²).
 //! - **Gemini**: tops out at `high`/24,576 (footnote ³), except Gemini 4.0
 //!   Neon/Hydrogen, which take `XHIGH` (yoagent google.rs).
-//! - **Anthropic adaptive**: yoagent 0.28.3 passes `xhigh`/`max` through
-//!   unclamped and "has no per-model effort table", so a model with a shorter
-//!   ladder answers 400 on every call. The id ladder below is yoyo's stopgap,
-//!   from Anthropic's Effort docs (read 2026-12-23). **Delete trigger:** the
-//!   upstream ask #1387 (a per-model effort ceiling in yoagent); when it ships,
-//!   read its field here as the OpenAI arm does and drop `anthropic_ladder`.
+//! - **Anthropic adaptive**: read from the config's `AnthropicCompat` (or
+//!   the provider default when it has none, as yoagent's request builder
+//!   does) through yoagent's own `AnthropicCompat::effort(level)` (0.28.4,
+//!   #1387): `xhigh` from Claude 4.7, `max` from 4.6 and Mythos Preview,
+//!   inferred from a `claude-` id; a missing rung goes down, never up. yoagent
+//!   clamps too, but says so only through `tracing::warn!`. A config with no
+//!   `AnthropicCompat` (a gateway's own id, a vendor-prefixed Claude id) gets
+//!   every level as asked, here and on the wire. yoyo's id ladder (Day 298)
+//!   was deleted on Day 301 (#1410); its census is in the architecture entry.
 //!
 //! Bedrock and Anthropic's legacy budget mode take `XHigh`/`Max` as budgets
 //! (16,384 / 30,720) and are sent as asked.
@@ -29,64 +32,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use yoagent::provider::{ApiProtocol, ModelConfig, OpenAiCompat, ReasoningEffortCeiling};
 use yoagent::ThinkingLevel;
-
-/// Which of the two rungs above `high` an Anthropic adaptive model accepts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AnthropicLadder {
-    /// Claude 4.5 and older effort models: low/medium/high only.
-    HighOnly,
-    /// Claude 4.6 (Opus, Sonnet) and Mythos Preview: `max`, but not `xhigh`
-    /// (`xhigh` arrived with Opus 4.7).
-    MaxNotXHigh,
-    /// Claude 4.7 and later: both.
-    Full,
-}
-
-/// The ladder for a Claude id, or `None` for an id that does not look like
-/// Claude (a proxy's own name): the user asked, and yoyo does not know, so
-/// the level is sent as asked. Delete with #1387 (see the module doc).
-///
-/// The version is read the way yoagent's private `claude_version`
-/// (provider/model.rs) reads it, so this ladder and yoagent's adaptive/legacy
-/// split agree on every id: `claude-` prefix, the first token with leading
-/// digits is the major, the next token's leading digits (at most two, so an
-/// 8-digit date is not one) the minor, and a suffix on the major (`5[1m]`)
-/// ends the version. yoagent sends ids below 4.6 in legacy budget mode, so in
-/// a yoyo-built config `HighOnly` is reached only by an adaptive config built
-/// some other way; it is kept so the ladder is total.
-pub(crate) fn anthropic_ladder(id: &str) -> Option<AnthropicLadder> {
-    let lower = id.to_ascii_lowercase();
-    if lower.contains("mythos") {
-        return Some(AnthropicLadder::MaxNotXHigh);
-    }
-    let rest = lower.strip_prefix("claude-")?;
-    // The token's leading ASCII digits, and whether anything follows them.
-    let digits = |t: &str| -> Option<(String, bool)> {
-        let d: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
-        (!d.is_empty()).then(|| {
-            let suffixed = d.len() < t.len();
-            (d, suffixed)
-        })
-    };
-    let mut tokens = rest.split(['-', '.']).skip_while(|t| digits(t).is_none());
-    let (major, major_suffixed) = digits(tokens.next()?)?;
-    let major: u32 = major.parse().ok()?;
-    let minor: u32 = if major_suffixed {
-        0
-    } else {
-        tokens
-            .next()
-            .and_then(digits)
-            .filter(|(d, _)| d.len() <= 2)
-            .and_then(|(d, _)| d.parse().ok())
-            .unwrap_or(0)
-    };
-    Some(match (major, minor) {
-        v if v >= (4, 7) => AnthropicLadder::Full,
-        (4, 6) => AnthropicLadder::MaxNotXHigh,
-        _ => AnthropicLadder::HighOnly,
-    })
-}
 
 fn level_name(level: ThinkingLevel) -> &'static str {
     match level {
@@ -118,28 +63,28 @@ pub fn effective_thinking_level(
     let model = &mc.id;
     match mc.api {
         ApiProtocol::AnthropicMessages => {
-            // Legacy budget mode (Haiku 4.5, older ids): budgets, sent as asked.
-            if mc.anthropic.as_ref().is_some_and(|a| !a.adaptive_thinking) {
+            // #1410: the same `AnthropicCompat` yoagent's request builder
+            // reads (`anthropic_compat` in provider/anthropic.rs: the
+            // config's, or the provider default when it has none), asked
+            // through yoagent's own `effort`. `None` is legacy budget mode
+            // (Haiku 4.5, older ids): budgets, sent as asked.
+            let compat = mc.anthropic.clone().unwrap_or_default();
+            let sent = match compat.effort(asked) {
+                None => return (asked, None),
+                Some("max") => ThinkingLevel::Max,
+                Some("xhigh") => ThinkingLevel::XHigh,
+                // `effort` never goes up, so for XHigh/Max the rest is "high".
+                Some(_) => ThinkingLevel::High,
+            };
+            if sent == asked {
                 return (asked, None);
             }
-            match (anthropic_ladder(model), asked) {
-                (None | Some(AnthropicLadder::Full), _) => (asked, None),
-                (Some(AnthropicLadder::MaxNotXHigh), ThinkingLevel::Max) => (asked, None),
-                (Some(AnthropicLadder::MaxNotXHigh), _) => {
-                    let sent = ThinkingLevel::High;
-                    (
-                        sent,
-                        note(asked, sent, format!("{model} accepts max but not xhigh")),
-                    )
-                }
-                (Some(AnthropicLadder::HighOnly), _) => {
-                    let sent = ThinkingLevel::High;
-                    (
-                        sent,
-                        note(asked, sent, format!("{model} accepts up to high")),
-                    )
-                }
-            }
+            let why = if sent == ThinkingLevel::High && compat.supports_max_effort {
+                format!("{model} accepts max but not xhigh")
+            } else {
+                format!("{model} accepts up to {}", level_name(sent))
+            };
+            (sent, note(asked, sent, why))
         }
         ApiProtocol::OpenAiCompletions
         | ApiProtocol::OpenAiResponses
@@ -216,8 +161,8 @@ pub fn effective_thinking_level(
 /// 4.0 Neon and Hydrogen, not their image models. Mirrors the private
 /// `gemini_thinking_param` (provider/google.rs: last `/` segment, `@` version
 /// dropped, `gemini-4` with no minor or `.0`, variant `-neon`/`-hydrogen`).
-/// Delete with the Anthropic ladder when upstream ask #1387 exposes a
-/// per-model ceiling.
+/// yoagent 0.28.4 still keeps that mapping private (#1387 shipped the
+/// Anthropic flags only), so this mirror stays until it is public.
 fn gemini_takes_xhigh(model: &str) -> bool {
     let name = model.rsplit('/').next().unwrap_or(model);
     let name = name.split('@').next().unwrap_or(name).to_ascii_lowercase();
@@ -332,32 +277,60 @@ mod tests {
     use crate::agent_builder::create_model_config;
     use ThinkingLevel::{High, Max, XHigh};
 
+    /// #1410 census: every id the deleted `anthropic_ladder` pinned, through
+    /// the config yoyo builds for it, and what is now handed to yoagent.
+    /// `as_asked` rows send `xhigh` and `max` unchanged; `max_not_xhigh`
+    /// rows send `max` but `xhigh` as `high`.
     #[test]
-    fn anthropic_ladder_rows() {
-        use AnthropicLadder::*;
-        let rows: &[(&str, Option<AnthropicLadder>)] = &[
-            ("claude-opus-5-5", Some(Full)),
-            ("claude-opus-5", Some(Full)),
-            ("claude-opus-4-7", Some(Full)),
-            ("claude-sonnet-4-7-20260101", Some(Full)),
-            ("claude-opus-4-6", Some(MaxNotXHigh)),
-            ("claude-sonnet-4-6", Some(MaxNotXHigh)),
-            // Suffix on the minor token: still 4.6 (yoagent reads it so too).
-            ("claude-opus-4-6[1m]", Some(MaxNotXHigh)),
-            ("claude-opus-5[1m]", Some(Full)),
-            ("claude-mythos-preview", Some(MaxNotXHigh)),
-            ("claude-opus-4-5-20251101", Some(HighOnly)),
-            ("claude-opus-4-5", Some(HighOnly)),
-            // Near-miss: the 8-digit date is not a minor version.
-            ("claude-sonnet-4-20250514", Some(HighOnly)),
-            ("claude-3-7-sonnet-20250219", Some(HighOnly)),
-            // Not a Claude id (a proxy's name): unknown, sent as asked.
-            ("my-proxy-model", None),
-            ("anthropic/claude-opus-4-6", None),
-            ("gpt-5.5", None),
+    fn anthropic_effort_census_over_the_ladder_rows() {
+        let max_not_xhigh = [
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+            // Suffix on the minor token: still 4.6.
+            "claude-opus-4-6[1m]",
+            "claude-mythos-preview",
         ];
-        for (id, want) in rows {
-            assert_eq!(anthropic_ladder(id), *want, "{id}");
+        let as_asked = [
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-opus-4-7",
+            "claude-sonnet-4-7-20260101",
+            "claude-opus-5[1m]",
+            // Below 4.6: legacy budget mode, budgets sent as asked (the
+            // ladder's `HighOnly` was never reached on these configs).
+            "claude-opus-4-5-20251101",
+            "claude-opus-4-5",
+            // Near-miss: the 8-digit date is not a minor version.
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-20250219",
+            // No `AnthropicCompat` (not a `claude-` id): provider default,
+            // every level sent as asked, as the ladder's `None` did.
+            "my-proxy-model",
+            "anthropic/claude-opus-4-6",
+            "gpt-5.5",
+            // Changed by #1410: the ladder matched `mythos` anywhere;
+            // yoagent's inference knows only `mythos-preview` behind a
+            // `claude-` id, and these are what yoagent now sends.
+            "claude-mythos",
+            "anthropic/claude-mythos-preview",
+        ];
+        for id in max_not_xhigh {
+            assert_eq!(sent("anthropic", id, Max), (Max, None), "{id}");
+            let (level, note) = sent("anthropic", id, XHigh);
+            assert_eq!(level, High, "{id}");
+            assert_eq!(
+                note.as_deref(),
+                Some(
+                    format!("thinking: xhigh asked; sent as high ({id} accepts max but not xhigh)")
+                        .as_str()
+                ),
+                "{id}"
+            );
+        }
+        for id in as_asked {
+            for level in [XHigh, Max] {
+                assert_eq!(sent("anthropic", id, level), (level, None), "{id}");
+            }
         }
     }
 
@@ -383,9 +356,14 @@ mod tests {
         // Below 4.6 yoagent uses legacy budget thinking (max = 30,720
         // budget tokens, max_tokens raised past it): sent as asked.
         assert_eq!(sent("anthropic", "claude-opus-4-5", Max), (Max, None));
-        // An adaptive config on a 4.5 id (not one yoyo builds) clamps.
+        // An adaptive config whose flags take neither rung (not one yoyo
+        // builds; #1410 reads the flags, not the id) clamps both to high.
         let mut adaptive = create_model_config("anthropic", "claude-opus-4-5", None);
-        adaptive.anthropic = Some(yoagent::provider::AnthropicCompat::default());
+        adaptive.anthropic = Some(
+            yoagent::provider::AnthropicCompat::default()
+                .with_xhigh_effort(false)
+                .with_max_effort(false),
+        );
         assert_eq!(
             effective_thinking_level(&adaptive, Max),
             (
@@ -395,6 +373,20 @@ mod tests {
                 )
             )
         );
+        // `xhigh` without `max`: max goes out as xhigh, and the note says so.
+        adaptive.anthropic =
+            Some(yoagent::provider::AnthropicCompat::default().with_max_effort(false));
+        assert_eq!(
+            effective_thinking_level(&adaptive, Max),
+            (
+                XHigh,
+                Some(
+                    "thinking: max asked; sent as xhigh (claude-opus-4-5 accepts up to xhigh)"
+                        .into()
+                )
+            )
+        );
+        assert_eq!(effective_thinking_level(&adaptive, XHigh), (XHigh, None));
         // A proxy's own id: sent as asked, no note.
         let proxy = create_model_config("anthropic", "house-model", Some("http://127.0.0.1:9"));
         assert_eq!(effective_thinking_level(&proxy, Max), (Max, None));
