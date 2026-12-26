@@ -2,10 +2,11 @@
 //! model accepts them, and clamped with one stderr note when it does not.
 //!
 //! Before #1382 yoyo folded `max` to `high` on every provider and did not know
-//! `xhigh` at all (it warned and ran at *medium*). yoagent 0.28.3 sends both,
-//! but passes Anthropic's adaptive `effort` through unclamped, so a model with
-//! a shorter effort ladder would answer 400 on every call; yoyo clamps per
-//! model id (`src/thinking_clamp.rs`, delete trigger #1387).
+//! `xhigh` at all (it warned and ran at *medium*). yoagent 0.28.3 sent both
+//! and passed Anthropic's adaptive `effort` through unclamped, so yoyo clamped
+//! per model id. Since yoagent 0.28.4 (#1387) and #1410, `src/thinking_clamp.rs`
+//! reads the clamp from yoagent's `AnthropicCompat::effort`; these rows are
+//! unchanged by that swap.
 //!
 //! Each row runs the real binary against a stub on 127.0.0.1 that records the
 //! request body: the claim is about what reaches the wire, so the assertion
