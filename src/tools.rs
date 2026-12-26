@@ -2083,8 +2083,13 @@ pub(crate) fn build_explore_agent_tool(
 pub(crate) fn build_review_agent_tool(
     config: &AgentConfig,
     shared_state: &SharedState,
+    max_duration: std::time::Duration,
 ) -> Box<dyn AgentTool> {
-    build_read_only_dispatch_tool(config, shared_state, &REVIEW_AGENT_FLAVOR)
+    let flavor = DispatchFlavor {
+        max_duration: Some(max_duration),
+        ..REVIEW_AGENT_FLAVOR
+    };
+    build_read_only_dispatch_tool(config, shared_state, &flavor)
 }
 
 /// The one read-only child builder both doors above share.
@@ -2192,6 +2197,9 @@ pub(crate) struct DispatchFlavor {
     /// The child's turn cap per delegation ([`SUB_AGENT_MAX_TURNS`] for the
     /// two model-facing doors; the #1402 reviewer has its own).
     pub(crate) max_turns: usize,
+    /// The child's own duration bound, or `None` for yoagent's sub-agent
+    /// default. Only the #1412 reviewer sets it (`review::child_limits`).
+    pub(crate) max_duration: Option<std::time::Duration>,
 }
 
 /// The turn cap of a `sub_agent`/`explore_agent` delegation (yoagent's own
@@ -2231,6 +2239,7 @@ const SUB_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
         sub_agent_vs_shell_yoyo!()
     ),
     max_turns: SUB_AGENT_MAX_TURNS,
+    max_duration: None,
 };
 
 /// The Q3 guidance as a value, for tests that check where it reaches.
@@ -2263,6 +2272,7 @@ const EXPLORE_AGENT_FLAVOR: DispatchFlavor = DispatchFlavor {
              sub_agent tool of its own, so dispatch the sub-questions from here rather \
              than expecting it to recurse.",
     max_turns: SUB_AGENT_MAX_TURNS,
+    max_duration: None,
 };
 
 /// The #1402 reviewer: the `explore_agent` child (same name, description and
@@ -2417,6 +2427,13 @@ pub(crate) fn dress_sub_agent(
     shared_state: &SharedState,
     flavor: &DispatchFlavor,
 ) -> SubAgentTool {
+    let tool = match flavor.max_duration {
+        Some(d) => tool.with_execution_limits(crate::agent_builder::review::child_limits(
+            flavor.max_turns,
+            d,
+        )),
+        None => tool.with_max_turns(flavor.max_turns),
+    };
     tool.with_description(flavor.description)
         .with_system_prompt(sub_agent_system_prompt(
             provider_name,
@@ -2425,7 +2442,6 @@ pub(crate) fn dress_sub_agent(
         ))
         .with_tools(child_tools)
         .with_thinking(config.thinking)
-        .with_max_turns(flavor.max_turns)
         .with_shared_state(shared_state.clone())
         .with_skills(config.skills.clone())
 }
