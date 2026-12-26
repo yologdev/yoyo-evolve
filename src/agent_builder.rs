@@ -1087,13 +1087,17 @@ pub fn create_model_config(provider: &str, model: &str, base_url: Option<&str>) 
             // table, no startup model-list fetch. Upstream ask #1393;
             // delete this line under #1394.
             compat.max_reasoning_effort = yoagent::provider::ReasoningEffortCeiling::Max;
-            // #1369 (read half): OpenRouter streams reasoning as
-            // `delta.reasoning`, and yoagent 0.28.3 reads that field only
-            // under the Xai format (every other format reads
-            // `reasoning_content`, which OpenRouter never sends back). The
-            // format drives nothing else in 0.28.3: not the request body.
-            // Upstream ask #1379; delete this line under #1380.
-            compat.thinking_format = yoagent::provider::model::ThinkingFormat::Xai;
+            // #1415: send each earlier assistant turn's reasoning back as
+            // `reasoning_content` (OpenRouter's documented alias of
+            // `reasoning`, "useful specifically for tool calling"); yoagent
+            // replays it only when the request has tools, and writes no field
+            // for a turn without thinking. Plaintext/summary only: yoagent
+            // 0.28.4 drops `reasoning.encrypted` entries and signatures, so a
+            // signed model (Claude, OpenAI) gets its summary resent, accepted
+            // and ignored -- extra input tokens for no gain until upstream
+            // carries `reasoning_details` verbatim. Upstream ask #1417;
+            // delete this line under #1418.
+            compat.replays_reasoning_content = true;
             config.compat = Some(compat);
             // #1037: `anthropic/<id>` (dotted or dashed) takes the anthropic preset.
             let preset_id = crate::providers::openrouter_anthropic_preset_id(model);

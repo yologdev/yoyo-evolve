@@ -41,6 +41,12 @@ fn start_capturing_stub(finish_reason: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
 
 /// The same stub, answering every POST with the SSE body `reply`.
 fn start_stub_with_reply(reply: String) -> (u16, Arc<Mutex<Vec<String>>>) {
+    start_stub_with_replies(vec![reply])
+}
+
+/// The same stub, answering the n-th POST with `replies[n]` (the last one
+/// repeats), so a run can take a tool turn and then an answer turn.
+fn start_stub_with_replies(replies: Vec<String>) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
     let port = listener.local_addr().unwrap().port();
     let posts = Arc::new(Mutex::new(Vec::new()));
@@ -74,12 +80,13 @@ fn start_stub_with_reply(reply: String) -> (u16, Arc<Mutex<Vec<String>>>) {
             }
             let mut body = vec![0u8; content_length];
             let _ = reader.read_exact(&mut body);
+            let mut nth = 0;
             if request_line.starts_with("POST") {
-                store
-                    .lock()
-                    .unwrap()
-                    .push(String::from_utf8_lossy(&body).into_owned());
+                let mut posts = store.lock().unwrap();
+                posts.push(String::from_utf8_lossy(&body).into_owned());
+                nth = posts.len() - 1;
             }
+            let reply = &replies[nth.min(replies.len() - 1)];
             let resp = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 reply.len(),
@@ -163,8 +170,21 @@ fn run_openrouter_with(
     extra: &[&str],
 ) -> Run {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let proj = tmp.path().join("proj");
-    let home = tmp.path().join("home");
+    run_openrouter_in(tmp.path(), model, thinking, stub, "1", extra)
+}
+
+/// [`run_openrouter_with`] under `root` (its `proj` and `home` are reused by
+/// a second run, e.g. `--continue`), with `--max-turns max_turns`.
+fn run_openrouter_in(
+    root: &std::path::Path,
+    model: &str,
+    thinking: &str,
+    stub: (u16, Arc<Mutex<Vec<String>>>),
+    max_turns: &str,
+    extra: &[&str],
+) -> Run {
+    let proj = root.join("proj");
+    let home = root.join("home");
     std::fs::create_dir_all(&proj).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     let (port, posts) = stub;
@@ -179,7 +199,7 @@ fn run_openrouter_with(
         "--thinking",
         thinking,
         "--max-turns",
-        "1",
+        max_turns,
         "-p",
         "hi",
     ];
@@ -410,4 +430,194 @@ fn collect_thinking(v: &serde_json::Value) -> Vec<String> {
         _ => {}
     }
     out
+}
+
+// ── #1415: reasoning goes back to OpenRouter on tool turns ─────────────────
+
+/// A reply that calls `list_files` once, streaming `reasoning` (OpenRouter's
+/// `delta.reasoning` field) first when given, and ending in `tool_calls`.
+fn sse_tool_call_reply(reasoning: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(text) = reasoning {
+        let chunk = serde_json::json!({
+            "id": "c", "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": {"role": "assistant", "reasoning": text}, "finish_reason": null}]
+        });
+        out.push_str(&format!("data: {chunk}\n\n"));
+    }
+    let call = serde_json::json!({
+        "id": "c", "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{
+            "index": 0, "id": "call_1415", "type": "function",
+            "function": {"name": "list_files", "arguments": "{\"path\":\".\"}"}
+        }]}, "finish_reason": null}]
+    });
+    out.push_str(&format!("data: {call}\n\n"));
+    let end = serde_json::json!({
+        "id": "c", "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+    });
+    out.push_str(&format!("data: {end}\n\ndata: [DONE]\n\n"));
+    out
+}
+
+/// The `n`-th request body, parsed.
+fn nth_body(run: &Run, n: usize) -> serde_json::Value {
+    let body = run
+        .posts
+        .get(n)
+        .unwrap_or_else(|| panic!("no request #{}\n{}", n + 1, run.ctx()));
+    serde_json::from_str(body)
+        .unwrap_or_else(|e| panic!("request is not JSON ({e})\n{}", run.ctx()))
+}
+
+/// Every assistant message in a request body.
+fn assistant_messages(body: &serde_json::Value) -> Vec<serde_json::Value> {
+    body["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["role"] == "assistant")
+        .cloned()
+        .collect()
+}
+
+const REASONING_KEYS: [&str; 3] = ["reasoning_content", "reasoning", "reasoning_details"];
+
+/// Runs a two-turn tool conversation: a `list_files` call (with `reasoning`
+/// streamed first when given), then a plain answer.
+fn run_tool_turn(
+    model: &str,
+    root: &std::path::Path,
+    reasoning: Option<&str>,
+    extra: &[&str],
+) -> Run {
+    let stub = start_stub_with_replies(vec![sse_tool_call_reply(reasoning), sse_reply("stop")]);
+    run_openrouter_in(root, model, "high", stub, "4", extra)
+}
+
+/// #1415 row 1: a tool turn's streamed reasoning is in the next request's
+/// assistant message as `reasoning_content`, exactly once (and under no
+/// second key, which would double the resent tokens).
+#[test]
+fn openrouter_tool_turn_replays_streamed_reasoning() {
+    let marker = "ZQX-openrouter-replay-1415";
+    for model in MODELS {
+        let tmp = tempfile::tempdir().unwrap();
+        let run = run_tool_turn(model, tmp.path(), Some(marker), &[]);
+        let second = nth_body(&run, 1);
+        assert!(
+            second["tools"].as_array().is_some_and(|t| !t.is_empty()),
+            "{model}: request 2 has no tools, so this row tests nothing\n{}",
+            run.ctx()
+        );
+        let assistants = assistant_messages(&second);
+        let with_call: Vec<_> = assistants
+            .iter()
+            .filter(|m| m["tool_calls"].is_array())
+            .collect();
+        assert_eq!(
+            with_call.len(),
+            1,
+            "{model}: expected one tool-call turn\n{}",
+            run.ctx()
+        );
+        let msg = with_call[0];
+        assert_eq!(
+            msg.get("reasoning_content").and_then(|v| v.as_str()),
+            Some(marker),
+            "{model}: request 2's assistant message lost turn 1's reasoning: {msg}\n{}",
+            run.ctx()
+        );
+        assert_eq!(
+            msg.to_string().matches(marker).count(),
+            1,
+            "{model}: the reasoning went back more than once: {msg}"
+        );
+    }
+}
+
+/// #1415 row 2: a tool turn with no reasoning sends no reasoning key at all
+/// (not an empty string).
+#[test]
+fn openrouter_tool_turn_without_reasoning_sends_no_reasoning_field() {
+    for model in MODELS {
+        let tmp = tempfile::tempdir().unwrap();
+        let run = run_tool_turn(model, tmp.path(), None, &[]);
+        let second = nth_body(&run, 1);
+        let assistants = assistant_messages(&second);
+        assert!(
+            assistants.iter().any(|m| m["tool_calls"].is_array()),
+            "{model}: request 2 carries no tool-call turn, so this row tests nothing\n{}",
+            run.ctx()
+        );
+        for msg in &assistants {
+            for key in REASONING_KEYS {
+                assert!(
+                    msg.get(key).is_none(),
+                    "{model}: a turn without reasoning sent `{key}`: {msg}"
+                );
+            }
+        }
+    }
+}
+
+/// #1415 row 3: a request without tools adds no reasoning, even when the
+/// history it carries has some. The history is made by the real producer:
+/// a tool run saved with `--save-session`, then `--continue --no-tools`.
+#[test]
+fn openrouter_request_without_tools_replays_no_reasoning() {
+    let marker = "ZQX-openrouter-notools-1415";
+    for model in MODELS {
+        let tmp = tempfile::tempdir().unwrap();
+        // `--save-session` does not create the parent directory.
+        std::fs::create_dir_all(tmp.path().join("proj/.yoyo")).unwrap();
+        let first = run_tool_turn(
+            model,
+            tmp.path(),
+            Some(marker),
+            &["--save-session", ".yoyo/last-session.json"],
+        );
+        let saved = std::fs::read_to_string(tmp.path().join("proj/.yoyo/last-session.json"))
+            .unwrap_or_else(|e| panic!("{model}: no saved session ({e})\n{}", first.ctx()));
+        assert!(
+            saved.contains(marker),
+            "{model}: the saved history has no reasoning, so this row tests nothing\n{}",
+            first.ctx()
+        );
+        let run = run_openrouter_in(
+            tmp.path(),
+            model,
+            "high",
+            start_capturing_stub("stop"),
+            "1",
+            &["--continue", "--no-tools"],
+        );
+        let body = nth_body(&run, 0);
+        assert!(
+            body["tools"].as_array().is_none_or(|t| t.is_empty()),
+            "{model}: --no-tools still sent tools\n{}",
+            run.ctx()
+        );
+        let assistants = assistant_messages(&body);
+        assert!(
+            assistants.iter().any(|m| m["tool_calls"].is_array()),
+            "{model}: --continue did not restore the tool turn\n{}",
+            run.ctx()
+        );
+        for msg in &assistants {
+            for key in REASONING_KEYS {
+                assert!(
+                    msg.get(key).is_none(),
+                    "{model}: no-tools request sent `{key}`: {msg}"
+                );
+            }
+        }
+        assert!(
+            !run.posts[0].contains(marker),
+            "{model}: the reasoning reached a request without tools\n{}",
+            run.ctx()
+        );
+    }
 }
