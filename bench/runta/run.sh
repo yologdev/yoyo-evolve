@@ -50,6 +50,14 @@ fi
 TASK=$(cat "$P")
 case "$(printf %s "$TASK" | tr -d '[:space:]' | cut -c1)" in /) TASK="Task:
 $TASK" ;; esac
+# The independent reviewer (#1402) is off here, and the final check (#1401) stays on. In our own run of these
+# tasks on this build (2026-12-25, 100 attempts) the reviewer passed 85, failed none and gave no verdict in 13,
+# each of those after spending its whole bound (a million tokens, or 300 seconds), and one attempt met the
+# task's time limit while it was still reading: twice the cost, no changed outcome. Whether it ships on by
+# default is #1412; until that is settled a run here does not pay for it. It changes behaviour, so it is
+# disclosed with a submission. ARENA_REVIEW=1 runs a task with it.
+[ "${ARENA_REVIEW:-0}" = "1" ] || export YOYO_NO_REVIEW=1
+echo "reviewer: $([ -n "${YOYO_NO_REVIEW:-}" ] && echo off || echo on)" >> /logs/agent/yoyo.err
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
   --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" -p "$TASK" \
