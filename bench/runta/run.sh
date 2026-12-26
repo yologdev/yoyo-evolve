@@ -63,9 +63,13 @@ $TASK" ;; esac
 if [ "${ARENA_REVIEW:-0}" = "1" ]; then export YOYO_REVIEW=1; else export YOYO_NO_REVIEW=1; fi
 echo "reviewer: $([ -n "${YOYO_NO_REVIEW:-}" ] && echo off || echo on)" >> /logs/agent/yoyo.err
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
-/usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
-  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" -p "$TASK" \
-  > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err < /dev/null
+# The task goes in on standard input, not as -p "<text>": an argument is part of yoyo's own command line, and a
+# task that names a file ("server.py") then makes yoyo match its own process search. Seen 2026-12-26 (Runta job
+# 5055e35b): with no pkill in the image the model killed every /proc entry whose command line held "server.py",
+# which included yoyo (exit 137, trial lost). Same message, rules and final check either way (checked on a stub).
+printf %s "$TASK" | /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
+  --max-turns 150 --disallowed-tools web_search --output-format stream-json --no-update-check "$@" \
+  > /logs/agent/yoyo.jsonl 2>> /logs/agent/yoyo.err
 rc=$?
 echo "yoyo exit $rc" >> /logs/agent/yoyo.err
 # Token counts for the dashboard, from yoyo's last agentEnd event. Needs python3; without it the run is still graded.
