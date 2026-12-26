@@ -19,6 +19,9 @@ esac
 # #1369) and the custom arm still sends none and caps the reply at 4,096 tokens for a name it has no preset for. The deepseek arm sends reasoning_effort
 # and thinking, and since #1382 (Day 299) sends "max" as max where it used to send high. Its default reply limit (384,000) is more than some hosts accept, so a routed name gets the
 # Arena's own figure.
+# The same arm is what returns the model's reasoning on tool turns (reasoning_content, which OpenRouter takes as an
+# alias). Until the Day 301 build (yoagent 0.28.4) it had nothing to return there: the reader took only
+# delta.reasoning_content and OpenRouter streams delta.reasoning. yoyo's openrouter arm reads it and does not return it (#1415).
 # The custom arm sends no reasoning field whatever is asked, and says nothing about it. A run listed at an effort
 # it did not have is worse than no run, so anything but "off" stops here until that arm can send one.
 [ "$PROVIDER" != custom ] || [ "$EFFORT" = off ] || fail "HarnessExecutionError: yoyo's custom provider arm sends no reasoning effort, so '$EFFORT' cannot be honoured for $MODEL; run with reasoning_effort=off or add an arm for this model" 2
@@ -56,7 +59,8 @@ $TASK" ;; esac
 # task's time limit while it was still reading: more spent, no changed outcome. Whether it ships on by
 # default is #1412; until that is settled a run here does not pay for it. It changes behaviour, so it is
 # disclosed with a submission. ARENA_REVIEW=1 runs a task with it.
-[ "${ARENA_REVIEW:-0}" = "1" ] || export YOYO_NO_REVIEW=1
+# Since the Day 301 build the reviewer is opt-in in yoyo itself (YOYO_REVIEW=1, #1412), so "on" has to ask for it.
+if [ "${ARENA_REVIEW:-0}" = "1" ]; then export YOYO_REVIEW=1; else export YOYO_NO_REVIEW=1; fi
 echo "reviewer: $([ -n "${YOYO_NO_REVIEW:-}" ] && echo off || echo on)" >> /logs/agent/yoyo.err
 export YOYO_NO_UPDATE_CHECK=1 YOYO_NO_NOTIFY=1 YOYO_NO_BELL=1 NO_COLOR=1
 /usr/local/bin/yoyo --provider "$PROVIDER" --base-url "$RUNTA_MODEL_BASE_URL" --model "$MODEL" --thinking "$EFFORT" $LIMIT --yes \
