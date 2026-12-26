@@ -53,7 +53,7 @@ $TASK" ;; esac
 # The independent reviewer (#1402) is off here, and the final check (#1401) stays on. In our own run of these
 # tasks on this build (2026-12-25, 100 attempts) the reviewer passed 85, failed none and gave no verdict in 13,
 # each of those after spending its whole bound (a million tokens, or 300 seconds), and one attempt met the
-# task's time limit while it was still reading: twice the cost, no changed outcome. Whether it ships on by
+# task's time limit while it was still reading: more spent, no changed outcome. Whether it ships on by
 # default is #1412; until that is settled a run here does not pay for it. It changes behaviour, so it is
 # disclosed with a submission. ARENA_REVIEW=1 runs a task with it.
 [ "${ARENA_REVIEW:-0}" = "1" ] || export YOYO_NO_REVIEW=1
