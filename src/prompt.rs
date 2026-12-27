@@ -40,6 +40,7 @@ mod stream_aborted_text;
 mod stream_external_servers;
 #[cfg(test)]
 mod stream_json_retry_tests;
+mod stream_json_update;
 // #1365: rate-limit waits as `providerRetry` lines.
 pub(crate) mod stream_rate_limit_wait;
 mod stream_session_restored;
@@ -2012,10 +2013,10 @@ pub async fn run_prompt_with_content_and_changes(
 ///
 /// yoagent's `AgentEvent` already derives `Serialize` with an internally-tagged,
 /// camelCase wire contract (`#[serde(tag = "type", rename_all = "camelCase", ...)]`),
-/// so serializing it directly IS the stream-json output shape. No lossy translation.
+/// so serializing it directly IS the stream-json output shape (a long update: its tail, #1432).
 fn emit_agent_event(event: &AgentEvent) {
-    // #979: also writes `sessionRestored` after the first agentStart.
-    stream_session_restored::write_stream_event(event);
+    // #979: also writes `sessionRestored` after agentStart; #1432: updates carry a tail.
+    stream_session_restored::write_stream_event(&stream_json_update::bound_update(event));
 }
 
 /// Run a prompt in streaming JSON mode: emit NDJSON events to stdout as they arrive.
