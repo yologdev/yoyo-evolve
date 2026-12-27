@@ -81,12 +81,22 @@ Without `--print` (plain `-p`, or piped stdin), text streams to stdout. When std
 
 The `stream-json` stream is the raw yoagent `AgentEvent` serialization —
 internally tagged on a `"type"` field, `camelCase` keys, full fidelity (no
-lossy translation). The first line is always `{"type":"agentStart"}` and the
+lossy translation), with one exception: tool progress updates carry a tail
+(below). The first line is always `{"type":"agentStart"}` and the
 last yoagent event is `{"type":"agentEnd", ...}` (see below for the one line
 that can follow it). Tool activity appears as
 `toolExecutionStart` / `toolExecutionEnd`, and assistant text arrives as
 `messageStart` / `messageUpdate` / `messageEnd`. Turn boundaries are
 `turnStart` / `turnEnd`.
+
+While a tool runs, `toolExecutionUpdate` lines report its progress. The
+`bash` tool's progress is its output *so far*, so an update whose text is
+over 8 KB carries only the **last 8 KB** (cut on a character boundary) and
+says so in `partialResult.details`: `"tailOnly": true` and
+`"omittedBytes": N`, the bytes dropped from the front. Updates are live
+progress, not the record: the result the model saw is in the call's
+`toolExecutionEnd`, which is never cut this way. (Before this, every update
+repeated the whole output so far, and one noisy command wrote 417 MB.)
 
 In both `json` and `stream-json`, characters that are invisible or reorder
 text on a terminal (Unicode format characters such as the bidi override
