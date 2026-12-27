@@ -237,7 +237,68 @@ async fn test_streaming_bash_slow_output_before_exit_is_kept() {
     let tool = StreamingBashTool::default();
     let params = serde_json::json!({ "command": "echo a; sleep 1; echo b" });
     let result = tool.execute(params, ctx()).await.unwrap();
-    assert_eq!(text_of(&result), "Exit code: 0\na\nb");
+    // This command takes over a second, so since #1429 it carries a wall
+    // time line; the output is still whole and still after the header.
+    let text = text_of(&result);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 4, "{text:?}");
+    assert_eq!(lines[0], "Exit code: 0", "{text:?}");
+    wall_time_secs(lines[1]);
+    assert_eq!(&lines[2..], ["a", "b"], "{text:?}");
+}
+
+/// The number on a `Wall time: X.Xs` line; panics unless the line has
+/// exactly that shape (one decimal, seconds suffix).
+fn wall_time_secs(line: &str) -> f64 {
+    let num = line
+        .strip_prefix("Wall time: ")
+        .and_then(|rest| rest.strip_suffix('s'))
+        .unwrap_or_else(|| panic!("not a wall time line: {line:?}"));
+    let (_, decimals) = num
+        .split_once('.')
+        .unwrap_or_else(|| panic!("no decimal point: {line:?}"));
+    assert_eq!(decimals.len(), 1, "one decimal: {line:?}");
+    num.parse()
+        .unwrap_or_else(|e| panic!("not a number ({e}): {line:?}"))
+}
+
+/// #1429: the model is told how long a command took once it takes a second
+/// or more, on the line after the exit code, before the output. Without it
+/// the model's only clock was wrapping its own command in `date +%s.%N`.
+#[tokio::test]
+async fn test_streaming_bash_slow_command_reports_wall_time() {
+    let tool = StreamingBashTool::default();
+    let params = serde_json::json!({ "command": "sleep 1.2; echo hi" });
+    let result = tool.execute(params, ctx()).await.unwrap();
+    let text = text_of(&result);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text:?}");
+    assert_eq!(lines[0], "Exit code: 0", "{text:?}");
+    let secs = wall_time_secs(lines[1]);
+    assert!((1.2..30.0).contains(&secs), "{text:?}");
+    assert_eq!(lines[2], "hi", "{text:?}");
+}
+
+/// #1429: a failing slow command carries it too (the cost of a failed
+/// rerun is exactly what the model needs to weigh).
+#[tokio::test]
+async fn test_streaming_bash_slow_failure_reports_wall_time() {
+    let tool = StreamingBashTool::default();
+    let params = serde_json::json!({ "command": "sleep 1.1; echo no >&2; exit 3" });
+    let result = tool.execute(params, ctx()).await.unwrap();
+    let text = text_of(&result);
+    assert!(text.starts_with("Exit code: 3\nWall time: "), "{text:?}");
+    assert!(text.ends_with("\nno"), "{text:?}");
+}
+
+/// Near-miss for #1429: an instant command keeps the header byte-identical
+/// to before, so the line is noise-free where the cost is nothing.
+#[tokio::test]
+async fn test_streaming_bash_instant_command_has_no_wall_time() {
+    let tool = StreamingBashTool::default();
+    let params = serde_json::json!({ "command": "echo hi" });
+    let result = tool.execute(params, ctx()).await.unwrap();
+    assert_eq!(text_of(&result), "Exit code: 0\nhi");
 }
 
 /// Near-miss: an orphan's output that lands INSIDE the 2s post-exit grace is

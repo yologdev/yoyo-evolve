@@ -505,6 +505,8 @@ impl AgentTool for StreamingBashTool {
         let update_interval = self.update_interval;
         let lines_per_update = self.lines_per_update;
 
+        // #1429: the model's clock for this command (spawn to exit).
+        let started = std::time::Instant::now();
         let mut child = cmd
             .spawn()
             .map_err(|e| ToolError::Failed(format!("Failed to spawn: {e}")))?;
@@ -636,6 +638,10 @@ impl AgentTool for StreamingBashTool {
             }
         };
 
+        // #1429: read the clock at `bash`'s exit, before the straggler grace
+        // below: 2 s spent waiting on an orphan's pipe is not the command's.
+        let wall = started.elapsed().as_secs_f64();
+
         // Wait for the reader to finish consuming remaining buffered output.
         // On the 2s timeout the reader is ABORTED, not merely dropped (#1049):
         // `bash` has exited, so a reader still waiting means something it
@@ -673,6 +679,14 @@ impl AgentTool for StreamingBashTool {
         let exit_line = match benign_exit_note(command, exit_code) {
             Some(note) => format!("{exit_line} ({note} - not an error)"),
             None => exit_line,
+        };
+        // #1429: say what the command cost, as Codex's exec output does, so a
+        // model on a slow machine can weigh a rerun. Only from 1 s up: an
+        // instant command keeps the byte-identical header.
+        let exit_line = if wall >= 1.0 {
+            format!("{exit_line}\nWall time: {wall:.1}s")
+        } else {
+            exit_line
         };
         let formatted = match &over_limit {
             Some(note) => format!("{note}\n{exit_line}\n{output}"),
