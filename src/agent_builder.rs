@@ -936,7 +936,24 @@ pub(crate) fn declared_output_ceiling(p: &str, model: &str, max_tokens: u32) -> 
 /// the model name matches one, generic Anthropic config otherwise.
 /// Callers still apply `insert_client_headers` afterwards.
 pub fn anthropic_model_config(model: &str) -> ModelConfig {
-    anthropic_preset(model).unwrap_or_else(|| ModelConfig::anthropic(model, model))
+    let mut config =
+        anthropic_preset(model).unwrap_or_else(|| ModelConfig::anthropic(model, model));
+    if config.anthropic.is_none() {
+        config.anthropic = vendor_prefixed_claude_compat(model);
+    }
+    config
+}
+
+/// #1421: yoagent infers `AnthropicCompat` only for an id that starts with
+/// `claude-`, so `anthropic/claude-opus-4-6` got none and `xhigh` went out
+/// as asked while the bare id was clamped. Infer from the id after its last
+/// `/` instead; the id sent on the wire is untouched. `None` for an id with
+/// no prefix or whose remainder is not a `claude-` id.
+fn vendor_prefixed_claude_compat(model: &str) -> Option<yoagent::provider::AnthropicCompat> {
+    let (_, bare) = model.rsplit_once('/')?;
+    bare.to_ascii_lowercase()
+        .starts_with("claude-")
+        .then(|| yoagent::provider::AnthropicCompat::for_claude_id(bare))
 }
 
 /// Normalize a user-supplied `--base-url` for the Anthropic provider.

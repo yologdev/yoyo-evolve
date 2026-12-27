@@ -289,6 +289,12 @@ mod tests {
             // Suffix on the minor token: still 4.6.
             "claude-opus-4-6[1m]",
             "claude-mythos-preview",
+            // #1421: a vendor prefix (split on the last `/`) is stripped
+            // before inference, so these take their bare id's row; the
+            // note still names the id as configured.
+            "anthropic/claude-opus-4-6",
+            "anthropic/claude-mythos-preview",
+            "Anthropic/Claude-Opus-4-6",
         ];
         let as_asked = [
             "claude-opus-5-5",
@@ -306,13 +312,17 @@ mod tests {
             // No `AnthropicCompat` (not a `claude-` id): provider default,
             // every level sent as asked, as the ladder's `None` did.
             "my-proxy-model",
-            "anthropic/claude-opus-4-6",
             "gpt-5.5",
+            // A prefix whose remainder is not a `claude-` id stays as asked.
+            "anthropic/my-proxy-model",
             // Changed by #1410: the ladder matched `mythos` anywhere;
             // yoagent's inference knows only `mythos-preview` behind a
             // `claude-` id, and these are what yoagent now sends.
+            // claude-mythos: not checked whether this id exists; left as
+            // asked (yoagent 0.28.4 infers no version and no
+            // `mythos-preview` from it).
             "claude-mythos",
-            "anthropic/claude-mythos-preview",
+            "anthropic/claude-mythos",
         ];
         for id in max_not_xhigh {
             assert_eq!(sent("anthropic", id, Max), (Max, None), "{id}");
