@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Three jobs side by side since 2026-12-27. As one job the run took 18 to 24 minutes (measured over eight
+# runs), and 16 of them were the test suite run twice in a row: once plain, once with the gasp feature, about
+# seven minutes of running tests each and under a minute of compiling. Nothing was dropped and no command
+# changed: the same steps, on three machines. The run is green only when all three are, which is what
+# evolve.sh reads (the run's conclusion, never a job's name).
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -40,11 +45,32 @@ jobs:
         # proves it parses.
         run: bash tests/harness_logic.sh
 
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Clippy (--features gasp)
+        run: cargo clippy --locked --all-targets --features gasp -- -D warnings
+
+      - name: Format check
+        run: cargo fmt -- --check
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Build
         run: cargo build --locked
 
       - name: Test
         run: cargo test --locked
+
+  test-gasp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
       # The `gasp` feature is default-off (#683), so every gate above compiles
       # without it and src/gasp.rs — module, unit tests and all — was verified
@@ -54,12 +80,3 @@ jobs:
       # does not build it (see the note there).
       - name: Test (--features gasp)
         run: cargo test --locked --features gasp
-
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Clippy (--features gasp)
-        run: cargo clippy --locked --all-targets --features gasp -- -D warnings
-
-      - name: Format check
-        run: cargo fmt -- --check
