@@ -305,6 +305,8 @@ A job finishes when its shell exits, even if it started something in the backgro
 
 `/bg kill <id>` stops the job: on Linux and macOS each job runs in its own process group, and kill sends SIGTERM to the whole group, waits up to 10 seconds for it to exit (so a build, migration or `trap ... TERM` cleanup gets a chance to finish; 10 seconds is `docker stop`'s default), then sends SIGKILL to whatever is left. A job that exits on SIGTERM stops immediately; only one that ignores or stalls on it makes kill wait the full 10 seconds. The shell and anything it started (including `cmd &` children that are still in the group) stop together. `/bg list` then shows what happened: `✗ killed by signal 15 (SIGTERM)` when TERM was enough, `✗ killed by signal 9 (SIGKILL)` when it took KILL, or the job's own exit code (`✗ exit 7`) if its TERM trap exited cleanly. A job killed by anything else (another terminal, the OOM killer) is shown the same way, by its signal. That is different from a shell that exits on its own: there, a background process it started keeps running, as described above. Jobs read no terminal input (stdin is empty), and jobs still running when you quit yoyo are stopped the same way: all of them get SIGTERM, they share one 10-second grace (quitting waits about 10 seconds at most, however many jobs there are, and only if some job ignores SIGTERM), and survivors get SIGKILL. On Windows, kill stops the shell process only.
 
+The model can start jobs in this same list (see *Background jobs for the model* below); `/bg list` shows them and `/bg kill` stops them.
+
 ### `/web` — Fetch and read web pages
 
 The `/web` command fetches a URL and extracts readable text content, stripping away HTML tags, scripts, styles, and navigation. This is useful for quickly pulling in documentation, error explanations, API references, or any web content without getting raw HTML.
@@ -848,6 +850,19 @@ The tool accepts:
 - **`path`** (optional) — limit scope to a specific file or directory
 
 Like `write_file` and `edit_file`, `rename_symbol` asks for user confirmation before making changes (unless `--yes` is passed).
+
+### Background jobs for the model — `bash` with `run_in_background`, and `bash_job`
+
+The model can start a long command without waiting for it: a `bash` call with `"run_in_background": true` starts the command as a background job and returns at once with its job id (`Started background job 3: cargo build --release`). The command goes through every check a foreground command does first — deny rules, the safety analysis and your confirmation prompt — and then runs in bash, in the same folder, with `pipefail`. No timeout applies.
+
+The `bash_job` tool then works on that job. It runs no command of its own and can only reach jobs started in this session:
+
+- **`status`** — the job's state (`running`, `finished: exit 0`, `finished: exit 3`, `finished: killed by signal 9 (SIGKILL)`), how long it has run, and the last 50 lines (at most 4 KB) of its output
+- **`wait`** — the same answer, but first waits up to `timeout_secs` (default 30, at most 600) and returns as soon as the job ends
+- **`kill`** — stops the job the way `/bg kill` does (SIGTERM to its process group, SIGKILL after 10 seconds)
+- **`list`** — every job of this session
+
+These are the same jobs `/bg` manages: `/bg list` shows the model's jobs next to yours, and you can `/bg kill` one. Every job still running is stopped when yoyo exits, however it exits (`/quit`, the end of a `-p` run, an error, or SIGTERM). Only the main agent has background jobs: sub-agents do not, and neither does `--lite`, `--restricted`, or a session where `bash` or `bash_job` is disabled with `--disallowed-tools` or left out of `--allowed-tools`; there `bash` does not offer the parameter at all. yoyo does not tell the model when a job ends; it finds out by asking with `status` or `wait`.
 
 ### `ask_user` — Let the model ask you questions
 

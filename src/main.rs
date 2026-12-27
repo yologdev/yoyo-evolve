@@ -578,6 +578,7 @@ fn wants_json_envelope(legacy_json_flag: bool, output_format: cli::OutputFormat)
 /// [`mcp_prefix::MCP_CLOSE_BOUND`]. Exits before the connect keep their
 /// plain `std::process::exit`: no server can be live there.
 async fn exit_after_shutdown(code: i32) -> ! {
+    commands_bg::stop_session_jobs().await; // #1428: the model's background jobs
     mcp_prefix::close_live_mcp_servers(mcp_prefix::MCP_CLOSE_BOUND).await;
     std::process::exit(code)
 }
@@ -1757,6 +1758,7 @@ async fn async_main() {
             &config.save_session,
         )
         .await;
+        commands_bg::stop_session_jobs().await; // #1428: the model's background jobs
         mcp_prefix::close_live_mcp_servers(mcp_prefix::MCP_CLOSE_BOUND).await;
         return;
     }
@@ -1788,6 +1790,7 @@ async fn async_main() {
             &config.save_session,
         )
         .await;
+        commands_bg::stop_session_jobs().await; // #1428: the model's background jobs
         mcp_prefix::close_live_mcp_servers(mcp_prefix::MCP_CLOSE_BOUND).await;
         return;
     }
@@ -1818,5 +1821,6 @@ async fn async_main() {
     )
     .await;
     // #1099: `/quit`, `/exit` and EOF all return here.
+    commands_bg::stop_session_jobs().await; // #1428: the model's background jobs
     mcp_prefix::close_live_mcp_servers(mcp_prefix::MCP_CLOSE_BOUND).await;
 }

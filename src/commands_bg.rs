@@ -78,6 +78,36 @@ impl BackgroundJobTracker {
         extra_env: Vec<(String, String)>,
         scrub: Vec<&'static str>,
     ) -> u32 {
+        self.launch_spawn(BgSpawn {
+            command: command.to_string(),
+            extra_env,
+            scrub,
+            cwd: None,
+            bash: false,
+        })
+    }
+
+    /// The model's door (#1428, `bash` with `run_in_background`): the same
+    /// tracked job as `/bg run`, but run as `bash -o pipefail -c` in the bash
+    /// tool's folder, so a command means what it would mean in the foreground.
+    pub(crate) fn launch_bash(
+        &self,
+        command: &str,
+        cwd: Option<String>,
+        extra_env: Vec<(String, String)>,
+        scrub: Vec<&'static str>,
+    ) -> u32 {
+        self.launch_spawn(BgSpawn {
+            command: command.to_string(),
+            extra_env,
+            scrub,
+            cwd,
+            bash: true,
+        })
+    }
+
+    fn launch_spawn(&self, spawn: BgSpawn) -> u32 {
+        let command = spawn.command.as_str();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let output = Arc::new(Mutex::new(String::new()));
         let finished = Arc::new(AtomicBool::new(false));
@@ -96,7 +126,6 @@ impl BackgroundJobTracker {
         };
 
         // Spawn the process in a tokio task
-        let cmd_string = command.to_string();
         let out = Arc::clone(&output);
         let fin = Arc::clone(&finished);
         let code = Arc::clone(&exit_code);
@@ -105,11 +134,6 @@ impl BackgroundJobTracker {
         let group = Arc::clone(&job.group);
 
         let handle = tokio::spawn(async move {
-            let spawn = BgSpawn {
-                command: cmd_string,
-                extra_env,
-                scrub,
-            };
             run_background_command(spawn, out, fin, code, rt, job_start, group).await;
         });
 
@@ -271,6 +295,11 @@ impl BackgroundJobTracker {
         count
     }
 
+    /// One job's snapshot, as `list` renders it; `None` if no such job.
+    pub(crate) fn snapshot(&self, id: u32) -> Option<JobSnapshot> {
+        self.list().into_iter().find(|s| s.id == id)
+    }
+
     /// Check if a job ID exists.
     pub fn exists(&self, id: u32) -> bool {
         let jobs = lock_or_recover(&self.jobs);
@@ -283,6 +312,32 @@ impl BackgroundJobTracker {
         jobs.get(&id)
             .map(|j| j.finished.load(Ordering::Relaxed))
             .unwrap_or(false)
+    }
+}
+
+/// The session's one tracker (#1428): `/bg` in the REPL and the model's
+/// `bash` `run_in_background` + `bash_job` share it, so `/bg list` shows the
+/// model's jobs and every exit door stops both. Process-wide on purpose: an
+/// agent rebuild (`/model`, `/clear`) must not orphan running jobs.
+static SESSION_TRACKER: std::sync::OnceLock<BackgroundJobTracker> = std::sync::OnceLock::new();
+
+/// A handle on the session's tracker (a clone sharing the same jobs).
+pub(crate) fn session_tracker() -> BackgroundJobTracker {
+    SESSION_TRACKER
+        .get_or_init(BackgroundJobTracker::new)
+        .clone()
+}
+
+/// Stop every still-running job of the session tracker, as `/quit` does, on
+/// the exit doors that are not the REPL's (`-p`, piped, fatal exits). A
+/// session that never started a job never creates the tracker here.
+pub(crate) async fn stop_session_jobs() {
+    let Some(tracker) = SESSION_TRACKER.get() else {
+        return;
+    };
+    let stopped = tracker.stop_running().await;
+    if stopped > 0 {
+        eprintln!("{DIM}  stopped {stopped} running background job(s){RESET}");
     }
 }
 
@@ -365,6 +420,10 @@ struct BgSpawn {
     command: String,
     extra_env: Vec<(String, String)>,
     scrub: Vec<&'static str>,
+    /// Folder to run in; `None` inherits the process's (as `/bg run` always has).
+    cwd: Option<String>,
+    /// `bash -o pipefail -c` (the model's door) rather than `sh -c` (`/bg run`).
+    bash: bool,
 }
 
 async fn run_background_command(
@@ -383,7 +442,13 @@ async fn run_background_command(
     // background group that reads the terminal is stopped by SIGTTIN and
     // would sit "running" forever, so stdin is null on unix, the same pairing
     // as `StreamingBashTool` and yoagent.
-    let mut std_cmd = std::process::Command::new("sh");
+    let mut std_cmd = std::process::Command::new(if spawn.bash { "bash" } else { "sh" });
+    if spawn.bash {
+        std_cmd.arg("-o").arg("pipefail");
+    }
+    if let Some(dir) = &spawn.cwd {
+        std_cmd.current_dir(dir);
+    }
     #[cfg(unix)]
     {
         std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
@@ -565,7 +630,7 @@ fn format_elapsed(d: std::time::Duration) -> String {
 /// strips a trailing `\r`, so CRLF output undercounted the offset by one byte
 /// per line and could slice inside a multi-byte char, panicking `/bg output`
 /// (blind round 37, Day 165).
-fn tail_lines(s: &str, n: usize) -> &str {
+pub(crate) fn tail_lines(s: &str, n: usize) -> &str {
     let total = s.lines().count();
     if total <= n {
         return s;

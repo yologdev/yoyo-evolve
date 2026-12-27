@@ -31,7 +31,7 @@ use crate::prompt_budget::is_audit_enabled;
 use crate::temperature_support::effective_temperature;
 use crate::tool_wrappers::{with_session_cap, SESSION_TOOL_CALL_CAP};
 use crate::tools::{
-    build_explore_agent_tool, build_hook_registry, build_sub_agent_tool, build_tools_with_hooks,
+    build_explore_agent_tool, build_hook_registry, build_sub_agent_tool, build_tools_with_jobs,
 };
 
 /// Return the User-Agent header value for yoyo.
@@ -50,6 +50,7 @@ pub(crate) fn yoyo_user_agent() -> String {
 /// `build_explore_agent_tool`).
 pub(crate) const BUILTIN_TOOL_NAMES: &[&str] = &[
     "bash",
+    "bash_job",
     "read_file",
     "write_file",
     "edit_file",
@@ -1554,6 +1555,20 @@ impl AgentConfig {
     /// both the start-up `🔒 Disabled tools` line and `/status` read, so the
     /// two cannot disagree. It is the effective list, pairing rule included
     /// (`effective_disallowed_tools`).
+    /// The session's job tracker when the main agent may run background jobs
+    /// (#1428): both `bash` and `bash_job` must survive `--allowed-tools` and
+    /// the disallow list (`--lite`, `--restricted`, `--disallowed-tools`), or
+    /// bash would start jobs nothing can ask about. `None` hides the parameter.
+    fn background_jobs(&self) -> Option<crate::commands_bg::BackgroundJobTracker> {
+        let disabled = self.session_disabled_tools();
+        let usable = |name: &str| {
+            !tool_name_disallowed(name, &disabled)
+                && (self.allowed_tools.is_empty() || self.allowed_tools.iter().any(|t| t == name))
+        };
+        (usable("bash") && usable(crate::tools::BASH_JOB_TOOL_NAME))
+            .then(crate::commands_bg::session_tracker)
+    }
+
     pub(crate) fn session_disabled_tools(&self) -> Vec<String> {
         effective_disallowed_tools(&self.disallowed_tools)
     }
@@ -1636,7 +1651,7 @@ impl AgentConfig {
             // registry built from the same config would be two registries that
             // agree today (the "two doors, one policy, one deaf" shape).
             let hooks = build_hook_registry(is_audit_enabled(), self.shell_hooks.clone());
-            let mut tools = build_tools_with_hooks(
+            let mut tools = build_tools_with_jobs(
                 self.auto_approve,
                 &self.permissions,
                 &self.dir_restrictions,
@@ -1647,6 +1662,7 @@ impl AgentConfig {
                 },
                 &hooks,
                 self.bash_cwd.clone(),
+                self.background_jobs(),
             );
 
             // Filter to only allowed tools (--allowed-tools whitelist)
@@ -4997,7 +5013,10 @@ ceiling 128000. The provider may reject the request with a 400. Lower max_tokens
         // the first time one construction changed — the "two doors, one
         // policy, one deaf" shape.
         let build_registry = format!("build_hook_{}(", "registry");
-        let build_with = format!("build_tools_{}(", "with_hooks");
+        // Day 302 (#1428): the main agent builds through `build_tools_with_jobs`
+        // (registry + the session's job tracker); `build_tools_with_hooks` is its
+        // tracker-less twin for other callers.
+        let build_with = format!("build_tools_{}(", "with_jobs");
         assert_eq!(
             src.matches(&build_registry).count(),
             1,
@@ -5010,6 +5029,32 @@ ceiling 128000. The provider may reject the request with a 400. Lower max_tokens
             "expected exactly one registry-taking tool-list build — the \
              tool list must be built against that same registry"
         );
+    }
+
+    #[test]
+    fn background_jobs_only_when_bash_and_bash_job_both_survive() {
+        // #1428: bash may start a job only where bash_job can reach it.
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let lite = crate::cli::compute_lite_disallowed_tools();
+        let rows: &[(Vec<String>, Vec<String>, bool)] = &[
+            (vec![], vec![], true),
+            (s(&["bash_job"]), vec![], false),
+            (s(&["bash"]), vec![], false),
+            (lite, vec![], false),
+            (vec![], s(&["bash"]), false),
+            (vec![], s(&["bash", "bash_job"]), true),
+            (s(&["web_search"]), vec![], true),
+        ];
+        for (disallowed, allowed, want) in rows {
+            let mut c = test_agent_config("anthropic", "claude-opus-4-6");
+            c.disallowed_tools = disallowed.clone();
+            c.allowed_tools = allowed.clone();
+            assert_eq!(
+                c.background_jobs().is_some(),
+                *want,
+                "{disallowed:?} {allowed:?}"
+            );
+        }
     }
 
     #[test]

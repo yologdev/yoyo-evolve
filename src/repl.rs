@@ -1067,7 +1067,8 @@ pub async fn run_repl(
     let session_changes = SessionChanges::new();
     let mut turn_history = TurnHistory::new();
     let spawn_tracker = commands::SpawnTracker::new();
-    let bg_tracker = commands::BackgroundJobTracker::new();
+    // #1428: the session's tracker, shared with the model's background jobs.
+    let bg_tracker = crate::commands_bg::session_tracker();
     let mut undo_context: Option<String> = None;
     let mut checkpoint_store = commands::CheckpointStore::new();
 

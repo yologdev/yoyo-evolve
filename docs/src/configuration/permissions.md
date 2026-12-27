@@ -11,7 +11,7 @@ In the interactive REPL, yoyo by default prompts you before executing any potent
 - **`edit_file`** — modifying existing files asks for approval
 - **`rename_symbol`** — cross-file symbol renaming asks for approval
 
-Read-only tools (`read_file`, `list_files`, `search`) and the `ask_user` tool run without prompting.
+Read-only tools (`read_file`, `list_files`, `search`), the `ask_user` tool and `bash_job` (which only looks at, waits for or stops a background job the model already started through `bash`, after that command was approved) run without prompting.
 
 When a tool needs approval, you'll see something like:
 

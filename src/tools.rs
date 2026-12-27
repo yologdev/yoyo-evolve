@@ -49,6 +49,10 @@ use yoagent::SharedState;
 
 use crate::rtk::maybe_prefix_rtk;
 
+/// `bash_job` and bash's `run_in_background` branch (#1428).
+mod bg_job_tool;
+pub(crate) use bg_job_tool::BASH_JOB_TOOL_NAME;
+
 // ---------------------------------------------------------------------------
 // StreamingBashTool — real-time subprocess output via on_update and on_progress callbacks
 // ---------------------------------------------------------------------------
@@ -98,6 +102,9 @@ pub struct StreamingBashTool {
     pub scrub_vars: Vec<&'static str>,
     /// Refuse a warned command instead of running it (#1231, `warned_policy`).
     pub refuse_warned: bool,
+    /// The session's job tracker when `run_in_background` is offered (#1428,
+    /// main agent only, beside `bash_job`); `None` hides the parameter.
+    pub bg_jobs: Option<crate::commands_bg::BackgroundJobTracker>,
 }
 
 impl Default for StreamingBashTool {
@@ -115,6 +122,7 @@ impl Default for StreamingBashTool {
             progress_requires_tty: true,
             scrub_vars: Vec::new(),
             refuse_warned: false,
+            bg_jobs: None,
         }
     }
 }
@@ -325,7 +333,7 @@ impl AgentTool for StreamingBashTool {
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "command": {
@@ -338,7 +346,11 @@ impl AgentTool for StreamingBashTool {
                 }
             },
             "required": ["command"]
-        })
+        });
+        if self.bg_jobs.is_some() {
+            schema["properties"]["run_in_background"] = bg_job_tool::run_in_background_schema();
+        }
+        schema
     }
 
     async fn execute(
@@ -417,6 +429,11 @@ impl AgentTool for StreamingBashTool {
                     ));
                 }
             }
+        }
+
+        // #1428: judged above exactly as a foreground command; only the run differs.
+        if params.get("run_in_background").and_then(|v| v.as_bool()) == Some(true) {
+            return bg_job_tool::start_in_background(self, command, &params);
         }
 
         // Apply RTK prefix for supported commands
@@ -1472,10 +1489,36 @@ pub fn build_tools_with_hooks(
     hooks: &Arc<HookRegistry>,
     bash_cwd: Option<String>,
 ) -> Vec<Box<dyn AgentTool>> {
+    build_tools_with_jobs(
+        auto_approve,
+        permissions,
+        dir_restrictions,
+        max_tool_output,
+        hooks,
+        bash_cwd,
+        None,
+    )
+}
+
+/// [`build_tools_with_hooks`] plus background jobs (#1428): with a tracker,
+/// bash offers `run_in_background` and `bash_job` is pushed beside it. Only
+/// the main agent passes one (`agent_builder`), and only when neither tool is
+/// disabled, so a session that cannot ask about a job cannot start one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_tools_with_jobs(
+    auto_approve: bool,
+    permissions: &cli::PermissionConfig,
+    dir_restrictions: &cli::DirectoryRestrictions,
+    max_tool_output: usize,
+    hooks: &Arc<HookRegistry>,
+    bash_cwd: Option<String>,
+    bg_jobs: Option<crate::commands_bg::BackgroundJobTracker>,
+) -> Vec<Box<dyn AgentTool>> {
     // Shared flag: when any tool gets "always", all tools skip prompts
     let always_approved = Arc::new(AtomicBool::new(false));
 
-    let bash = build_bash_tool(auto_approve, permissions, &always_approved, bash_cwd);
+    let mut bash = build_bash_tool(auto_approve, permissions, &always_approved, bash_cwd);
+    bash.bg_jobs = bg_jobs.clone();
 
     // Build write_file and edit_file with optional confirmation prompts.
     // In auto_edit mode, file operations are auto-approved but bash still confirms.
@@ -1616,6 +1659,11 @@ pub fn build_tools_with_hooks(
         ),
         hooks,
     ));
+
+    if let Some(tracker) = bg_jobs {
+        let job_tool = Box::new(bg_job_tool::BashJobTool::new(tracker));
+        tools.push(maybe_hook(job_tool, hooks));
+    }
 
     // In lite mode (small context window), augment tool descriptions with
     // JSON format examples so small/local LLMs can produce valid tool calls.
