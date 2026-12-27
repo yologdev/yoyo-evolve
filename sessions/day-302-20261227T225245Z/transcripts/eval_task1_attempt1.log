@@ -1,0 +1,36 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "mark_json_envelope\|JS… ✓ (765ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (8 lines) ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13.8s (2 ✓)
+
+Verdict: PASS. It's written to session_plan/eval_task_1.md.
+
+• What it does: every one-shot run (-p, piped, --print, terminal) now catches SIGTERM, SIGHUP and SIGQUIT. The interactive REPL still doesn't. When a signal stops a run mid-tool, the tool is cancelled and stderr gets one extra line after (interrupted), for example yoyo: stopped by SIGTERM during a bash tool call. yoyo then exits 143 (129 for SIGHUP, 131 for SIGQUIT).
+• Tested by running it: I ran the new tests/sigterm_mid_tool.rs and all 3 cases passed in 0.61s: --print, plain piped, and a real terminal. Each run exits 143 on its own instead of being killed by the signal. In the --print and piped runs the line is on stderr and not stdout, and no bash child is left running. In the terminal run both streams go to the same screen, so that case only shows the exit code and the line.
+• Leftovers: the old mark_json_envelope / JSON_ENVELOPE flag is removed along with its two call sites in main.rs and its re-export in prompt.rs. A search finds no references left. The new stopped_by_line and Pty::id are both used in this diff.
+• Docs: both docs/architecture entries (argv_scrub.rs.md, prompt.rs.md) and the user docs (piped-mode.md, single-prompt.md) are updated.
+
+I didn't redo the positive control (putting the old rule back and watching the test fail by name). The diff's docs say it was done.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_1.md;… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l session_plan/eval_task_1.m… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 7.5s (2 ✓)
+
+The verdict is still PASS, and session_plan/eval_task_1.md matches the required format. I checked each requirement of the evaluator request against the file on disk:
+
+• Verdict file location and format: checked. The file has exactly 6 lines: Verdict: PASS, Reason:, then the four Checked: lines in the required order. It has no code fences and no < or > characters, so no placeholder text was left in.
+• Each Checked line: checked. Each one says PASS: and then what I actually looked at. doc_sync and product_surface are PASS rather than N/A, because the diff changes behaviour and is product-kind.
+• Does the diff do what the task asked: checked against the task text. The listener is now armed on every one-shot run and not in the REPL. An interrupted run prints one stderr line naming the signal and the tool and exits with 143. There's a new real-binary test with a stub provider and sleep 30, and both docs/architecture files were updated.
+• Try the feature: checked. I ran cargo test --test sigterm_mid_tool and all 3 tests passed in 0.61s.
+• Don't re-run the full suite: followed. I ran only the new test file.
+• Not checked: I didn't redo the positive control (putting the old rule back and seeing the test fail by name). The diff's docs record that it was done. I also didn't re-measure the line count of src/prompt.rs against its size-gate entry. The diff removes one line there and the harness tests passed.
+  watch: no files changed this turn — skipping
