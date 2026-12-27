@@ -31,13 +31,20 @@ const WORK_TOOLS: &[&str] = &["write_file", "edit_file", "bash", "rename_symbol"
 const MIN_TIME_LEFT_FRACTION: f64 = 0.10;
 
 /// The continuation message. Generic on purpose: nothing from any one task.
+/// #1430 added the given-material clause, #1429 the slow-rerun clause.
 pub(crate) const FINAL_CHECK_TEXT: &str =
     "Before you finish: re-read the original request itself, \
 not your notes or plan. List each checkable requirement it states (outputs and where they go, \
 formats, numeric conditions, and how the request says a value is computed or judged). Check each \
 against what is actually on disk now, using the request's own method, tool or reference where it \
-names one, not an equivalent you chose. Fix anything that fails. Then write the final message, \
-marking each requirement as checked against the request, cross-checked your own way, or not \
+names one, not an equivalent you chose. If the request is to run, port, wrap or convert something \
+it gives, that material is the specification: list each step or transformation you added that \
+neither the request nor the given files contain (being usual or scoring better is not a reason), \
+and remove it or name it in the final message as an assumption (\"added by me\"), not as a checked \
+requirement; where the material cannot settle a choice, take the option that adds nothing and say \
+so. Do not rerun a slow command whose result is already in the conversation just to see it again; \
+size any new check from how long the command took. Fix anything that fails. Then write the final \
+message, marking each requirement as checked against the request, cross-checked your own way, or not \
 checked (say why). If everything was already checked this way, say so in one line and stop.";
 
 /// Whether this stop gets the final check. Pure: every input is passed in.
@@ -405,6 +412,32 @@ mod tests {
         assert!(should_check(&continued, &stop, 0, None, true));
     }
 
+    /// #1430: a port or wrap of given material lists the steps it added as
+    /// assumptions, and an undetermined choice takes the option adding nothing.
+    #[test]
+    fn the_text_makes_added_steps_visible_as_assumptions() {
+        let t = FINAL_CHECK_TEXT;
+        assert!(t.contains("run, port, wrap or convert"), "{t}");
+        assert!(t.contains("the specification"), "{t}");
+        assert!(
+            t.contains("neither the request nor the given files contain"),
+            "{t}"
+        );
+        assert!(t.contains("an assumption (\"added by me\")"), "{t}");
+        assert!(t.contains("not as a checked requirement"), "{t}");
+        assert!(t.contains("the option that adds nothing"), "{t}");
+    }
+
+    /// #1429 candidate (4): the final check itself must not send the model
+    /// back to rerun a slow command it already has the result of.
+    #[test]
+    fn the_text_does_not_ask_for_slow_reruns() {
+        let t = FINAL_CHECK_TEXT;
+        assert!(t.contains("Do not rerun a slow command"), "{t}");
+        assert!(t.contains("already in the conversation"), "{t}");
+        assert!(t.contains("how long the command took"), "{t}");
+    }
+
     #[test]
     fn the_text_pins_both_done_when_clauses_and_names_no_task() {
         assert!(FINAL_CHECK_TEXT.contains("re-read the original request"));
@@ -412,7 +445,24 @@ mod tests {
         assert!(FINAL_CHECK_TEXT.contains("request's own method"));
         let lower = FINAL_CHECK_TEXT.to_lowercase();
         for word in [
-            "bench", "terminal", "arena", "chess", "cargo", "rust", "test",
+            "bench",
+            "terminal",
+            "arena",
+            "chess",
+            "cargo",
+            "rust",
+            "test",
+            // #1430's specimen (a ported classifier that gained an input step):
+            "image",
+            "pixel",
+            "normaliz",
+            "preprocess",
+            "accuracy",
+            "model",
+            "weights",
+            // #1429's specimen (seed sweeps on a slow evaluation script):
+            "seed",
+            "evaluat",
         ] {
             assert!(!lower.contains(word), "generic text names {word:?}");
         }

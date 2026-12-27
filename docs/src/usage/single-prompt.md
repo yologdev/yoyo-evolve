@@ -195,7 +195,14 @@ generic instruction: re-read the original request itself (not its own notes or
 plan), list each checkable requirement it states, check each one against what is
 on disk now using the request's own method, tool or reference where it names
 one, fix what fails, and end with a mark per requirement: *checked against the
-request*, *cross-checked its own way*, or *not checked* (with the reason). If it
+request*, *cross-checked its own way*, or *not checked* (with the reason). When
+the request was to run, port, wrap or convert something you gave it, the given
+material counts as the specification: any step it added that neither your
+request nor your files contain is removed or named in the final message as an
+assumption ("added by me"), and a choice the material can't settle goes to the
+option that adds nothing, said out loud. It is also told not to rerun a slow
+command whose result it already has, and to size any new check from how long
+the command took. If it
 had already checked everything that way, it says so in one line and stops. The
 second "done" is always accepted, so the check costs at most one extra model
 turn, plus whatever fixing it decides to do.
