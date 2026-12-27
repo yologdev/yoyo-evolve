@@ -1,0 +1,120 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 260,340p src/thinking_cla…
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "AnthropicCompat\|from_…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 260,340p src/thinking_cla… (10ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "AnthropicCompat\|from_… (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 925,975p src/agent_builde… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && Y=$(echo ~/.cargo/registry/src/*… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && Y=$(echo ~/.cargo/registry/src/*… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "ModelConfig::anthropic… ✓ (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "ModelConfig::anthropic… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "ModelConfig::anthropic… ✓ (16ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 24.0s (8 ✓)
+
+Write the failing test first: move the two prefixed ids into max_not_xhigh.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (31 lines) ✓ (102ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo anthropic_… ✓ (32.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 39.1s (2 ✓)
+
+Red, by name. Now the fix in anthropic_model_config:
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (32 lines) ✓ (35.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green. Writing the commit body now, then the atomic control.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (36 lines) ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (1m 7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 13s (2 ✓)
+
+Control: fails by name when neutered, passes restored. Now the docs entry.
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && wc -l docs/architecture/src/thin… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show d0f681382 -- src/thinki… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (25 lines) ✗ (2m 0s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && nohup cargo test > /tmp/t.log 2>… ✓ (2.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && until ! kill -0 17563 2>/dev/nul… ✓ (7m 20s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 9m 48s (4 ✓, 1 ✗)
+
+All 80 test suites pass, and clippy and fmt are clean. Last check for leftover markers, then commit:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git diff --stat; git diff src/ |… ✓ (27ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Fixed and committed as 7cb1f730f, with Fixes #1421. With provider = "anthropic", a vendor-prefixed Claude id now gets the same effort clamp as its bare id: xhigh goes out as high with the one-line note, and max stays max.
+
+The cause: yoagent only works out a model's effort limits when the id starts with claude-. So anthropic/claude-opus-4-6 and anthropic/claude-mythos-preview got no limits at all, and xhigh went out unchanged with no note.
+
+The fix (in src/agent_builder.rs): when building the config, if yoagent found no limits and the id has a vendor prefix, I take the part after the last /. If that part starts with claude- (any case), yoyo asks yoagent's own AnthropicCompat::for_claude_id for the limits. The id sent to the API is unchanged, and presets that already have limits aren't touched. The clamp only reads what the builder sets, so the two can't disagree.
+
+Tests:
+• The test in src/thinking_clamp.rs now expects the clamp for both prefixed ids and for Anthropic/Claude-Opus-4-6. I wrote that change first and watched it fail on anthropic/claude-opus-4-6.
+• Two new ids still go through as asked: anthropic/my-proxy-model (not a Claude id after the prefix) and anthropic/claude-mythos.
+• Control: in one command I disabled the fix, ran the test and restored the file. Disabled, the test failed on anthropic/claude-opus-4-6 (XHigh instead of High); restored, it passed. The test stops at its first failure, so I only watched that one row fail, not the others one by one.
+• Build, all 80 test suites, clippy with -D warnings and fmt --check all pass, and the diff has no NEUTERED marker.
+
+One correction to how the plan described this: only half of it was a Day-301 regression.
+• The deleted hand ladder did clamp anthropic/claude-mythos-preview, because it matched "mythos" anywhere in the id.
+• It never clamped anthropic/claude-opus-4-6, because its check for claude- at the start failed.
+
+docs/architecture/src/thinking_clamp.rs.md now marks three Day-301 claims as superseded, including "the ladder never covered these either". It also records the control command and its result.
+
+`claude-mythos`: I didn't check whether this id exists, so it's left as asked. yoagent 0.28.4 finds no version in it, and I didn't look it up in Anthropic's docs. That sentence is in both the docs entry and the commit body.
+
+Sampling parameters needed no change: yoagent already reads the part after the last / for those.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn NEUTERED src/ | cut -c1… ✓ (13ms)
+  ▶ $ sed -n 310,360p ~/.cargo/registry/src/*/yoagent-0.28.4/skills/yoagent/SKILL.md ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp src/agent_builder.rs /tmp/ab.… ✓ (38.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 50.6s (3 ✓)
+
+The mythos row fails by name too, and the tree is restored and clean. Recording this and amending the commit:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (13 lines) ✓ (40.2s)
+
+I re-checked every requirement in the task and found one gap: I had only watched one of the two moved rows fail. I fixed that and amended the commit, which is now 33daaf54b and still says Fixes #1421.
+
+• Failing test first, prefixed ids moved out of `as_asked`: done, checked against the request. The test went red on anthropic/claude-opus-4-6 before the fix.
+• Strip the prefix before working out limits, split on the last `/` with no byte indexing, wire id unchanged: done, checked against the request. It uses rsplit_once('/') in anthropic_model_config.
+• One helper so the builder and the clamp can't disagree: cross-checked my own way. There is one helper in the config builder, and the clamp reads only the limits that builder sets. There isn't a second call site because the clamp has nothing to recompute.
+• Read the yoagent skill and confirm which function works out the limits: checked against the request. The function is ModelConfig::anthropic, which calls AnthropicCompat::for_claude_id only for ids starting with claude- (yoagent 0.28.4, src/provider/model.rs). The skill's notes for 0.28.x name setting these flags as the fix for a model behind a gateway. I read the skill after writing the code; nothing in it contradicts the fix.
+• Control in one atomic command, watching the moved rows fail by name, then restoring: now done, checked against the request.
+  • First run failed on anthropic/claude-opus-4-6.
+  • A second run also removed the opus rows and failed on anthropic/claude-mythos-preview.
+  • Both runs restored the files, the tree was clean afterwards, and the commands and results are in the docs.
+  • Not watched on its own: the mixed-case row Anthropic/Claude-Opus-4-6.
+• Docs entry dated Day 302, with a superseded note on the Day-301 "didn't cover these either" claim: done, checked against the request.
+• `claude-mythos`: checked against the request. yoagent's code doesn't recognise it and I didn't look in Anthropic's docs, so it is left as asked. The required sentence is in both the docs and the commit body.
+• Build, test, clippy, fmt: all passed, checked against the request. After amending I re-ran only the thinking_clamp tests, which passed. The amend only added the second control's result to the docs and the commit body.
+• `grep -rn NEUTERED src/` is empty: checked against the request, 0 lines.
+• `Fixes #1421` only if both prefixed ids are clamped and the `claude-mythos` line is written: both conditions hold.
+  watch: no files changed this turn — skipping

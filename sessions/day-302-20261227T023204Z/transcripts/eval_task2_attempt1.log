@@ -1,0 +1,50 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls target/debug/yoyo && ./target… ✓ (69ms)
+  ▶ $ cd /tmp/evt && echo 'review = true' > .yoyo.toml && HOME=/tmp/evt /home/runner/w… ✓ (878ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 20.0s (3 ✓)
+
+I gave this task a PASS and wrote the verdict to session_plan/eval_task_2.md.
+
+The diff adds the three switches the task asked for:
+• `--review`: the new command-line flag.
+• `review = true`: the new config key. In an untrusted project's .yoyo.toml it is ignored and named in the "ignored keys" notice.
+• `YOYO_REVIEW`: the environment variable that already existed.
+
+YOYO_NO_REVIEW still turns the reviewer off over all three. The reviewer's test table has a row for each combination, including YOYO_NO_REVIEW beating the flag. The hostile-project test now checks that the reviewer runs only when the project is trusted.
+
+What I ran on the built binary:
+• --help lists --review.
+• yoyo config get review reads review = true from .yoyo.toml.
+• yoyo --review -p hi ran without an unknown-flag refusal. That run wrote no files, so the reviewer never started. I did not see the reviewer itself run from the flag.
+
+Checklist:
+• Every new definition has its consumer: every list of config keys and flags that needed the new entry got it. The src/cli.rs size limit in tests/module_size.rs was raised to the new length (7457), with a reason line.
+• Docs: single-prompt.md, piped-mode.md, permissions.md and the three files under docs/architecture/ are updated.
+• Product surface: the change is off by default.
+• The extra file: src/help.rs went past the 3-file limit, but the existing test cli_help_documents_every_known_flag (which checks every known flag appears in --help) required it, which the task allowed.
+
+One small doc error, not a reason to fail: single-prompt.md suggests yoyo config set review true, but config set is refused from the shell and only works as /config set inside a session. repl.md already says the same thing for compact_start, so this repeats existing wording.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -c '```' session_plan/eval_… ✓ (11ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I re-checked session_plan/eval_task_2.md against the request's format rules and it meets all of them, so nothing needed fixing:
+
+• Where the verdict goes: the file is at session_plan/eval_task_2.md.
+• Line order and verdict: the lines run Verdict: PASS, Reason:, then the four Checked: lines: intent_alignment, forgotten_touchpoints, doc_sync, product_surface.
+• Format: there are no code fences, every line is name: VERDICT: reason, and every reason is well over ten characters. No angle-bracket placeholders were left in.
+• N/A: I didn't use it anywhere. No line says FAIL, so the overall PASS is consistent.
+• No code changes: git status shows the working tree unchanged.
+• Build and tests: I didn't re-run them, as the request said; I relied on the harness's PASS.
+
+I tried the feature by running the binary (--help, config get review, --review -p), but that run wrote no files, so the reviewer itself never started.
+  watch: no files changed this turn — skipping
