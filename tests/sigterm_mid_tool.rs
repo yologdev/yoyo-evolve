@@ -12,10 +12,13 @@
 //! The stub's model asks `bash` to run a long sleep; once the command has
 //! demonstrably started (it touches a marker file first), the test sends
 //! SIGTERM to yoyo and reads the exit, stderr and stdout. A `--print` row
-//! (unarmed before the fix) and a plain piped row (armed before, but silent
-//! about why) are both pinned.
+//! (unarmed before the fix), a plain piped row (armed before, but silent
+//! about why) and a terminal row (unarmed before, run on a real pty) are pinned.
 
 #![cfg(unix)]
+
+#[path = "common/pty.rs"]
+mod pty;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -324,4 +327,59 @@ fn piped_text_sigterm_mid_tool_names_the_signal_and_the_tool() {
     );
     assert_stopped_by_sigterm_mid_bash(&row);
     assert!(row.stderr.contains("(interrupted)"), "{}", row.describe());
+}
+
+/// A terminal stdout (`yoyo -p` typed at a shell): unarmed before Day 302,
+/// like `--print`. stdout and stderr share the pty, so this row pins the exit
+/// and the line, not which stream carried it (the piped rows pin that).
+#[test]
+fn terminal_sigterm_mid_tool_says_so_and_exits_143() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path();
+    let home = cwd.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let marker = cwd.join("bash-started");
+    let (port, hits) = start_stub(format!("touch '{}' && sleep 30", marker.display()));
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+    let mut cmd = pty::yoyo_command();
+    cmd.args(["--provider", "anthropic", "--model", "claude-sonnet-4-5"])
+        .args(["--base-url", &base_url, "--max-turns", "4"])
+        .args(["-p", "wait a bit"])
+        .current_dir(cwd)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("ANTHROPIC_API_KEY", "dummy-test-key")
+        .env("NO_COLOR", "1");
+    let mut t = pty::Pty::spawn(cmd);
+    let deadline = Instant::now() + pty::STEP_BOUND;
+    while !marker.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "bash never started (stub POSTs: {}); screen:\n{}",
+            hits.load(Ordering::SeqCst),
+            t.screen()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    thread::sleep(Duration::from_millis(300));
+    let status = Command::new("kill")
+        .args(["-TERM", &t.id().to_string()])
+        .status()
+        .expect("run kill");
+    assert!(status.success(), "kill -TERM failed");
+    let exit = t.wait_exit(Duration::from_secs(10));
+    let screen = pty::strip_escapes(&t.raw());
+    assert_eq!(
+        exit.code(),
+        Some(143),
+        "{}; screen:\n{screen}",
+        pty::describe(exit)
+    );
+    assert!(
+        screen.contains("yoyo: stopped by SIGTERM during a bash tool call"),
+        "no stopped-by line; screen:\n{screen}"
+    );
 }

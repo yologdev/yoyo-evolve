@@ -145,6 +145,11 @@ impl Pty {
         }
     }
 
+    /// The child's pid, for a test that signals it (#1423).
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Everything the child has written so far, escape sequences included.
     pub fn raw(&self) -> String {
         String::from_utf8_lossy(&self.screen.lock().unwrap()).into_owned()
