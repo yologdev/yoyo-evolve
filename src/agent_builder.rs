@@ -1651,6 +1651,9 @@ impl AgentConfig {
             // registry built from the same config would be two registries that
             // agree today (the "two doors, one policy, one deaf" shape).
             let hooks = build_hook_registry(is_audit_enabled(), self.shell_hooks.clone());
+            // #1428: the retry prompts' timeout hint names bash_job only if it is here.
+            let background_jobs = self.background_jobs();
+            crate::bash_timeout_hint::record_main_agent_background(background_jobs.is_some());
             let mut tools = build_tools_with_jobs(
                 self.auto_approve,
                 &self.permissions,
@@ -1662,7 +1665,7 @@ impl AgentConfig {
                 },
                 &hooks,
                 self.bash_cwd.clone(),
-                self.background_jobs(),
+                background_jobs,
             );
 
             // Filter to only allowed tools (--allowed-tools whitelist)
@@ -1780,6 +1783,8 @@ impl AgentConfig {
 
             tool_schema_tokens = crate::model_limits_note::tool_schema_tokens_estimate(&tools);
             agent = agent.with_tools(tools);
+        } else {
+            crate::bash_timeout_hint::record_main_agent_background(false);
         }
 
         // Tell yoagent the context window size so its built-in compaction knows the budget.

@@ -988,10 +988,15 @@ impl AgentTool for RecoveryHintTool {
                 // Every other error — Failed, NotFound, InvalidArgs — gets the
                 // same escalating advice off the same counter.
                 let attempt = self.tracker.record_failure(&tool_name, &target);
+                // #1428: the background route is named only if this tool's
+                // schema, as the model sees it, offers `run_in_background`.
                 let hint = crate::bash_timeout_hint::recovery_hint_for(
                     &tool_name,
                     attempt,
                     &other.to_string(),
+                    crate::bash_timeout_hint::schema_offers_background(
+                        &self.inner.parameters_schema(),
+                    ),
                 );
                 let file_prefix = if attempt >= 2 && target != "_" {
                     format!(

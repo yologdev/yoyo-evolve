@@ -329,6 +329,11 @@ impl AgentTool for StreamingBashTool {
     }
 
     fn description(&self) -> &str {
+        // #1428: with a job tracker the schema offers `run_in_background` and
+        // `bash_job` is registered, so the long-job advice names that route.
+        if self.bg_jobs.is_some() {
+            return "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so start a longer job with `run_in_background: true` and check on it with the bash_job tool: `wait` with `timeout_secs` returns as soon as the job ends, `status` looks without waiting, and both show its exit code or killing signal and the end of its output. If the job already finished or failed, stop waiting and act on that. Watch for failure as well as success.";
+        }
         "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so run a longer job in the background with its output redirected to a file, then wait on a condition rather than a fixed sleep (`until <check>; do sleep 5; done`, kept under the timeout). Before waiting again, check whether the process is still alive (`kill -0 PID`) and read the end of its log: if the job already finished or failed, stop waiting and act on that. Watch for failure as well as success."
     }
 
@@ -4354,6 +4359,29 @@ mod tests {
             "{desc}"
         );
         assert!(desc.contains("failure as well as success"), "{desc}");
+        assert!(!desc.contains("bash_job"), "{desc}");
+    }
+
+    /// #1428: with a job tracker the description names the tool route, not
+    /// the shell one, and keeps the stop condition of #1362.
+    #[test]
+    fn bash_description_with_background_jobs_names_bash_job_not_kill_0() {
+        let bash = StreamingBashTool {
+            bg_jobs: Some(crate::commands_bg::BackgroundJobTracker::new()),
+            ..Default::default()
+        };
+        let desc = bash.description();
+        assert!(desc.contains("`run_in_background: true`"), "{desc}");
+        assert!(desc.contains("bash_job"), "{desc}");
+        assert!(desc.contains("exit code or killing signal"), "{desc}");
+        assert!(
+            desc.contains("if the job already finished or failed, stop waiting")
+                || desc.contains("If the job already finished or failed, stop waiting"),
+            "{desc}"
+        );
+        assert!(desc.contains("failure as well as success"), "{desc}");
+        assert!(!desc.contains("kill -0"), "{desc}");
+        assert!(!desc.contains("redirected to a file"), "{desc}");
     }
 
     #[test]

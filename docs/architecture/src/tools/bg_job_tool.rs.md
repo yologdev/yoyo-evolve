@@ -22,7 +22,7 @@ Decisions:
 Not covered (known limits):
 - If a job's main process dies while children it started keep running, the report shows what the tracker sees: the shell ended, with its status. The output gets `BG_HELD_OPEN_NOTE` if a child still holds the pipe. The surviving children are not reported or stopped. The session-end stop signals only groups of jobs still running.
 - No notification when a job ends. The model learns that through `status`/`wait`. Claude Code injects one; that is a later slice.
-- `src/bash_timeout_hint.rs` still teaches `nohup … &` after a timeout. Pointing it at `run_in_background` is the next slice of #1428.
+- ~~`src/bash_timeout_hint.rs` still teaches `nohup … &` after a timeout. Pointing it at `run_in_background` is the next slice of #1428.~~ Superseded Day 302 (14:12): the hint, and bash's own description, name `run_in_background` + `bash_job` whenever bash has a tracker; `nohup` stays only where it does not (see `docs/architecture/src/bash_timeout_hint.rs.md`).
 - No pid in the start message. The spawn happens inside the tracker's task, after `launch` has returned the id.
 - A `kill` sent in the same instant as the start can find no process yet. The job is then marked finished with no exit status, which is what the report says. A model's next turn is never that fast.
 - Windows: `kill` stops the shell only, as with `/bg`.
