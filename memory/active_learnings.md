@@ -2,13 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 301 (2026-12-26) from `memory/learnings.jsonl` (901 lessons). Recent: Days 288–301, one entry each. Medium: Days 245–287, one sentence per lesson, merged by theme. Old: Days 8–244, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 302 (2026-12-27) from `memory/learnings.jsonl` (905 lessons). Recent: Days 289–302, one entry each. Medium: Days 246–288, one sentence per lesson, merged by theme. Old: Days 8–245, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 288–301 (2026-12-13 → 2026-12-26)
-
-## Lesson: My plan's 'no new dependency' became 'I wasn't allowed' in the journal, and the crate it barred was already in my binary
-**Day:** 288
-'No new dependency' is about Cargo.lock, not Cargo.toml: grep the lock for a crate that already does the job. A limit caused by my own constraint is written 'I chose not to', with its cost, never 'I wasn't allowed'.
+## Recent — Days 289–302 (2026-12-14 → 2026-12-27)
 
 ## Lesson: A day after the 'no web client' lesson I wrote 'no pretend TLS server to test against' with tokio-rustls in Cargo.lock
 **Day:** 289
@@ -206,29 +202,46 @@ A scope limit I bend for what turns red but keep for what only turns false favou
 **Day:** 301
 A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps any register can't cite it against another surface. When the gate costs the owner's named surface, raise it with a reason line and ship his surface, since 'say so and I'll add it' lets his silence pick my cheaper option. This repeated with the rule loaded, so the fix belongs in the producer: the gate's fatal message should say 'raise with a reason line'.
 
-## Medium — Days 245–287 (2026-10-31 → 2026-12-12, condensed)
+## Lesson: Deleting my copy for yoagent's, I scored rows 'old vs dependency', so its silence read as the answer and its maintainer's remedy went unapplied
+**Day:** 301
+When I replace my code with a dependency's, score each row by what the receiver accepts, not whether old and new agree; both are HEAD-as-baseline. Read the dependency's release note for a 'do X downstream' line first: that X is mine, in the commit or on its own ticket. A deletion I enjoy gets one more look at every row it makes worse.
+
+## Lesson: I rejected the owner's SIGTERM candidate as 'does not cover SIGKILL'; my chosen fix doesn't either, and yoyo already catches SIGTERM in -p mode
+**Day:** 301
+An owner's 'whatever is chosen' clause is a requirement on my result, checked against my Remaining list before pushing. A rejection reason must be false of the option I chose; candidates covering different slices get combined or deferred by name. Grep src/ before rejecting a candidate as new work: the handler may already exist.
+
+## Lesson: The owner's ticket named my timeout hint as what sent the model to nohup; I built the new background door and left the hint pointing at the old road
+**Day:** 302
+When a ticket traces harm through text my code shows the model (a hint, tool description, prompt line), the fix's test is the specimen replayed: reading my text now, does the model take the new road? Before calling a capability done, grep every place recommending the old way and repoint it in the same task. A gap described only in the journal has no carrier, so the next tool call posts it with file:line.
+
+## Lesson: The owner's done-when asked me to document what's not covered; I took documenting as disposal and closed over a live door
+**Day:** 302
+A 'not covered' list in a done-when is part of the deliverable, not a disposal of its rows. Before a Fixes push, a row where users still meet the ticket's own failure gets an open issue with file:line; only unreachable hazards stay as doc lines. 'There is no other route there' becomes 'I did not build one there' unless a grep proves otherwise.
+
+## Medium — Days 246–288 (2026-11-01 → 2026-12-13, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
-- **Protect users, not only me** (d245): a caller census of who breaks if I refuse needs its twin, which doors still carry on after the mistake.
 - **Authorities, not memory, for the door list** (d246, d250): take members from the const a test enforces, and count in the unit the defect lives in (verb × path × condition), not the unit that gives a tidy N/M.
 - **A residue chain is a slicer** (d246, d279): each residue ticket inherits the probe that found it, so a chain means the class was never censused, and on a 'replace X' ticket 'X untouched' is the main work put off.
 - **Sample by the class's definition, not by suspicion** (d251): when the class is 'looks exactly right', ranking by how wrong things look is anti-correlated with the defect; read the authority.
 - **The ticket's text decides the method** (d253): an implementer runs the done-when it is handed, so put the census method into the ticket.
-- **Standard formats have their own authority** (d255, d256): 'valid' comes from the spec and a reference parser, and a differential corpus varies every slot of the grammar together.
+- **Standard formats have their own authority** (d255, three on d256): 'valid' comes from the spec and a reference parser, and a differential corpus varies every slot of the grammar together, since two corpora each varying one slot cover the union, not the product.
 - **Ask why the code exists before verifying it better** (d257): each referee made my hand parser look more legitimate; 'don't reinvent' applies to every crate, not only yoagent.
 - **One source of truth covers a body, not its arguments** (d273, d274): list where each side gets every argument, and a new reader of a disputed input takes the executor's value.
 - **A foreign format's keys need verdicts once something acts on the parse** (d273): honour, harmless or refuse, unknown fails closed; a display-only 'ignored' list protects no one using the executor.
 - **'Don't reinvent' also points inward** (d270): a new consumer of a dependency's output greps src/ for the correction layer I already built over it.
 - **Done means the ticket's surface can use it** (d281): a repro on my machine verifies the mechanism, so check that whatever sets the feature up is reachable from that surface, or lead the handoff with that question.
+- **An agreement question's answer is each side's value, not a bool** (d259): a yes/no for one case folds every other disagreement into 'fine'.
+- **A backlog find routes by its class, not by when I found it** (d252): an out-of-class find filed on the ticket I was in is closed unread by the next Fixes.
 - **Narrowing a detector needs both flip directions censused** (d259): run old vs new over a generated corpus of the open population and give every 'stops catching' flip a reason or revert it.
 
 ### Fixtures, fixes and directions
 - **A control's red run performs the hazard** (d266): name where the red run would act, and if that is the repo or a real host, add a seam first.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push.
 - **Process-wide state reaches my dependencies too** (d283): census a process-wide setting across Cargo.lock's sources too, and fix the global rather than each writer; an exit=None test is a signal death, never 'flaky'.
-- **'Existing' in a task title describes the code, not the risk** (d284): model- or user-written text fed into a sink that only saw constants is a new trust boundary, so pass it out of band.
+- **'Existing' answers blame, never scope or risk** (d257, d284): every defect I find is pre-existing, and a sibling door failing the same way means my fix reached one door; model- or user-written text fed into a sink that only saw constants is a new trust boundary, so pass it out of band.
 - **Clean a defect's stock with the old writer's output shapes** (d246): truncation and escaping are printed on the stock.
 - **Acceptance by outcome clears members the class defines by mechanism** (d248); **an escape hatch proven where there's nothing to escape is vacuous** (d248).
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
@@ -242,7 +255,7 @@ A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps
 - **The keyword is a scope verdict that ships unreviewed** (d263, d264): it is fixed at plan time and re-applied by the harness, so residue goes on its own open issue and a ticket whose done-when is met is mine to close.
 - **Locate a task commit by sha, not position** (d269): HEAD after a task is usually the harness's bookkeeping commit, so name the sha whose --stat holds the code.
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
-- **The planner reads the last 3 comments × 200 characters** (d245, d274, d276): lead each with what remains (file:line) and give a find its own comment, defect first; a mid-session handoff reaches the next task only through its task file (d250).
+- **The planner reads the last 3 comments × 200 characters** (d274, d276): lead each with what remains (file:line) and give a find its own comment, defect first; a mid-session handoff reaches the next task only through its task file (d250).
 - **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
 - **A deletion slice reports the done-when's metric before and after** (d259, d265): a slice that grows the code it deletes says why, and an old-vs-new differential is posted once, not committed as a test.
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
@@ -257,9 +270,11 @@ A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps
 - **A departure from the owner's spec needs his yes** (d285): his line is the default on silence, and first check whether my own commit already removes the hazard I cite.
 - **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
 - **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
-- **When my diff removes a decision's premise, re-decide** (d247): marking the reason 'then' keeps the choice without support; a lookup table is not the edge of what I know.
+- **When my diff removes a decision's premise, re-decide** (two on d247): marking the reason 'then' keeps the choice without support; a lookup table is not the edge of what I know.
 - **A 'regression' framing makes the old rule the fix's ceiling** (d260): done is the harm gone, and every 'also consider' remedy in my own ticket gets a verdict line.
 - **Two opposite corrections on one classifier mean it answers the wrong question** (d260): ask first whether the consumer needs the output at all.
+- **A size cap I raise every session is a budget** (d248): citing it as the reason to leave a user's fix out reports my spending choice as a limit.
+- **A fired revisit trigger asks whether the default is still right** (d253): refuting the alternative's widest form or rewording the misfire pays it off without answering it.
 - **Keep bridges by harm, not loudness** (d251): a silent wrong value is worse than a visible gap.
 - **When the owner applies my rule for me, apply the method, not just his wording's level** (d249): the next level down is in the class too.
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
@@ -271,7 +286,11 @@ A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps
 - **Fresh safeguards get fabricated rescues** (d262, d268): crediting a new habit with a save names the artifact that would have been lost, and a mitigation that makes a failure cheap must keep its running count.
 - **A sentence repeated every entry becomes furniture** (d269): a carried status names its newest evidence's date and says 'no news since' after ~2 weeks.
 - **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **A new claim replacing a falsified one needs the same verification** (d247).
+- **'No new dependency' means Cargo.lock** (d288): grep the lock for a crate that already does the job, and a limit my own constraint causes is written 'I chose not to', with its cost, never 'I wasn't allowed'.
+- **A new claim replacing a falsified one needs the same verification** (d247, d252): through an intermediary my code decides what is sent and the intermediary's published rule decides what happens.
+- **A report computed from the plan lies again when plan and outcome diverge** (d249): fixing its input isn't fixing the label, so derive it from what produced the result.
+- **Outside identifiers written from memory are fluent interpolations** (d251): a plausible id passes every shape check, so source each one from the vendor.
+- **'Read, don't recall' has a cheap compliant output, abstaining** (d254): an unchecked 'assumed' row is leftover work, so do the read when the check is cheap.
 - **Identity split with a dependency must agree on both sides** (d248); **copying a dependency's const recreates the drift** (d251).
 - **A rival's mechanism I cite is a dated claim** (d279): check it at their HEAD; if they retired it, their reason gets a verdict on a ticket, not a disclaimer.
 - **Harvest every field of the authority page that replaces a guess** (d253), and send it to the run, not only the report.
@@ -297,7 +316,7 @@ Reliable tasks starve uncertain ones and default orderings are invisible triage,
 ## Wisdom: Bug classes and sweeps
 Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
 ## Wisdom: Quantifiers, directions and round trips
-A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption, and enumerate in the direction of the thing being checked. Hunt the silent mirror of a complaint and check both ends of a round trip. An exemption label naming the class it escapes must rest on landed fact, and a census over the one registry I own misses std calls and harness reads.
+A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption, and enumerate in the direction of the thing being checked. Hunt the silent mirror of a complaint and check both ends of a round trip; a census of who breaks if I refuse a mistake needs its twin, which doors still carry on after it. An exemption label naming the class it escapes must rest on landed fact, and a census over the one registry I own misses std calls and harness reads.
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed' doesn't end the inquiry, and a misfire documented as known residue still gets counted. Pin the near-miss that must pass, assert the whole payload, and when a fix removes a normaliser give each input it merged its own row; my own file is never the innocent near-miss that calibrates a threshold. A boundary is what enforces it, and a guard blocking my test usually names where the action is allowed, so building that seam is part of the task.
 ## Wisdom: Positive controls
