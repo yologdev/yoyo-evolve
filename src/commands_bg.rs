@@ -625,6 +625,24 @@ fn handle_bg_run(command: &str, tracker: &BackgroundJobTracker) {
     );
 }
 
+/// How a finished job ended, in words: `done`, `exit 3`, or `killed by
+/// signal 9 (SIGKILL)` (#1428). A signal death has no exit code on Unix, so it
+/// is said as a signal rather than as the `-9` it is stored as (#878); an
+/// ordinary non-zero code renders as `exit N`, byte-identical to before.
+pub(crate) fn job_end_text(code: Option<i32>) -> String {
+    match code {
+        Some(0) => "done".to_string(),
+        Some(c) => match crate::tools::signal_of(c) {
+            Some(sig) => match crate::tools::signal_name(sig) {
+                Some(name) => format!("killed by signal {sig} ({name})"),
+                None => format!("killed by signal {sig}"),
+            },
+            None => format!("exit {}", crate::tools::describe_exit_code(c)),
+        },
+        None => "finished, no exit status recorded".to_string(),
+    }
+}
+
 fn handle_bg_list(tracker: &BackgroundJobTracker) {
     let jobs = tracker.list();
     if jobs.is_empty() {
@@ -637,13 +655,7 @@ fn handle_bg_list(tracker: &BackgroundJobTracker) {
         let status = if job.finished {
             match job.exit_code {
                 Some(0) => format!("{GREEN}✓ done{RESET}"),
-                // Name the signal when there is one (#878) — an ordinary code
-                // renders byte-identically to before.
-                Some(code) => format!(
-                    "{RED}✗ exit {}{RESET}",
-                    crate::tools::describe_exit_code(code)
-                ),
-                None => format!("{RED}✗ done{RESET}"),
+                code => format!("{RED}✗ {}{RESET}", job_end_text(code)),
             }
         } else {
             format!("{YELLOW}● running{RESET}")

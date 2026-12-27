@@ -350,3 +350,57 @@ async fn bg_stop_running_shares_one_grace_across_jobs() {
     assert_eq!(code_of(&tracker, b), Some(-libc::SIGKILL));
     assert_eq!(code_of(&tracker, done), Some(4));
 }
+
+// ---- #1428: a main process killed from outside is reported as a signal ----
+
+/// The job's main process (`exec sleep`, so the shell's own pid) is killed by
+/// someone else — not by `/bg kill` — and the tracker still says how it ended:
+/// finished, killed by signal 9, and no exit code. Before this was pinned, the
+/// state could be read as "finished" with nothing saying why.
+#[cfg(unix)]
+#[tokio::test]
+async fn bg_job_killed_from_outside_reports_the_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_path = dir.path().join("main.pid");
+    let tracker = BackgroundJobTracker::new();
+    let id = tracker.launch(&format!(
+        "echo $$ > '{}'; exec sleep 30",
+        pid_path.display()
+    ));
+    let pid = read_pid_file(&pid_path).await;
+    assert!(!tracker.is_finished(id), "anti-vacuous: must be running");
+
+    let start = std::time::Instant::now();
+    // SAFETY: plain signal send to the job's own main process.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    wait_finished(&tracker, id).await;
+    reap_leftover(pid);
+
+    assert!(tracker.is_finished(id), "the waiter must notice the death");
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "must not wait for the job's own 30s: {:?}",
+        start.elapsed()
+    );
+    let code = code_of(&tracker, id);
+    assert_eq!(code, Some(-libc::SIGKILL), "stored as the negative signal");
+    assert_eq!(crate::tools::signal_of(code.unwrap()), Some(9));
+    assert_eq!(job_end_text(code), "killed by signal 9 (SIGKILL)");
+}
+
+/// Near-misses for the wording: an ordinary code keeps `exit N`, an unnamed
+/// signal keeps its number, a clean exit is `done`, and the undetermined
+/// sentinel is not mistaken for a signal.
+#[test]
+fn job_end_text_says_signal_only_for_a_signal() {
+    assert_eq!(job_end_text(Some(0)), "done");
+    assert_eq!(job_end_text(Some(3)), "exit 3");
+    assert_eq!(job_end_text(Some(-15)), "killed by signal 15 (SIGTERM)");
+    assert_eq!(job_end_text(Some(-1)), "killed by signal 1 (SIGHUP)");
+    assert_eq!(job_end_text(Some(-37)), "killed by signal 37");
+    assert_eq!(
+        job_end_text(Some(crate::tools::EXIT_CODE_UNDETERMINED)),
+        "exit -1000"
+    );
+    assert_eq!(job_end_text(None), "finished, no exit status recorded");
+}

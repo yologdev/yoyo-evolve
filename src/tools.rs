@@ -246,13 +246,15 @@ pub(crate) fn signal_name(sig: i32) -> Option<&'static str> {
 /// `(signal)` — the *number* still says which one it was, and the fallback word
 /// is the caller's choice rather than [`signal_name`] inventing a name.
 pub(crate) fn describe_exit_code(exit_code: i32) -> String {
-    if (-MAX_SIGNAL..0).contains(&exit_code) {
-        let sig = -exit_code;
-        let sig_name = signal_name(sig).unwrap_or("signal");
-        format!("{exit_code} ({sig_name})")
-    } else {
-        format!("{exit_code}")
+    match signal_of(exit_code) {
+        Some(sig) => format!("{exit_code} ({})", signal_name(sig).unwrap_or("signal")),
+        None => format!("{exit_code}"),
     }
+}
+
+/// The signal an [`exit_code_of`] value says the process died of, or `None` for an exit code (#1428).
+pub(crate) fn signal_of(exit_code: i32) -> Option<i32> {
+    (-MAX_SIGNAL..0).contains(&exit_code).then_some(-exit_code)
 }
 
 /// Commands that use a *specific* non-zero exit as a result, not an error.
@@ -470,11 +472,13 @@ impl AgentTool for StreamingBashTool {
         // If this future is dropped mid-run, don't leave `bash` behind either.
         cmd.kill_on_drop(true);
 
-        let timeout = if let Some(t) = params.get("timeout").and_then(|v| v.as_u64()) {
-            Duration::from_secs(t.clamp(1, BASH_TIMEOUT_MAX_SECS))
-        } else {
-            self.timeout
+        let asked = params.get("timeout").and_then(|v| v.as_u64());
+        let timeout = match asked {
+            Some(t) => Duration::from_secs(t.clamp(1, BASH_TIMEOUT_MAX_SECS)),
+            None => self.timeout,
         };
+        // #1428: a cut timeout is said, never silent; `None` under the limit.
+        let over_limit = asked.and_then(over_limit_timeout_note);
         let max_bytes = self.max_output_bytes;
         let update_interval = self.update_interval;
         let lines_per_update = self.lines_per_update;
@@ -598,7 +602,8 @@ impl AgentTool for StreamingBashTool {
                     let _ = reader_handle.await;
                 }
                 let partial = accumulated.lock().await.render(); // already capped by the reader
-                return Err(ToolError::Failed(timed_out_message(timeout.as_secs(), &partial)));
+                let msg = timed_out_error(timeout.as_secs(), &partial, over_limit.as_deref());
+                return Err(ToolError::Failed(msg));
             }
             status = child.wait() => {
                 // Finished on its own: whatever it deliberately left running
@@ -647,7 +652,10 @@ impl AgentTool for StreamingBashTool {
             Some(note) => format!("{exit_line} ({note} - not an error)"),
             None => exit_line,
         };
-        let formatted = format!("{exit_line}\n{output}");
+        let formatted = match &over_limit {
+            Some(note) => format!("{note}\n{exit_line}\n{output}"),
+            None => format!("{exit_line}\n{output}"),
+        };
 
         Ok(TR {
             content: vec![Content::Text { text: formatted }],
@@ -662,6 +670,30 @@ impl AgentTool for StreamingBashTool {
 pub(crate) const TIMED_OUT_PREFIX: &str = "Command timed out after ";
 /// The most seconds a bash call may run: a larger `timeout` is clamped to it.
 pub(crate) const BASH_TIMEOUT_MAX_SECS: u64 = 600;
+
+/// The line a bash result carries when the asked `timeout` was above
+/// [`BASH_TIMEOUT_MAX_SECS`] and the command ran with the limit (#1428), or
+/// `None` at or under it. Run-and-say, not refuse: a refusal would fail a
+/// command that finishes well inside the limit. Tests: tools_bash_timeout_tests.rs.
+pub(crate) fn over_limit_timeout_note(asked: u64) -> Option<String> {
+    (asked > BASH_TIMEOUT_MAX_SECS).then(|| {
+        format!(
+            "note: timeout {asked} s was above the {BASH_TIMEOUT_MAX_SECS} s limit; \
+             this command ran with {BASH_TIMEOUT_MAX_SECS} s."
+        )
+    })
+}
+
+/// [`timed_out_message`] with the over-limit note on its own last line, so
+/// the error names the asked and the applied value; the first line still
+/// starts with [`TIMED_OUT_PREFIX`] for `bash_timeout_hint` (#1428).
+pub(crate) fn timed_out_error(secs: u64, partial: &str, over_limit: Option<&str>) -> String {
+    let msg = timed_out_message(secs, partial);
+    match over_limit {
+        Some(note) => format!("{msg}\n{note}"),
+        None => msg,
+    }
+}
 
 /// A bash timeout's error, with what the command printed so far (yoagent 0.25.15's wording); an empty
 /// partial keeps the bare old string. Still an error, so the timeout stays loud. Tests: tools_bash_timeout_tests.rs.

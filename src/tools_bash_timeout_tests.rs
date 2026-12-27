@@ -5,7 +5,10 @@
 //! Split out of `src/tools.rs` for the module-size gate.
 #![cfg(unix)]
 
-use crate::tools::{timed_out_message, StreamingBashTool};
+use crate::tools::{
+    over_limit_timeout_note, timed_out_error, timed_out_message, StreamingBashTool,
+    BASH_TIMEOUT_MAX_SECS,
+};
 use std::time::Duration;
 use yoagent::types::{AgentTool, Content};
 
@@ -101,4 +104,74 @@ fn timed_out_message_table() {
         timed_out_message(1, "✓ done"),
         "Command timed out after 1s. Output so far:\n✓ done"
     );
+}
+
+// ---- #1428: a timeout above the limit is said, not cut silently ----
+
+async fn result_text(params: serde_json::Value) -> String {
+    let r = StreamingBashTool::default()
+        .execute(params, ctx())
+        .await
+        .expect("a fast command succeeds");
+    match &r.content[0] {
+        Content::Text { text } => text.clone(),
+        other => panic!("expected text, got {other:?}"),
+    }
+}
+
+#[test]
+fn over_limit_note_names_the_asked_and_the_applied_value() {
+    assert_eq!(
+        BASH_TIMEOUT_MAX_SECS, 600,
+        "the rows below are written for 600"
+    );
+    assert_eq!(
+        over_limit_timeout_note(1800).as_deref(),
+        Some("note: timeout 1800 s was above the 600 s limit; this command ran with 600 s.")
+    );
+    assert!(over_limit_timeout_note(601).is_some(), "one over is over");
+    // At or under the limit: nothing is said, because nothing was cut.
+    for asked in [0, 1, 30, 599, 600] {
+        assert_eq!(over_limit_timeout_note(asked), None, "asked {asked}");
+    }
+}
+
+#[tokio::test]
+async fn bash_result_says_when_its_timeout_was_cut() {
+    let text = result_text(serde_json::json!({"command": "echo ran", "timeout": 1800})).await;
+    assert!(
+        text.starts_with(
+            "note: timeout 1800 s was above the 600 s limit; this command ran with 600 s.\nExit code: 0\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("ran"), "the command still ran: {text}");
+}
+
+/// Under the limit the result is byte-identical to before #1428.
+#[tokio::test]
+async fn bash_result_under_the_limit_is_unchanged() {
+    for params in [
+        serde_json::json!({"command": "echo ran", "timeout": 30}),
+        serde_json::json!({"command": "echo ran", "timeout": 600}),
+        serde_json::json!({"command": "echo ran"}),
+    ] {
+        let text = result_text(params.clone()).await;
+        assert_eq!(text, "Exit code: 0\nran", "{params}");
+    }
+}
+
+#[test]
+fn timed_out_error_names_both_values_and_keeps_the_hint_parseable() {
+    let note = over_limit_timeout_note(2400);
+    let err = timed_out_error(600, "epoch 3/40", note.as_deref());
+    assert_eq!(
+        err,
+        "Command timed out after 600s. Output so far:\nepoch 3/40\n\
+         note: timeout 2400 s was above the 600 s limit; this command ran with 600 s."
+    );
+    // The recovery hint still recognises it as a timeout at 600s.
+    assert_eq!(crate::bash_timeout_hint::timed_out_secs(&err), Some(600));
+    // No note: exactly the old message.
+    assert_eq!(timed_out_error(5, "", None), timed_out_message(5, ""));
 }
