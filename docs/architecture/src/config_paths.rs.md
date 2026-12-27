@@ -18,3 +18,5 @@ Now all three call `config_paths::trust_grant_list()`: each `project_trust_grant
 **Test:** `every_trust_grant_list_names_every_trust_prompt_row` (config_paths_tests.rs) builds its fixture from the per-key trust census's `Gated` samples, not from `EVERY_GATED_KEY`, so a newly gated key missing from the const fails it by name on all three surfaces. Positive control: filtering the auto_watch row out of `trust_grant_list` (marker NEUTERED) failed it with three `omits auto_watch` lines; restored, green.
 
 **Not changed:** `trust_changed_on_cd_message` (cli.rs) keeps its hand-written list, because it says which grants `/cd` does *not* load, a different claim from "these are live".
+
+**Day 302 (#1414): `review` is `NeedsTrust`.** New `PROJECT_KEY_VERDICTS` row (it starts a second agent run on the user's money after each `-p`/piped answer), a `project_trust_grants` row keyed on `config_flag(&parsed, "review", false)` (so `review = false` asks nothing), and `review = true` in `EVERY_GATED_KEY`. `tests/hostile_project_trust.rs` observes it through the reviewer's stderr note. See `docs/architecture/src/agent_builder.rs.md`, Day 302.

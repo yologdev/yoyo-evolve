@@ -804,6 +804,7 @@ pub(crate) const KNOWN_FLAGS: &[&str] = &[
     "-y",
     "--continue",
     "--continue-strict",
+    "--review",
     "--save-session",
     "-c",
     "--fallback",
@@ -2747,6 +2748,10 @@ directory ({e}); this run is trusted, later runs will not be."
 
     let continue_strict = has_option(args, &["--continue-strict"]);
     let continue_session = continue_strict || has_option(args, &["--continue", "-c"]);
+    if has_option(args, &["--review"]) || crate::config::config_flag(&file_config, "review", false)
+    {
+        crate::agent_builder::review::record_asked(); // #1414
+    }
 
     let max_tokens = parse_numeric_flag::<u32>(args, "--max-tokens", &file_config, "max_tokens");
 

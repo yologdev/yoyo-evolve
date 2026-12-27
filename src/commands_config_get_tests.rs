@@ -395,6 +395,7 @@ fn run_reading_census_over_every_settable_key() {
         ("continue_on_silence", "on", as_("true")),
         ("wait_for_reset", "0", as_("false")),
         ("retry_after_partial", "True", Unset),
+        ("review", "yes", as_("true")),
         ("hints", "false", AsWritten),
         ("lite", "true", AsWritten),
         ("no_bell", "yes", as_("true")),

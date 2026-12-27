@@ -235,9 +235,15 @@ auto-continue re-prompt (on by default; `auto_continue = false` turns it off):
 
 ## An independent review before "done" (opt-in)
 
-**Off unless you ask for it.** Set `YOYO_REVIEW=1` (or `true`/`yes`) to turn it on
-for a run: `YOYO_REVIEW=1 yoyo -p …`. `YOYO_NO_REVIEW=1` forces it off and wins
-over `YOYO_REVIEW`. The final check above is separate: it stays on by default and
+**Off unless you ask for it.** Any one of three switches turns it on:
+
+- `--review` on the command line: `yoyo --review -p …`;
+- `review = true` in `.yoyo.toml` (or `yoyo config set review true`). A
+  project's own `.yoyo.toml` is not read for this key until you trust the
+  directory (`--trust-project`), because it spends your tokens;
+- the environment variable `YOYO_REVIEW=1` (or `true`/`yes`): `YOYO_REVIEW=1 yoyo -p …`.
+
+`YOYO_NO_REVIEW=1` (any non-empty value) forces it off and wins over all three. The final check above is separate: it stays on by default and
 costs at most one extra turn.
 
 **What it costs.** The review is a second, read-only agent run on top of yours. On
@@ -246,7 +252,7 @@ the review against $0.0179 for the task). It is bounded by 40 turns, 1M tokens a
 a time bound (5 minutes, or half of what is left of `--time-budget`). Its tokens and
 cost are in your totals (below), including when it is cut short by that bound.
 
-With `YOYO_REVIEW` set, the same `-p` or piped run gets one review after the final
+With the review on, the same `-p` or piped run gets one review after the final
 check, by a second reader that did not do the work. yoyo starts a fresh read-only sub-agent (the
 `explore_agent` kind: it can run commands and read files, but has no
 write, edit or rename tool) and gives it **only**:
@@ -272,8 +278,9 @@ final-check round, or at the first "done" when the final check is off or did not
 apply. It is skipped in the same cases as the final check (interactive session,
 no writing, editing or running, a reply cut at the output limit), and also when:
 
-- `YOYO_REVIEW` is not set to `1`/`true`/`yes`, or `YOYO_NO_REVIEW` is set to any
-  non-empty value; both are independent of `YOYO_NO_FINAL_CHECK`;
+- none of `--review`, `review = true` or `YOYO_REVIEW=1`/`true`/`yes` asked for
+  it, or `YOYO_NO_REVIEW` is set to any non-empty value; all are independent of
+  `YOYO_NO_FINAL_CHECK`;
 - `--time-budget` is set and 25% or less of it is left (stderr:
   `review skipped: N% of the time budget left`). Otherwise the reviewer gets at
   most half of the time left (5 minutes without `--time-budget`). yoyo stops it

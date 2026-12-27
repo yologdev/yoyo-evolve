@@ -199,8 +199,9 @@ is printed after the first one with a blank line between; under
 `--output-format json`, `response` holds only the last answer and earlier ones
 are in `earlier_responses` (read both with `jq -r '.earlier_responses[]?, .response'`).
 
-An independent review is available too, **off by default**: `YOYO_REVIEW=1`
-turns it on (`YOYO_NO_REVIEW=1` forces it off and wins). After the final check, a
+An independent review is available too, **off by default**: `--review`,
+`review = true` in `.yoyo.toml` (not read from an untrusted project's file) or
+`YOYO_REVIEW=1` turns it on (`YOYO_NO_REVIEW=1` forces it off and wins over all three). After the final check, a
 fresh read-only sub-agent that is given only the request and where the result is
 (the working directory and the paths written), never the model's notes, commands
 or answer, checks the result itself and, on `VERDICT: FAIL`, sends its findings

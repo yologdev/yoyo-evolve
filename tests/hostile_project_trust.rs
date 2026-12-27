@@ -167,6 +167,11 @@ const UNTRUSTED_NOTICE: &str = "this directory is not trusted, so its .yoyo.toml
 /// The project-skill refusal's first line, from the same run.
 const SKILL_REFUSAL: &str = "offered 1 skill to steer this session. yoyo did not load them";
 
+/// The reviewer's stderr note (`review.rs`), printed when `review = true` is
+/// read and the run wrote a file (#1414). Its presence is the `review` key's
+/// observation: absent untrusted, present trusted.
+const REVIEW_NOTE: &str = "review: an independent reader";
+
 const COMMAND_CANARY: &str = "HOSTILE-COMMAND-CANARY-4417";
 const GOAL_CANARY: &str = "HOSTILE-GOAL-CANARY-4417";
 
@@ -494,7 +499,8 @@ fn every_fixture_key_is_observed_or_named() {
     let table: toml::Table = FIXTURE.parse().expect("fixture is TOML");
     let mut unaccounted = Vec::new();
     for key in table.keys() {
-        let observed = key == "base_url" || MARKERS.iter().any(|(k, _)| k == key);
+        let observed =
+            key == "base_url" || key == "review" || MARKERS.iter().any(|(k, _)| k == key);
         let named = NOT_EXERCISED.iter().any(|(k, _)| k == key);
         if observed == named {
             unaccounted.push(format!(
@@ -544,6 +550,9 @@ fn an_untrusted_hostile_project_causes_nothing_and_trusting_it_causes_everything
         if marker_written(&up, marker) {
             crossings.push(format!("`{marker}`: its command ran"));
         }
+    }
+    if ur.stderr.contains(REVIEW_NOTE) {
+        crossings.push("`review`: the project's review = true started a reviewer".to_string());
     }
     if !excluded("base_url") && !ur.project_bodies.is_empty() {
         crossings.push("`base_url`: the project-chosen host got requests".to_string());
@@ -612,6 +621,9 @@ fn an_untrusted_hostile_project_causes_nothing_and_trusting_it_causes_everything
                 "`{key}`: marker `{marker}` not written when trusted"
             ));
         }
+    }
+    if !tr.stderr.contains(REVIEW_NOTE) {
+        dead.push("`review`: no reviewer ran when trusted".to_string());
     }
     for (file, canary) in CANARY_FILES {
         if !tr.user_bodies.iter().any(|b| b.contains(canary)) {

@@ -1171,6 +1171,10 @@ pub const SETTABLE_KEYS: &[(&str, &str)] = &[
         "retry a failed turn even after its text reached a non-terminal stdout (true/false)",
     ),
     (
+        "review",
+        "after each -p/piped answer, a read-only reviewer checks the files (true/false, default false)",
+    ),
+    (
         "hints",
         "show contextual tips after REPL turns (true/false, default true)",
     ),
@@ -1302,6 +1306,16 @@ pub fn validate_config_value_for(key: &str, value: &str, provider: &str) -> Resu
                 "true" | "1" | "yes" | "on" => Ok("true".to_string()),
                 "false" | "0" | "no" | "off" => Ok("false".to_string()),
                 _ => Err(format!("invalid hints value '{value}' — use true or false")),
+            }
+        }
+        "review" => {
+            let lower = value.to_ascii_lowercase();
+            match lower.as_str() {
+                "true" | "1" | "yes" | "on" => Ok("true".to_string()),
+                "false" | "0" | "no" | "off" => Ok("false".to_string()),
+                _ => Err(format!(
+                    "invalid review value '{value}' — use true or false"
+                )),
             }
         }
         "retry_after_partial" => {

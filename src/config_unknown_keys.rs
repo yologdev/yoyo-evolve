@@ -62,6 +62,7 @@ pub(crate) const TOP_LEVEL_KEYS: &[&str] = &[
     "provider",
     "quiet",
     "retry_after_partial",
+    "review",
     "sub_agent_model",
     "system_file",
     "system_prompt",

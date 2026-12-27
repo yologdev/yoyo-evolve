@@ -374,6 +374,10 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
+        "  --review          After a -p or piped run's work, a read-only reviewer checks the files (off by default; also review = true, YOYO_REVIEW=1; YOYO_NO_REVIEW=1 wins)"
+    );
+    let _ = writeln!(
+        s,
         "  --fallback <prov> Fallback provider if primary fails (e.g. --fallback google)"
     );
     let _ = writeln!(

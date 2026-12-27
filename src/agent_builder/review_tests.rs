@@ -320,23 +320,39 @@ fn gate_table() {
 }
 
 /// #1412: off unless asked; `YOYO_NO_REVIEW` wins over `YOYO_REVIEW`.
+/// #1414: `--review` / `review = true` (the `asked` bit) is a third way on,
+/// and `YOYO_NO_REVIEW` beats it too.
 #[test]
 fn the_review_is_opt_in_and_the_off_switch_wins() {
-    let rows: &[(Option<&str>, Option<&str>, bool)] = &[
-        (None, None, false),
-        (Some(""), None, false),
-        (Some("0"), None, false),
-        (Some("false"), None, false),
-        (Some("no"), None, false),
-        (Some("1"), None, true),
-        (Some("true"), None, true),
-        (Some(" YES "), None, true),
-        (Some("TRUE"), Some(""), true),
-        (Some("1"), Some("1"), false),
-        (None, Some("1"), false),
+    let rows: &[(bool, Option<&str>, Option<&str>, bool)] = &[
+        (false, None, None, false),
+        (false, Some(""), None, false),
+        (false, Some("0"), None, false),
+        (false, Some("false"), None, false),
+        (false, Some("no"), None, false),
+        (false, Some("1"), None, true),
+        (false, Some("true"), None, true),
+        (false, Some(" YES "), None, true),
+        (false, Some("TRUE"), Some(""), true),
+        (false, Some("1"), Some("1"), false),
+        (false, None, Some("1"), false),
+        // The flag or config key alone turns it on.
+        (true, None, None, true),
+        (true, Some(""), Some(""), true),
+        // A falsy YOYO_REVIEW does not turn off what the flag asked for.
+        (true, Some("0"), None, true),
+        // Both ways on: still on.
+        (true, Some("1"), None, true),
+        // The off switch beats the flag, alone and with the env var.
+        (true, None, Some("1"), false),
+        (true, Some("yes"), Some("1"), false),
     ];
-    for &(enable, disable, want) in rows {
-        assert_eq!(switched_on(enable, disable), want, "{enable:?} {disable:?}");
+    for &(asked, enable, disable, want) in rows {
+        assert_eq!(
+            switched_on(asked, enable, disable),
+            want,
+            "{asked} {enable:?} {disable:?}"
+        );
     }
 }
 

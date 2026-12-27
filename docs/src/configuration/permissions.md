@@ -614,7 +614,8 @@ These keys are honoured:
 
 **Every other key is ignored until you trust the folder**, including `provider`, `model`,
 `sub_agent_model`, `api_key`, `fallback`, `base_url`, `mcp`, `[mcp_servers]`, hooks,
-`[permissions] allow`, `notify_command`, `notify_osc`, `auto_watch`, `auto_edit`, `auto_commit` and
+`[permissions] allow`, `notify_command`, `notify_osc`, `auto_watch`, `auto_edit`, `auto_commit`,
+`review` (a second agent run after each `-p` or piped answer, at your cost) and
 `compact_start` (a repo you just cloned should not decide what you are shown at start-up, or
 send escape sequences your terminal may not understand). A
 project choosing the provider, key, fallback or endpoint would choose where your conversation

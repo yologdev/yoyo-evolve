@@ -167,7 +167,8 @@ pub(crate) fn run_reading(key: &str, value: &str, provider: &str) -> Option<RunR
         | "notify_osc"
         | "quiet"
         | "no_color"
-        | "compact_start" => {
+        | "compact_start"
+        | "review" => {
             let used = config_flag(&one, key, false);
             if used != config_flag(&one, key, true) {
                 Unset

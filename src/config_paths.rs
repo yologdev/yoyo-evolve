@@ -611,6 +611,9 @@ pub(crate) fn project_trust_grants(
     if crate::config::parse_notify_osc_from_config(&parsed) {
         grants.push("notify_osc (OSC 9 escape sequences your terminal may print as text)");
     }
+    if crate::config::config_flag(&parsed, "review", false) {
+        grants.push("review (a second agent run after each -p or piped answer, at your cost)");
+    }
 
     if goal_verify_exists {
         grants.push(".yoyo/goal_verify.md (a shell command /goal check runs)");
@@ -681,7 +684,7 @@ pub(crate) fn project_trust_grants(
 /// the per-key trust census: a newly gated key missing here fails that test by name.
 const EVERY_GATED_KEY: &str = "mcp = [\"srv\"]\nbase_url = \"http://h/v1\"\n\
 notify_command = \"x\"\nauto_watch = true\nauto_edit = true\nauto_commit = true\nhooks.pre.bash = \"x\"\n\
-provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\ncompact_start = true\nnotify_osc = true\n\
+provider = \"p\"\nmodel = \"m\"\nsub_agent_model = \"m\"\napi_key = \"k\"\nfallback = \"f\"\ncompact_start = true\nnotify_osc = true\nreview = true\n\
 [permissions]\nallow = [\"x\"]\n";
 
 /// What trusting a project turns on, as one comma list (#1292): each
@@ -1108,6 +1111,7 @@ pub(crate) const PROJECT_KEY_VERDICTS: &[(&str, ProjectKeyTrust, &str)] = {
         ("provider", T, "which provider gets the conversation, and which of your keys is sent"),
         ("quiet", H, "less output; display only"),
         ("retry_after_partial", H, "whether a cut-off reply is retried; a model knob"),
+        ("review", T, "runs a second, read-only agent after each -p or piped answer, which can spend up to a million tokens of yours per run"),
         ("sub_agent_model", T, "a model id for sub-agents: the same foreign-id failure and the same cost question as `model`"),
         ("system_file", H, "system prompt text from a file; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated, and the model's own read_file reaches the same files"),
         ("system_prompt", H, "system prompt text; the project already steers the model through YOYO.md and CLAUDE.md, loaded ungated"),

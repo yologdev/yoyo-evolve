@@ -34,9 +34,10 @@
 //! tool, and time allows: skipped when 25% or less of `--time-budget` is left,
 //! and the child gets at most half of what is left.
 //!
-//! **Opt-in since #1412.** It runs only when [`ENABLE_ENV`] (`YOYO_REVIEW`) is
-//! `1`/`true`/`yes`; [`DISABLE_ENV`] (`YOYO_NO_REVIEW`) still forces it off and
-//! wins over it ([`switched_on`]). The owner's 100-attempt measurement: 85 PASS,
+//! **Opt-in since #1412.** It runs only when `--review` is passed, `review = true`
+//! is read from config (#1414; ignored from an untrusted project), or
+//! [`ENABLE_ENV`] (`YOYO_REVIEW`) is `1`/`true`/`yes`; [`DISABLE_ENV`]
+//! (`YOYO_NO_REVIEW`) still forces it off and wins over all three ([`switched_on`]). The owner's 100-attempt measurement: 85 PASS,
 //! 0 FAIL, 13 no verdict (8 at the 1M-token cap, 5 at 300 s), so on for everyone
 //! charged every script for a second agent run that changed no outcome. The
 //! final check is not affected and stays on by default.
@@ -74,10 +75,11 @@ use crate::format::{DIM, RESET};
 pub(crate) const EXTENSION_NAME: &str = "review";
 
 /// The env var that turns the review off for a run (any non-empty value).
-/// Wins over [`ENABLE_ENV`].
+/// Wins over [`ENABLE_ENV`], `--review` and `review = true`.
 pub(crate) const DISABLE_ENV: &str = "YOYO_NO_REVIEW";
 
-/// The env var that turns the review on (#1412: off by default).
+/// The env var that turns the review on (#1412: off by default); `--review`
+/// and `review = true` are the other two ways (#1414).
 pub(crate) const ENABLE_ENV: &str = "YOYO_REVIEW";
 
 /// The child's duration bound when the run has no `--time-budget`: yoagent's
@@ -352,12 +354,25 @@ pub(crate) fn gate(
     }
 }
 
-/// Whether the switches turn the review on: [`ENABLE_ENV`] is `1`, `true` or
-/// `yes` (any case, surrounding space ignored), and [`DISABLE_ENV`] is unset
-/// or empty. Pure: the values are passed in.
-pub(crate) fn switched_on(enable: Option<&str>, disable: Option<&str>) -> bool {
-    let asked = enable
-        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+/// `--review` or a read `review = true` (#1414). `cli.rs` records it at
+/// startup, after the project-trust view, so an untrusted project's
+/// `review = true` never reaches it.
+static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called by `cli.rs` when `--review` is passed or `review = true` is read.
+pub(crate) fn record_asked() {
+    ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the switches turn the review on: `asked` (`--review` or
+/// `review = true`), or [`ENABLE_ENV`] is `1`, `true` or `yes` (any case,
+/// surrounding space ignored); and [`DISABLE_ENV`] is unset or empty, since
+/// it beats all three. Pure: the values are passed in.
+pub(crate) fn switched_on(asked: bool, enable: Option<&str>, disable: Option<&str>) -> bool {
+    let asked = asked
+        || enable.is_some_and(|v| {
+            matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+        });
     asked && disable.is_none_or(|v| v.is_empty())
 }
 
@@ -366,6 +381,7 @@ pub(crate) fn switched_on(enable: Option<&str>, disable: Option<&str>) -> bool {
 fn enabled_now() -> bool {
     crate::prompt::interrupt::is_single_shot()
         && switched_on(
+            ASKED.load(std::sync::atomic::Ordering::Relaxed),
             std::env::var(ENABLE_ENV).ok().as_deref(),
             std::env::var(DISABLE_ENV).ok().as_deref(),
         )
@@ -473,7 +489,12 @@ impl ReviewHooks {
         let task = reviewer_task(&original_request(stop.messages), &input);
         note(&format!(
             "review: an independent reader, given only the request and the files, is checking \
-             the result (on because {ENABLE_ENV} is set)"
+             the result (on because {why}; {DISABLE_ENV}=1 turns it off)",
+            why = if ASKED.load(std::sync::atomic::Ordering::Relaxed) {
+                "--review or review = true asked for it"
+            } else {
+                "YOYO_REVIEW is set"
+            }
         ));
         let before = (self.ext.git_state)();
         // The bound is the child's own (yoagent stops it and returns its
