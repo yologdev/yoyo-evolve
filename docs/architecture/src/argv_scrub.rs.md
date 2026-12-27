@@ -56,6 +56,11 @@ refusals, and the `/proc/self/stat` field count (including against the test proc
   `pkill -f yoyo`, or kills by a word in another argument (a model id, a path), still kills yoyo.
 - The window between `exec` and the scrub (argument parsing, config loading: milliseconds) is open.
 - SIGKILL cannot be caught, so when yoyo is killed anyway it still dies with no word.
+  **Day 302 (#1423):** the SIGTERM half is now closed. A `pkill yoyo` / `pkill -f <model id>` that
+  still matches (SIGTERM by default) ends every single-shot run, `--print` and a terminal stdout
+  included, with the in-flight tool cancelled, `yoyo: stopped by SIGTERM during a bash tool call`
+  on stderr and exit 143 (`src/prompt/sigterm.rs`, pinned by `tests/sigterm_mid_tool.rs`).
+  SIGKILL is still silent.
 - `/proc/<pid>/environ` and `/proc/<pid>/cmdline` of yoyo's *children* are unaffected; the bash
   tool's own `bash -c "<command>"` still carries the model's command, and `pkill -f` run from the
   bash tool matches its own `bash -c` parent (the model kills its own command, not yoyo).
@@ -69,3 +74,7 @@ refusals, and the `/proc/self/stat` field count (including against the test proc
   to `/proc/<pid>/environ`, readable by the same uid.
 - (d) A SIGTERM handler that prints a note: does not cover SIGKILL, the specimen's signal. Possible
   follow-up for the `pkill` (SIGTERM) default.
+  **Superseded claim, recorded rather than erased (Day 302, #1423):** (d) was rejected because "it
+  does not cover SIGKILL", but the scrub chosen instead does not cover SIGKILL either, and yoyo
+  already caught SIGTERM in most `-p` runs. It was built as the follow-up: the watcher is armed on
+  every single-shot turn and names the signal and the tool on stderr, exit 143.

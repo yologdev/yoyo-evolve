@@ -177,6 +177,17 @@ pub(super) fn finish_interrupted_turn(
     let single = is_single_shot();
     let note = interrupt_note(single);
     if single {
+        let mut note = note;
+        // #1423: a signal from outside (pkill, timeout) is named, with the
+        // tool calls it cut short; Ctrl+C and --time-budget are not signals here.
+        if let Some(code) = super::sigterm::terminated_exit_code() {
+            let tools: Vec<&str> = state
+                .audit_inflight
+                .values()
+                .map(|(n, _)| n.as_str())
+                .collect();
+            note.push_str(&super::sigterm::stopped_by_line(code, &tools));
+        }
         let _ = std::io::stderr().write_all(note.as_bytes());
     } else {
         super::write_chrome(&note);

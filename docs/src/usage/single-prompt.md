@@ -107,6 +107,13 @@ still prints the envelope, with `"is_error": true` and the partial reply in `res
 With `--output-format stream-json`, the same signals end the event stream on yoagent's
 `agentEnd` (last assistant message `"stopReason": "aborted"`) and print `(interrupted)` on stderr.
 
+SIGTERM (what `timeout` and a bare `pkill` send), SIGHUP and SIGQUIT are caught in every `-p`
+run, `--print` and a terminal stdout included: the turn stops, any running tool call is
+cancelled, stderr says `(interrupted)` and then one line naming the signal and the tool,
+e.g. `yoyo: stopped by SIGTERM during a bash tool call`, and yoyo exits **143** (129 for
+SIGHUP, 131 for SIGQUIT). Nothing is added to stdout. In a `-p` run SIGQUIT therefore does
+not dump core. SIGKILL cannot be caught: it still ends the run at once, with no word.
+
 ## Exit codes
 
 | Code | Meaning |

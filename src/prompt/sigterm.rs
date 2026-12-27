@@ -17,7 +17,9 @@
 //!   A single-shot stream-json run registers it too (#1221, Day 267: before,
 //!   its NDJSON stopped mid-turn with nothing on stderr; now it aborts, drains
 //!   yoagent's own `agentEnd` and notes the interrupt, see [`Drain`]).
-//!   TTY, REPL and `--print` never register it and still die by default, and
+//!   Day 302 (#1423): every single-shot turn registers it, `--print` and a
+//!   terminal stdout included (superseded: "TTY, REPL and `--print` never
+//!   register it"); only the REPL still dies by default, and
 //! - the handler is a process-lifetime watcher task that ALWAYS ends the
 //!   process with 143 (129 for SIGHUP, 131 for SIGQUIT): when a text loop is listening it hands the loop the
 //!   signal (the loop flushes and returns) and exits after a grace if `main`
@@ -37,13 +39,13 @@
 //! 'dump core' request, not a polite stop". The decision is reversed because
 //! the user reaching for "harder Ctrl+C" lost everything already produced.
 //! The trade, stated: while the handler is armed, SIGQUIT no longer dumps
-//! core; it is armed in exactly the window SIGHUP/SIGTERM are (the filtering
-//! json-envelope and stream-json populations only), so every other run keeps the core-dump default.
+//! core; it is armed in exactly the window SIGHUP/SIGTERM are (since Day 302
+//! every single-shot run), so only the REPL keeps the core-dump default.
 //! Still not handled: SIGKILL (unflushable), SIGPIPE (the reader is gone;
 //! by reasoning, not probed); a panic while text is held is
 //! flushed by `RetrySafeGate`'s `Drop` (Day 228, probed: before it, `""`).
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use tokio::sync::watch;
 
@@ -59,26 +61,40 @@ static TERMINATED: AtomicI32 = AtomicI32::new(0);
 /// Text loops currently polling a [`SigtermListener`].
 static LISTENING: AtomicUsize = AtomicUsize::new(0);
 static CHANNEL: OnceLock<watch::Sender<bool>> = OnceLock::new();
-/// #1221: set by `main.rs` when this single-shot run prints the
-/// `--output-format json` envelope (not stream-json, not `--print`).
-static JSON_ENVELOPE: AtomicBool = AtomicBool::new(false);
-
-/// #1221: mark this run as one that ends in the json envelope, so a
-/// SIGTERM/SIGHUP/SIGQUIT ends the turn and `main` still prints the envelope
-/// (`is_error: true`, the partial reply) instead of dying with empty stdout.
-pub fn mark_json_envelope() {
-    JSON_ENVELOPE.store(true, Ordering::SeqCst);
+/// Should this turn's loop listen for terminating signals? Day 302 (#1423):
+/// every single-shot turn. Before, only the piped text population
+/// (`filtering`, #1015) and the json envelope population (#1221) did, so a
+/// `--print` or terminal-stdout `-p` run hit by `pkill` (SIGTERM by default)
+/// died by the signal mid-tool with no word. The REPL keeps the default.
+pub(super) fn wants_listener() -> bool {
+    wants_listener_for(super::interrupt::is_single_shot())
 }
 
-/// Should this turn's loop listen for terminating signals? The piped text
-/// population (`filtering`, #1015) and the json envelope population (#1221):
-/// both have something to flush. Everything else keeps the default.
-pub(super) fn wants_listener(filtering: bool) -> bool {
-    wants_listener_for(filtering, JSON_ENVELOPE.load(Ordering::SeqCst))
+fn wants_listener_for(single_shot: bool) -> bool {
+    single_shot
 }
 
-fn wants_listener_for(filtering: bool, json_envelope: bool) -> bool {
-    filtering || json_envelope
+/// #1423: the one stderr line naming what ended a single-shot run from
+/// outside: the signal (from its exit code) and, when known, the tool calls
+/// in flight. `tools` may repeat and arrive unordered (parallel calls).
+pub(super) fn stopped_by_line(exit_code: i32, tools: &[&str]) -> String {
+    let signal = match exit_code {
+        SIGTERM_EXIT => "SIGTERM",
+        SIGHUP_EXIT => "SIGHUP",
+        SIGQUIT_EXIT => "SIGQUIT",
+        _ => "a signal",
+    };
+    let mut names: Vec<&str> = tools.to_vec();
+    names.sort_unstable();
+    names.dedup();
+    match names.as_slice() {
+        [] => format!("yoyo: stopped by {signal}\n"),
+        [one] => format!("yoyo: stopped by {signal} during a {one} tool call\n"),
+        many => format!(
+            "yoyo: stopped by {signal} during {} tool calls\n",
+            many.join(", ")
+        ),
+    }
 }
 
 /// #1221: a stream-json loop listens on the single-shot doors (the only
@@ -224,7 +240,12 @@ fn arm(kind: tokio::signal::unix::SignalKind, exit_code: i32) {
                 _ = sig.recv() => {}
             }
         } else {
-            let note = super::interrupt::interrupt_note(true);
+            // No loop polls (startup, between turns): no tool is known.
+            let mut note = super::interrupt::interrupt_note(true);
+            note.push_str(&stopped_by_line(
+                terminated_exit_code().unwrap_or(exit_code),
+                &[],
+            ));
             let _ = std::io::stderr().write_all(note.as_bytes());
         }
         let _ = std::io::stdout().flush();
@@ -246,21 +267,36 @@ fn install() -> watch::Sender<bool> {
 mod tests {
     use super::*;
 
-    /// The population guard: a run whose gate does not hold text and that
-    /// prints no json envelope (TTY, REPL, --print) never
-    /// registers a handler, so SIGTERM keeps its default disposition there.
+    /// The population guard: an unwanted listen (the REPL) never registers a
+    /// handler, so SIGTERM keeps its default disposition there.
     #[test]
     fn unfiltered_runs_never_register_a_sigterm_handler() {
         assert!(listen(false).is_none());
     }
 
-    /// #1221: the json envelope population listens even though its gate
-    /// does not filter; nothing else is added.
+    /// #1423: every single-shot turn listens (piped, `--print`, json,
+    /// terminal stdout); the REPL does not.
     #[test]
-    fn the_json_envelope_population_listens_and_nothing_else_is_added() {
-        assert!(!wants_listener_for(false, false));
-        assert!(wants_listener_for(true, false));
-        assert!(wants_listener_for(false, true));
-        assert!(wants_listener_for(true, true));
+    fn every_single_shot_turn_listens_and_the_repl_does_not() {
+        assert!(wants_listener_for(true));
+        assert!(!wants_listener_for(false));
+    }
+
+    /// #1423: the stopped-by line names the signal and the in-flight tools.
+    #[test]
+    fn stopped_by_line_names_the_signal_and_the_tools() {
+        assert_eq!(
+            stopped_by_line(SIGTERM_EXIT, &["bash"]),
+            "yoyo: stopped by SIGTERM during a bash tool call\n"
+        );
+        assert_eq!(
+            stopped_by_line(SIGHUP_EXIT, &[]),
+            "yoyo: stopped by SIGHUP\n"
+        );
+        assert_eq!(
+            stopped_by_line(SIGQUIT_EXIT, &["read_file", "bash", "bash"]),
+            "yoyo: stopped by SIGQUIT during bash, read_file tool calls\n"
+        );
+        assert_eq!(stopped_by_line(1, &[]), "yoyo: stopped by a signal\n");
     }
 }
