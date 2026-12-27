@@ -1,0 +1,57 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show --stat HEAD | head -60 … ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit landed. Let me confirm the posted comments exist and the tree is green.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; gh ap… ✓ (1.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo build 2>&1 | tail -1 && ca… ✓ (3.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.4s (2 ✓)
+
+Targeted checks are green. I'll run the full suite once to confirm the committed state.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (8m 50s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task was already finished and committed before the interruption, so I made no changes this time.
+
+Committed: dc0b663d9, titled "Part of #1430". It adds two clauses to the text the final check sends before a -p or piped run ends:
+• Given material (#1430): when asked to run, port, wrap or convert something it was given, yoyo must treat that material as the specification. It has to list any step it added that the material doesn't contain, then either remove it or call it an assumption ("added by me") in its final message rather than a checked requirement. Where the material can't settle a choice, it takes the option that adds nothing and says so.
+• Slow reruns (#1429 candidate 4): don't rerun a slow command whose result is already in the conversation just to see it again, and size any new check from how long the command took.
+
+Checks I re-ran now: the full cargo test passed (a few test names contain "failed", but no test failed). The final-check tests (10/10), clippy with -D warnings, cargo fmt --check and tests/neutered_guards.rs also passed. Both comments exist on GitHub: #1430 comment 8128940613 and #1429 comment 8128940845.
+
+Why "Part of" and not "Fixes": the earlier attempt's commit message records two before/after pairs of recorded runs, and I didn't re-run them. In all four runs, including the ones with the old text, the model left the values unchanged and named the open choice. So the reported failure (a usual step added and then reported as checked) never appeared on those prompts, and the runs can't show the new text prevents it. What did change: with the new text, both final messages ended with a separate "Added by me" list. Two pairs of runs are only a sighting. The owner's own run, the one that found the problem, is what can close the ticket, so #1430 is still open.
+
+The commit body also records a positive control. A sabotaged copy of the new phrase, marked NEUTERED, made the matching test fail by name, and restoring it made it pass again. A system-prompt instruction for every run was put off, not rejected, so its effect can be measured separately from this change.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- docs/architectu… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show HEAD -- docs/architectu… ✓ (214ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.3s (2 ✓)
+
+I checked each requirement against what's in the repo now. All are met except the one the commit already marks as open: the recorded run didn't reproduce the original bug.
+
+• Edit the final-check text with both clauses — checked in the file. Lines 38–46 of src/agent_builder/final_check.rs hold the "given material is the specification … added by me … adds nothing" clause and the "do not rerun a slow command … already in the conversation" clause.
+• Pin the clauses in tests and block subject-matter words — checked in the file. The tests look for "added by me" (line 426) and "already in the conversation" (line 437). The banned-word list (around line 456) includes "image" and "normaliz", taken from the failing run. The 10 final-check tests and the full cargo test run earlier this session (about 9 minutes) passed. I didn't run them again because nothing has changed since.
+• Positive control — not checked by me. The commit message says the sabotaged phrase failed its test by name and passed again once restored. I didn't repeat it. tests/neutered_guards.rs passes, so no sabotage marker was left in the code.
+• Recorded run, posted on #1430 — the comment is posted (issuecomment-8128940613) and I confirmed it exists on GitHub. The run itself didn't reproduce the bug: even with the old text, the model never added the extra step. So whether the new text prevents that step is still unproven, and that is why the title says "Part of #1430" rather than "Fixes". #1430 is still open.
+• Architecture docs entry — checked in the file. The dated Day 302 entry in docs/architecture/src/agent_builder.rs.md quotes the new text and lists what was taken: the "added by me" list, and "adds nothing" when the material can't settle a choice. A system-prompt instruction for every run was put off, not rejected, and the entry gives the reason. It also records #1429 candidate (4) as taken.
+• Commit wording and checks — checked. The title says "Part of #1430" and the message says "Part of #1429". Build, clippy with -D warnings and cargo fmt --check all passed this session.
+
+Added by me (not in the task): the previous attempt also updated docs/src/usage/single-prompt.md, the user guide page for -p runs, because the change affects what users see there.
+  watch: no files changed this turn — skipping
