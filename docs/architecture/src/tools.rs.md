@@ -69,3 +69,7 @@ Verdicts on #1429's candidates at this commit: (1) show the cost: **done here**.
 
 `sub_agent_child_tools_with` now delegates to `sub_agent_child_tools_with_jobs(.., None)`; `build_sub_agent_tool_at_depth` calls the jobs variant with `bg_job_tool::child_tracker(..)` and wraps its result in `bg_job_tool::stop_child_jobs_on_return`. With a tracker the child's bash is `StreamingBashTool { bg_child: true, .. }` inside the unchanged `UserDenyBashTool`, wrapped in `RecoveryHintTool`, and `BashJobTool::for_child` is pushed. `StreamingBashTool::bg_child` picks the child's description and `run_in_background` text. **Verdict on `explore_agent`:** no tracker, no `bash_job` (read-only by construction); `build_read_only_dispatch_tool` still calls `sub_agent_child_tools`. **Lifetime rule:** a child's jobs never outlive the dispatch that started them (the last concurrent one, when the parent runs two at once). Details, tests and positive controls: `docs/architecture/src/tools/bg_job_tool.rs.md`, Day 302 (23:20). Size register: 5756 -> 5797.
 
+
+### Day 303 (02:00, Task 2, Part of #1435): bash refuses once to `rm` a file this session wrote
+
+`mod own_output_guard` (re-exporting its `REFUSAL_STEM` as `OWN_OUTPUT_REFUSAL_STEM` for `BASH_REFUSAL_STEMS`), `StreamingBashTool::default()` calls `own_output_guard::mark_session_start()`, and `execute` calls `own_output_guard::refusal(command, runs_in)` after the deny checks and before the safety warning/confirm. Logic, limits, rejected placements and tests: `docs/architecture/src/tools/own_output_guard.rs.md`.

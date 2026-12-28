@@ -949,6 +949,39 @@ fn command_line_argument(words: &[Word], depth: usize, pwd_trusted: bool) -> Opt
     })
 }
 
+/// #1435: the operands of every `rm` `cmd` runs, read as [`rm_reason`] reads
+/// argv (wrappers stepped over, `sh -c`/`eval`/`trap` scripts followed),
+/// so the own-output guard in `src/tools/own_output_guard.rs` sees the same
+/// commands the safety check does. Words are returned as written (quotes
+/// removed): a `$VAR`, a glob or a `~` is not expanded, so the caller's
+/// existence check lets it through. Heredoc bodies are not read.
+pub(crate) fn rm_operands(cmd: &str) -> Vec<String> {
+    fn collect(cmd: &str, depth: usize, out: &mut Vec<String>) {
+        for (src, _) in crate::bash_parse::simple_commands_as_run(cmd) {
+            let Some(words) = split_words(&src) else {
+                continue;
+            };
+            match unwrap_wrappers(&words, depth) {
+                Unwrapped::Argv(argv) if argv.first().is_some_and(|p| base(p) == "rm") => {
+                    let mut opts_done = false;
+                    for a in &argv[1..] {
+                        if opts_done || a == "-" || !a.starts_with('-') {
+                            out.push(a.clone());
+                        } else if a == "--" {
+                            opts_done = true;
+                        }
+                    }
+                }
+                Unwrapped::Script(script) => collect(&script, depth + 1, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(cmd, 0, &mut out);
+    out
+}
+
 /// `--name` or a GNU-accepted abbreviation of it (`--rec`), at least `--x`.
 fn long_flag(arg: &str, name: &str) -> bool {
     arg.len() >= 3 && name.starts_with(arg)

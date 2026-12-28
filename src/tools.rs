@@ -51,7 +51,10 @@ use crate::rtk::maybe_prefix_rtk;
 
 /// `bash_job` and bash's `run_in_background` branch (#1428).
 mod bg_job_tool;
+/// #1435: refuse once an `rm` of a file written since the session started.
+mod own_output_guard;
 pub(crate) use bg_job_tool::BASH_JOB_TOOL_NAME;
+pub(crate) use own_output_guard::REFUSAL_STEM as OWN_OUTPUT_REFUSAL_STEM;
 
 // ---------------------------------------------------------------------------
 // StreamingBashTool — real-time subprocess output via on_update and on_progress callbacks
@@ -111,6 +114,7 @@ pub struct StreamingBashTool {
 
 impl Default for StreamingBashTool {
     fn default() -> Self {
+        own_output_guard::mark_session_start();
         Self {
             cwd: None,
             timeout: Duration::from_secs(120),
@@ -413,6 +417,9 @@ impl AgentTool for StreamingBashTool {
         // #1229: judged in the folder the command runs in (`cmd.current_dir` below).
         let runs_in = self.cwd.as_ref().map(std::path::PathBuf::from);
         let runs_in = runs_in.or_else(|| std::env::current_dir().ok());
+        if let Some(refusal) = own_output_guard::refusal(command, runs_in.as_deref()) {
+            return Err(ToolError::Failed(refusal));
+        }
         if let Some(warning) = analyze_bash_command_in(command, runs_in.as_deref()) {
             if self.refuse_warned {
                 return Err(ToolError::Failed(crate::warned_policy::unattended_refusal(

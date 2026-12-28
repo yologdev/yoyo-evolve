@@ -864,6 +864,10 @@ The `bash_job` tool then works on that job. It runs no command of its own and ca
 
 These are the same jobs `/bg` manages: `/bg list` shows the model's jobs next to yours, and you can `/bg kill` one. Every job still running is stopped when yoyo exits, however it exits (`/quit`, the end of a `-p` run, an error, or SIGTERM). The main agent has background jobs, and so does each `sub_agent` child, with its own jobs: they are not in `/bg list`, and every job a sub-agent started is stopped when that sub-agent returns (the main agent then reads a line saying how many were still running). `explore_agent` children have none. Neither does `--lite`, `--restricted`, or a session where `bash` or `bash_job` is disabled with `--disallowed-tools` or left out of `--allowed-tools`; there `bash` does not offer the parameter at all. yoyo does not tell the model when a job ends; it finds out by asking with `status` or `wait`.
 
+### `bash` keeps this session's output: `rm` of a new file is refused once
+
+When the model runs `rm` on a regular file that was written (modified) after this yoyo session started, the first such command is refused with the file's name and age, for example `Command refused once to keep this session's output: out.txt (6 min ago) was written after this session started. If it already meets the request, copy it aside before replacing it. Re-issue the same command to delete anyway.` The identical command sent again runs normally; nothing else about `rm` changes. It exists because a model replacing a working result tends to delete the old one first (#1435). Not covered: directories, symlinks, globs and `$VAR` operands, `>` overwrites, `mv`/`cp` onto the file, `find -delete`, and deletes inside scripts.
+
 ### `ask_user` — Let the model ask you questions
 
 The agent can ask you directed questions mid-task using the `ask_user` tool. Instead of guessing at your preferences or making assumptions, the model can pause and ask for clarification — a preference, a decision, or context that isn't available in the codebase.

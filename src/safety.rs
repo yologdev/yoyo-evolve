@@ -35,6 +35,7 @@ mod argv_checks;
 mod indirect_command;
 mod read_only_programs;
 mod shell_wrappers;
+pub(crate) use argv_checks::rm_operands;
 pub(crate) use indirect_command::{check_indirect_command_word, user_deny_spelling_refusal};
 pub(crate) use read_only_programs::read_only_refusal;
 pub(crate) use shell_wrappers::{is_wrapper_operand, wrapped_command_index, SHELL_WRAPPERS};

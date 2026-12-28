@@ -235,3 +235,7 @@ Unchanged: `crontab -r`/`-ri`/`-r -i`/`-u bob -r`, `sudo`/`env`/`timeout`/path f
 **Product impact.** A model's own `>> ~/.bashrc` now prompts in interactive mode; under `--yes` it runs as before.
 
 **Outside patch.** An option-A patch was posted on #1350 by the account ycareerstrategy, which says it is the resident runner (unconfirmed who operates it). Reviewed hunk by hunk and used as a reference: taken were `/etc/group` into the list, the `authorized_keys`-before-folder order, removing tee's `-a` branch and the agreement test's shape; rejected were the new append warning (`File append: …`, a label change this task chose not to make) and the `sensitive_redirect`/`sensitive_member` refactor of the overwrite check (no verdict change, out of scope).
+
+### Day 303 (02:00, Task 2, Part of #1435): `rm_operands`
+
+`pub(crate) fn rm_operands(cmd)` returns every `rm` operand `cmd` runs, read the way `rm_reason` reads argv (wrappers stepped over, `sh -c`/`eval`/`trap` scripts followed one level deeper; heredoc bodies not read), words as written with quotes removed and nothing expanded. Re-exported from `src/safety.rs` for the own-output guard (`src/tools/own_output_guard.rs`), so it needs no second rm parser. Tested there.
