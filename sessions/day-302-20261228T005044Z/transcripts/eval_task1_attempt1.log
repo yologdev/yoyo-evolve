@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n "pub(crate) fn sub_agent_c… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -1 --format=%B | tail -3; … ✓ (4ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 18.5s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I judged the commit by reading the diff plus two quick checks; I did not re-run the test suite or drive a real model dispatch.
+
+• What the task asked for is there. sub_agent children now get a bash with run_in_background, plus their own bash_job and a job tracker of their own. explore_agent and the reviewer keep plain bash with no jobs, and a test pins that.
+• Jobs end when the child returns. A new wrapper around the sub-agent tool stops the child's jobs when a call succeeds, fails or is cancelled mid-flight. If any were still running, the parent sees the "they were stopped" note. One small difference from the plan: the note starts with a [yoyo] tag. The docs explain why, and I didn't count it against the task.
+• The child is never told it will be notified. Its bash description, the run_in_background field and bash_job all say to wait before the final answer and that jobs stop on return.
+• All three tests are there. A real 1-second timeout in a child's bash produces the run_in_background/bash_job hint and no nohup; this is #1431's done-when. The other tests cover the child tool lists and the stop after success, error and a dropped call. The docs entry records the positive controls; I did not re-run them.
+• No missing pieces. Every new definition is used somewhere in the diff. The commit ends with Fixes #1431, and no NEUTERED markers are left in either changed source file.
+• The child's bash has the same safety settings as before. The deny-list setting matches the old path, there is no confirm prompt by default, and the hard deny patterns are still applied.
+• The docs were updated. There are new dated entries in the three architecture docs and a change to the user docs in docs/src/usage/commands.md. The size limit for src/tools.rs in tests/module_size.rs went from 5756 to 5797 lines, with a reason line.
+• Two gaps, both admitted in the commit's own docs. No live model run shows whether a child now waits before answering. Nothing tests two dispatches of the same sub-agent running at once.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (7 lines) ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The verdict is still PASS. Re-reading the request showed one format problem in the verdict file: the Reason line ran to five sentences when the request asks for 1–2. I cut it to two. That was the only change, and nothing else in session_plan/eval_task_1.md moved.
+
+How each requirement now stands against the request:
+• Verdict file at `session_plan/eval_task_1.md`, no code fences: checked, it's there.
+• Exactly one verdict word on the Verdict line: checked, it reads Verdict: PASS.
+• Reason is 1–2 sentences: this failed the first time. It's fixed and checked.
+• All four Checked lines in `name: VERDICT: reason` form, each reason at least 10 characters, no placeholders left: checked. A search found a > only in the arrow 5756 -> 5797, not in a placeholder.
+• N/A only on doc_sync or product_surface: checked, every line says PASS.
+• No code changed: checked, I only wrote the verdict file.
+• No full test suite re-run: checked. I relied on the build and test results the harness supplied.
+• User-facing feature tried in practice: not checked. I didn't run the binary with a real sub-agent dispatch. My evidence is the diff and the tests in it, including one where a real 1-second timeout in the child's bash produced the bash_job hint. That limit is recorded in the file.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
