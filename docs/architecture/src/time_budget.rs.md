@@ -44,7 +44,7 @@
     beside the SIGTERM arm and beside the Ctrl+C arm of the confirm-question wait, both ending
     through `interrupt::finish_interrupted_turn` (agent.abort() → yoagent kills the running bash
     command's process group, held text flushed, `(interrupted)` printed after the stopped line).
-    Stream-json loop: `self_stop(..), if !drain.started() => drain.start(agent)`, so the NDJSON
+    Stream-json loop: `self_stop(..), if !drain.started() => drain.start(agent, <in-flight tool names>)` (second argument since Day 303, #1436), so the NDJSON
     still ends on `agentEnd`. Not `ExecutionLimits.max_duration`: yoagent checks it only before a
     turn, so it cannot end a long tool call.
   - **Exit code:** `prompt::interrupted_exit_code` is now a wrapper in `prompt.rs` (it replaced the

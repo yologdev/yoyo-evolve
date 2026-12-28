@@ -2265,10 +2265,10 @@ async fn handle_stream_json_events(
                 // #1219: record it, so `-o` keeps the old file (the partial
                 // reply is not a final answer) and the run exits 130 (#993).
                 interrupt::INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
-                if drain.started() { break } else { drain.start(agent) } // 2nd Ctrl+C: stop waiting
+                if drain.started() { break } else { drain.start(agent, audit_inflight.values().map(|t| t.0.as_str())) } // 2nd Ctrl+C: stop waiting
             }
-            signal = drain.wait() => if signal { drain.start(agent) } else { break },
-            _ = crate::time_budget::self_stop(interrupt::is_single_shot()), if !drain.started() => drain.start(agent), // #1384
+            signal = drain.wait() => if signal { drain.start(agent, audit_inflight.values().map(|t| t.0.as_str())) } else { break },
+            _ = crate::time_budget::self_stop(interrupt::is_single_shot()), if !drain.started() => drain.start(agent, audit_inflight.values().map(|t| t.0.as_str())), // #1384
         }
     }
 

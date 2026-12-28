@@ -147,10 +147,25 @@ impl Drain {
         }
     }
 
-    pub(super) fn start(&mut self, agent: &yoagent::agent::Agent) {
+    /// Aborts and writes the stderr note. `inflight` names the tool calls
+    /// running now (the loop's own `audit_inflight`, the source the text door
+    /// reads in `interrupt.rs`). #1436: when a terminating signal started the
+    /// drain, the note also carries [`stopped_by_line`], as on the other two
+    /// doors; Ctrl+C and `--time-budget` record no signal, so they keep
+    /// `(interrupted)` alone. stdout is untouched (no new NDJSON event).
+    pub(super) fn start<'a>(
+        &mut self,
+        agent: &yoagent::agent::Agent,
+        inflight: impl IntoIterator<Item = &'a str>,
+    ) {
         use std::io::Write;
         agent.abort();
-        let note = super::interrupt::interrupt_note(super::interrupt::is_single_shot());
+        let single = super::interrupt::is_single_shot();
+        let mut note = super::interrupt::interrupt_note(single);
+        if let (true, Some(code)) = (single, terminated_exit_code()) {
+            let tools: Vec<&str> = inflight.into_iter().collect();
+            note.push_str(&stopped_by_line(code, &tools));
+        }
         let _ = std::io::stderr().write_all(note.as_bytes());
         self.deadline = Some(Box::pin(tokio::time::sleep(DRAIN_BOUND)));
     }

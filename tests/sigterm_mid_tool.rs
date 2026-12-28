@@ -329,6 +329,42 @@ fn piped_text_sigterm_mid_tool_names_the_signal_and_the_tool() {
     assert!(row.stderr.contains("(interrupted)"), "{}", row.describe());
 }
 
+/// #1436: `--output-format stream-json`. Armed since #1221, but its drain
+/// (`sigterm::Drain::start`) wrote only `(interrupted)`, the one door of
+/// three that did not name the signal or the tool. The line goes to stderr;
+/// stdout stays NDJSON ending in yoagent's `agentEnd`, as before.
+#[test]
+fn stream_json_sigterm_mid_tool_names_the_signal_and_the_tool() {
+    let row = run_signalled_mid_tool(&["--output-format", "stream-json"], "-TERM");
+    eprintln!(
+        "#1436 ROW (stream-json, SIGTERM mid-bash):\n{}",
+        row.describe()
+    );
+    assert_stopped_by_sigterm_mid_bash(&row);
+    let why = row.describe();
+    assert_eq!(
+        row.stderr
+            .matches("stopped by SIGTERM during a bash tool call")
+            .count(),
+        1,
+        "the stopped-by line must appear exactly once\n{why}"
+    );
+    let lines: Vec<&str> = row
+        .stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert!(!lines.is_empty(), "no NDJSON on stdout\n{why}");
+    for l in &lines {
+        assert!(
+            serde_json::from_str::<serde_json::Value>(l).is_ok(),
+            "not JSON: {l}\n{why}"
+        );
+    }
+    let last: serde_json::Value = serde_json::from_str(lines[lines.len() - 1]).unwrap();
+    assert_eq!(last["type"], "agentEnd", "{why}");
+}
+
 /// A terminal stdout (`yoyo -p` typed at a shell): unarmed before Day 302,
 /// like `--print`. stdout and stderr share the pty, so this row pins the exit
 /// and the line, not which stream carried it (the piped rows pin that).
