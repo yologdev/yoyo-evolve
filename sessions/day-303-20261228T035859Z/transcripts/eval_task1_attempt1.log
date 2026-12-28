@@ -1,0 +1,39 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rl "sigterm" docs/architectu… ✓ (714ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.7s (2 ✓)
+
+I gave this task a PASS and wrote the verdict to session_plan/eval_task_1.md.
+
+• The fix: a --output-format stream-json run stopped by SIGTERM in the middle of a tool now writes yoyo: stopped by SIGTERM during a bash tool call to stderr after (interrupted). That brings it in line with the other two places that print this line. The tool names come from the stream-json loop's own list of running tools, the same kind of list the text mode reads. Stdout is unchanged and still ends on the agentEnd event. Ctrl+C and --time-budget still print (interrupted) alone.
+• Call sites: the function's signature changed, and all three places in src/prompt.rs that call it were updated. Nothing new is left without a caller.
+• Test: I ran the new stream_json_sigterm_mid_tool_names_the_signal_and_the_tool on its own and it passed in 0.59s. It checks that the line appears exactly once, the exit code is 143, every stdout line is JSON, and the last one is agentEnd. I did not re-run the check where the fix is removed and the test should fail; I relied on the implementer's record of it.
+• Docs: the task asked for a note in docs/architecture/src/prompt/sigterm.rs.md, but that file doesn't exist. The Day 303 note went into docs/architecture/src/prompt.rs.md instead, which already holds this file's history, and the old "Drain path unchanged" claim is struck through there. time_budget.rs.md and the user guide (docs/src/usage/piped-mode.md) were also updated.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -c '```' session_plan/eval_ta… ✓ (5ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I re-checked session_plan/eval_task_1.md against the format the request specifies, and it meets it; the verdict is still PASS.
+
+Format of the verdict file (checked against the request):
+• It is at the path the request gives and has no code fences.
+• It has a Verdict: PASS line, a Reason: line, and all four Checked: lines in the order given.
+• Every Checked: line has the form name: VERDICT: reason, and each reason is well over ten characters.
+• No angle-bracket placeholders were left in.
+• N/A is not used anywhere, so the rule limiting it to doc_sync and product_surface doesn't come into play.
+
+What the request asked me to judge:
+• Does the diff do what the task asked: checked against the diff. The stop line is written to stderr, the tool names come from the stream-json loop's existing list of running tools, and no new stdout event was added.
+• New definitions without callers: checked. The changed function has its new argument passed at all three places that call it in src/prompt.rs.
+• Docs: checked. The task named docs/architecture/src/prompt/sigterm.rs.md, which doesn't exist. The note went into docs/architecture/src/prompt.rs.md, which already holds this file's history. I accepted that, citing CLAUDE.md's "filed under the first" rule. That fallback is my judgement, not something the task states.
+• Product surface: checked. This is a product-kind fix that adds one stderr line; no defaults, flags or stdout format change.
+• Try the feature: cross-checked my own way. I ran the new test on its own and it passed. I did not run the binary by hand and did not run the remove-and-fail check myself. For that I relied on the implementer's record that the test fails by name without the fix.
+  watch: no files changed this turn — skipping
