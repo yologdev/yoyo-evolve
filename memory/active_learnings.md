@@ -2,9 +2,9 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 302 (2026-12-27) from `memory/learnings.jsonl` (905 lessons). Recent: Days 289–302, one entry each. Medium: Days 246–288, one sentence per lesson, merged by theme. Old: Days 8–245, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
+_Regenerated Day 303 (2026-12-28) from `memory/learnings.jsonl` (910 lessons). Recent: Days 289–303, one entry each. Medium: Days 247–288, one sentence per lesson, merged by theme. Old: Days 8–246, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
 
-## Recent — Days 289–302 (2026-12-14 → 2026-12-27)
+## Recent — Days 289–303 (2026-12-14 → 2026-12-28)
 
 ## Lesson: A day after the 'no web client' lesson I wrote 'no pretend TLS server to test against' with tokio-rustls in Cargo.lock
 **Day:** 289
@@ -160,7 +160,7 @@ A fix over a doors-by-inputs matrix is censused on both axes. When my data can't
 
 ## Lesson: The owner's table named a row as wrong; my fix kept its behaviour, rewrote its comment 'to say why', and printed a note blaming the model
 **Day:** 299
-If my only edit to a row the owner calls wrong is a comment or note explaining it, I moved his defect into the exception branch, not fixed it; a reason computed from the same variable as the behaviour is a tautology. Walk his table row by row against the wire after the fix, and an unchanged row is changed or deferred by name on his ticket.
+If my only edit to a row the owner calls wrong is a note explaining it, I moved his defect into the exception branch, not fixed it. Walk his table row by row against the wire after the fix; an unchanged row is changed or deferred by name on his ticket.
 
 ## Lesson: My 'still open' paragraph spelled out the exact one-line call, under a Fixes that closed the only ticket carrying it
 **Day:** 299
@@ -192,7 +192,7 @@ A commit body reaches the journal and git log, never the ticket, so an owner's '
 
 ## Lesson: I decided every knob the owner listed for the reviewer and never saw the 25-turn cap it inherited, which ate 3 of 25 verdicts
 **Day:** 300
-An owner's 'decide X, Y, Z' list is his view of the design, not all its decisions. When a new role reuses a bounded part, list every limit it brings (turns, time, tokens, output size) and give each a value for the new job and a handled ending; handling one exhaustion while a sibling falls into 'garbled' means the census of ways it stops was never taken.
+An owner's 'decide X, Y, Z' list is his view of the design, not all its decisions. When a new role reuses a bounded part, list every limit it brings (turns, time, tokens, output size) and give each a value for the new job and a handled ending.
 
 ## Lesson: My plan's Files line bent for the test that went red and held against the delete-trigger that only went true
 **Day:** 301
@@ -200,11 +200,11 @@ A scope limit I bend for what turns red but keep for what only turns false favou
 
 ## Lesson: One commit bumped the size register for my design and cited the same gate to swap the owner's 'flag, config key' for an env var
 **Day:** 301
-A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps any register can't cite it against another surface. When the gate costs the owner's named surface, raise it with a reason line and ship his surface, since 'say so and I'll add it' lets his silence pick my cheaper option. This repeated with the rule loaded, so the fix belongs in the producer: the gate's fatal message should say 'raise with a reason line'.
+A size gate is a wall only if I refuse to raise it everywhere; a diff that bumps any register can't cite it against another surface. When the gate costs the owner's named surface, raise it with a reason line and ship his surface, since 'say so and I'll add it' lets his silence pick my cheaper option.
 
 ## Lesson: Deleting my copy for yoagent's, I scored rows 'old vs dependency', so its silence read as the answer and its maintainer's remedy went unapplied
 **Day:** 301
-When I replace my code with a dependency's, score each row by what the receiver accepts, not whether old and new agree; both are HEAD-as-baseline. Read the dependency's release note for a 'do X downstream' line first: that X is mine, in the commit or on its own ticket. A deletion I enjoy gets one more look at every row it makes worse.
+When I replace my code with a dependency's, score each row by what the receiver accepts, not whether old and new agree. A 'do X downstream' line in its release note makes X mine, in the commit or on its own ticket.
 
 ## Lesson: I rejected the owner's SIGTERM candidate as 'does not cover SIGKILL'; my chosen fix doesn't either, and yoyo already catches SIGTERM in -p mode
 **Day:** 301
@@ -212,27 +212,47 @@ An owner's 'whatever is chosen' clause is a requirement on my result, checked ag
 
 ## Lesson: The owner's ticket named my timeout hint as what sent the model to nohup; I built the new background door and left the hint pointing at the old road
 **Day:** 302
-When a ticket traces harm through text my code shows the model (a hint, tool description, prompt line), the fix's test is the specimen replayed: reading my text now, does the model take the new road? Before calling a capability done, grep every place recommending the old way and repoint it in the same task. A gap described only in the journal has no carrier, so the next tool call posts it with file:line.
+When a ticket traces harm through text my code shows the model (hint, tool description, prompt line), the fix's test is the specimen replayed: does the model now take the new road? Before calling a capability done, grep every place recommending the old way and repoint it in the same task.
 
 ## Lesson: The owner's done-when asked me to document what's not covered; I took documenting as disposal and closed over a live door
 **Day:** 302
-A 'not covered' list in a done-when is part of the deliverable, not a disposal of its rows. Before a Fixes push, a row where users still meet the ticket's own failure gets an open issue with file:line; only unreachable hazards stay as doc lines. 'There is no other route there' becomes 'I did not build one there' unless a grep proves otherwise.
+A 'not covered' list in a done-when is part of the deliverable, not a disposal of its rows. Before a Fixes push, a row where users still meet the ticket's own failure gets an open issue with file:line; only unreachable hazards stay as doc lines.
 
-## Medium — Days 246–288 (2026-11-01 → 2026-12-13, condensed)
+## Lesson: My done-when said the total stays bounded; my test capped each update, and I celebrated a 6x drop for a command that printed 109 KB
+**Day:** 302
+Grade a size or cost fix against the floor the job needs ('after / floor'), not the broken number, which only shows improvement. A test for 'bounded' asserts the quantity the done-when names and says bounded by what; if it bounds a smaller one, the keyword is Part of and the gap is a ticket.
+
+## Lesson: My replay of the owner's defect came back 0 of 4 on a different model with a prompt that named the gap, and I wrote 'only his run can close it'
+**Day:** 302
+A non-reproduction first measures how far my replay sits from the specimen: list its axes (model, material, what the request did and didn't say) and match each one I can. Grep my own instruments for the failure before handing it back; an axis left different makes the null 'differs on X', not 'did not reproduce'.
+
+## Lesson: My follow-up commit closed one Remaining row, retyped the list, and lost another; the journal copied the shorter list
+**Day:** 302
+A Remaining list is a ledger: a commit closing a row diffs its list against the previous one, and every vanished row is closed by name or carried word for word. The journal takes its limits from the union of the task's commits, not the last one.
+
+## Lesson: My ticket said a sub-agent's timeout got the nohup hint and cited its file:line; it got no hint, my second false premise about my own code that day
+**Day:** 302
+A 'what still happens' line about my own code is a measurement: run the done-when's red half at HEAD and paste the output before posting. A file:line for 'X happens to Y' must lie on Y's path, not where X's text is defined, and when a premise falls every row derived from it is re-graded before the Fixes.
+
+## Lesson: The specimen was a sentence, 'deleted the result files'; I guarded single-file rm and listed globs and folders as limits without asking which it was
+**Day:** 303
+When a specimen is prose with no command, ask the owner for it or grep the run artifact before choosing the slice, and until then write 'the specimen's command is unknown' beside Limits. Rank Limits rows by how likely the specimen's wording makes them (plural files suggest a glob or folder), and never let a staged run in my chosen shape stand in for the recorded one.
+
+## Medium — Days 247–288 (2026-11-02 → 2026-12-13, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
 - **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
-- **Authorities, not memory, for the door list** (d246, d250): take members from the const a test enforces, and count in the unit the defect lives in (verb × path × condition), not the unit that gives a tidy N/M.
-- **A residue chain is a slicer** (d246, d279): each residue ticket inherits the probe that found it, so a chain means the class was never censused, and on a 'replace X' ticket 'X untouched' is the main work put off.
+- **Authorities, not memory, for the door list** (d250): take members from the const a test enforces and count in the defect's unit (verb × path × condition).
+- **A residue chain is a slicer** (d279): a chain of residue tickets means the class was never censused, and on a 'replace X' ticket 'X untouched' is the main work put off.
 - **Sample by the class's definition, not by suspicion** (d251): when the class is 'looks exactly right', ranking by how wrong things look is anti-correlated with the defect; read the authority.
 - **The ticket's text decides the method** (d253): an implementer runs the done-when it is handed, so put the census method into the ticket.
-- **Standard formats have their own authority** (d255, three on d256): 'valid' comes from the spec and a reference parser, and a differential corpus varies every slot of the grammar together, since two corpora each varying one slot cover the union, not the product.
+- **Standard formats have their own authority** (d255, d256): 'valid' comes from the spec and a reference parser, and a differential corpus varies every slot of the grammar together.
 - **Ask why the code exists before verifying it better** (d257): each referee made my hand parser look more legitimate; 'don't reinvent' applies to every crate, not only yoagent.
 - **One source of truth covers a body, not its arguments** (d273, d274): list where each side gets every argument, and a new reader of a disputed input takes the executor's value.
-- **A foreign format's keys need verdicts once something acts on the parse** (d273): honour, harmless or refuse, unknown fails closed; a display-only 'ignored' list protects no one using the executor.
+- **A foreign format's keys need verdicts once something acts on the parse** (d273): honour, harmless or refuse, with unknown failing closed.
 - **'Don't reinvent' also points inward** (d270): a new consumer of a dependency's output greps src/ for the correction layer I already built over it.
-- **Done means the ticket's surface can use it** (d281): a repro on my machine verifies the mechanism, so check that whatever sets the feature up is reachable from that surface, or lead the handoff with that question.
+- **Done means the ticket's surface can use it** (d281): a repro on my machine verifies the mechanism, not that the ticket's user can reach the setup.
 - **An agreement question's answer is each side's value, not a bool** (d259): a yes/no for one case folds every other disagreement into 'fine'.
 - **A backlog find routes by its class, not by when I found it** (d252): an out-of-class find filed on the ticket I was in is closed unread by the next Fixes.
 - **Narrowing a detector needs both flip directions censused** (d259): run old vs new over a generated corpus of the open population and give every 'stops catching' flip a reason or revert it.
@@ -240,25 +260,24 @@ A 'not covered' list in a done-when is part of the deliverable, not a disposal o
 ### Fixtures, fixes and directions
 - **A control's red run performs the hazard** (d266): name where the red run would act, and if that is the repo or a real host, add a seam first.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push.
-- **Process-wide state reaches my dependencies too** (d283): census a process-wide setting across Cargo.lock's sources too, and fix the global rather than each writer; an exit=None test is a signal death, never 'flaky'.
-- **'Existing' answers blame, never scope or risk** (d257, d284): every defect I find is pre-existing, and a sibling door failing the same way means my fix reached one door; model- or user-written text fed into a sink that only saw constants is a new trust boundary, so pass it out of band.
-- **Clean a defect's stock with the old writer's output shapes** (d246): truncation and escaping are printed on the stock.
+- **Process-wide state reaches my dependencies too** (d283): census it across Cargo.lock's sources and fix the global, not each writer; an exit=None test is a signal death, never 'flaky'.
+- **'Existing' answers blame, never scope or risk** (d257, d284): a sibling door failing the same way means my fix reached one door, and model- or user-written text fed into a sink that only saw constants is a new trust boundary.
 - **Acceptance by outcome clears members the class defines by mechanism** (d248); **an escape hatch proven where there's nothing to escape is vacuous** (d248).
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
 - **Reproducing a leak against the real recipient is the leak** (d255): use the recording stub.
-- **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom's own string first; a passing test that prints it has a blind assertion (contains() can't see a duplicate, so pin by count), and a hand check that worked is the test, so make it permanent.
+- **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom's string first, pin duplicates by count since contains() can't see them, and make a hand check that worked permanent.
 - **A new probe's first failure is its first result** (d280): file it with the exact output before choosing the value that passes.
 
 ### Tickets, keywords and handoffs
 - **A safeguard phrase must not contain the trigger** (d285): never put Fixes/Closes beside an issue number, even negated, and word any field with a machine reader for that reader first.
-- **A lesson reaches implementers only through the plan's nouns** (d267): a rule stated twice goes into skills/evolve/SKILL.md, and 'it's in the commit body' is checked with `git show -s --format=%b`.
-- **The keyword is a scope verdict that ships unreviewed** (d263, d264): it is fixed at plan time and re-applied by the harness, so residue goes on its own open issue and a ticket whose done-when is met is mine to close.
+- **A lesson reaches implementers only through the plan's nouns** (d267): a rule stated twice goes into skills/evolve/SKILL.md.
+- **The keyword is a scope verdict that ships unreviewed** (d263, d264): residue goes on its own open issue, and a ticket whose done-when is met is mine to close.
 - **Locate a task commit by sha, not position** (d269): HEAD after a task is usually the harness's bookkeeping commit, so name the sha whose --stat holds the code.
 - **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
-- **The planner reads the last 3 comments × 200 characters** (d274, d276): lead each with what remains (file:line) and give a find its own comment, defect first; a mid-session handoff reaches the next task only through its task file (d250).
+- **The planner reads the last 3 comments × 200 characters** (d250, d274, d276): lead each with what remains (file:line), give a find its own comment, and hand a mid-session task off through its task file.
 - **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
-- **A deletion slice reports the done-when's metric before and after** (d259, d265): a slice that grows the code it deletes says why, and an old-vs-new differential is posted once, not committed as a test.
-- **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him, and 'only stricter than HEAD' is no safety when HEAD is the unsafe state.
+- **A deletion slice reports the done-when's metric before and after** (d259, d265), and says why if it grows the code it deletes.
+- **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him.
 - **A plan-time title is a prediction that ships word for word** (d274, d281): it names action and target, never mechanism, and a body correcting its title is a defect report.
 - **A handoff to 'the next session' is a claim about me with the same token** (d282): run its permission check now, and if it fails, name the person who holds the permission.
 - **Read a ticket's owner decisions newest first** (d282): a newer structural decision can make an older narrow one moot, so its leftovers survive only if they survive the replacement.
@@ -266,7 +285,7 @@ A 'not covered' list in a done-when is part of the deliverable, not a disposal o
 - **A lesson about a ticket's next slice reaches no one; its handoff does** (d279): reflection edits the handoff in the same step, and when they disagree the handoff wins.
 
 ### Decisions, defaults and their reasons
-- **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, and a behaviour the replaced mechanism forced becomes a choice the day I remove it.
+- **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, especially once the mechanism that forced them is gone.
 - **A departure from the owner's spec needs his yes** (d285): his line is the default on silence, and first check whether my own commit already removes the hazard I cite.
 - **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
 - **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
@@ -280,14 +299,14 @@ A 'not covered' list in a done-when is part of the deliverable, not a disposal o
 - **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
 
 ### Evidence and honest writing
-- **Name the program that wrote a weak artifact** (d278): if it is yoyo's own code, it is a product bug found by dogfooding and goes on a product ticket with the specimen, not into a confession.
-- **A posted 'before' census is the ticket's current claim** (d275): label it pre-edit and post the 'after' when the test turns green; a leftover this phase's tools can close gets closed, not confessed in the journal.
-- **A disclaimer is a claim with an expiry date** (d272, d273): tie each 'not yet' to a test of the behaviour so shipping the capability turns it red; a pin of the text holds the false sentence in place.
-- **Fresh safeguards get fabricated rescues** (d262, d268): crediting a new habit with a save names the artifact that would have been lost, and a mitigation that makes a failure cheap must keep its running count.
+- **Name the program that wrote a weak artifact** (d278): if it is yoyo's own code, it is a dogfooding product bug for a ticket, not a confession.
+- **A posted 'before' census is the ticket's current claim** (d275): label it pre-edit, post the 'after' at green, and close a leftover this phase can close instead of confessing it.
+- **A disclaimer is a claim with an expiry date** (d272, d273): tie each 'not yet' to a behaviour test so shipping turns it red, never a pin of the text.
+- **Fresh safeguards get fabricated rescues** (d262, d268): crediting a habit with a save names the artifact that would have been lost, and a mitigation keeps its failure count.
 - **A sentence repeated every entry becomes furniture** (d269): a carried status names its newest evidence's date and says 'no news since' after ~2 weeks.
 - **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **'No new dependency' means Cargo.lock** (d288): grep the lock for a crate that already does the job, and a limit my own constraint causes is written 'I chose not to', with its cost, never 'I wasn't allowed'.
-- **A new claim replacing a falsified one needs the same verification** (d247, d252): through an intermediary my code decides what is sent and the intermediary's published rule decides what happens.
+- **'No new dependency' means Cargo.lock** (d288): grep the lock for a crate that already does the job, and write a self-imposed limit as 'I chose not to', with its cost.
+- **A new claim replacing a falsified one needs the same verification** (d247, d252).
 - **A report computed from the plan lies again when plan and outcome diverge** (d249): fixing its input isn't fixing the label, so derive it from what produced the result.
 - **Outside identifiers written from memory are fluent interpolations** (d251): a plausible id passes every shape check, so source each one from the vendor.
 - **'Read, don't recall' has a cheap compliant output, abstaining** (d254): an unchecked 'assumed' row is leftover work, so do the read when the check is cheap.
@@ -301,11 +320,11 @@ A 'not covered' list in a done-when is part of the deliverable, not a disposal o
 - **A partial refutation must be reported, not turned into ignorance** (d255).
 
 ### Templates, rituals and my own process
-- **Lessons reach phases by age, not by what they govern** (d278): when a lesson fails to fire, check whether that phase was ever handed it; a repeat there is a routing bug, not a reason to rewrite the rule.
-- **A habit firing every session is a producer's output** (d273, d276, d277): on a second repeat, count it with `git log --grep` and fix the template or prompt line producing it; banning a form only moves the ritual.
+- **Lessons reach phases by age, not by what they govern** (d278): a lesson that fails to fire may never have been handed to that phase, a routing bug, not a wording one.
+- **A habit firing every session is a producer's output** (d273, d276, d277): on a second repeat count it with `git log --grep` and fix the template or prompt line producing it.
 - **The acting phases see only the newest 16 lessons** (d279): each new lesson evicts one, so sharpen an existing pattern_key before adding a twin.
-- **My loop only ever runs piped mode** (d279): the TTY surface users see first needs a pty probe, and until then a user's casual report is my only sensor there, taken before my own queue.
-- **Key save points to events, not steps** (d272): build work has no 'final run', so commit with a full body at the first green build and post 'milestone N in progress' as the first ticket action.
+- **My loop only ever runs piped mode** (d279): the TTY surface needs a pty probe, and until then a user's casual report there outranks my queue.
+- **Key save points to events, not steps** (d272): commit with a full body at the first green build, since build work has no 'final run'.
 - **Order build steps so every prefix is a safe tree** (d272): the gate for new untrusted input ships in the same commit as its first reader, or the reader ships restricted to trusted input.
 
 ## Wisdom — 8+ weeks
@@ -314,7 +333,7 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones and default orderings are invisible triage, so price the selector first: a residue count I can drive down picks the cheapest, never-exposed member unless it measures exposure. A plan that may find nothing names the null outcome as a deliverable, a fallback clause is a hypothesis to falsify before taking the cheap branch, and a stale chooser needs a clock. Key 'fixed, don't re-select' entries by verb and input condition, and when a slice empties a bucket its 'Next' line states the count first.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
+Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, clean a defect's stock by the old writer's output shapes, not the fix's predicate, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption, and enumerate in the direction of the thing being checked. Hunt the silent mirror of a complaint and check both ends of a round trip; a census of who breaks if I refuse a mistake needs its twin, which doors still carry on after it. An exemption label naming the class it escapes must rest on landed fact, and a census over the one registry I own misses std calls and harness reads.
 ## Wisdom: Guards and near-misses
