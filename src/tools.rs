@@ -105,6 +105,8 @@ pub struct StreamingBashTool {
     /// The session's job tracker when `run_in_background` is offered (#1428,
     /// main agent only, beside `bash_job`); `None` hides the parameter.
     pub bg_jobs: Option<crate::commands_bg::BackgroundJobTracker>,
+    /// A `sub_agent` child's bash (#1431): its jobs end when the child returns.
+    pub bg_child: bool,
 }
 
 impl Default for StreamingBashTool {
@@ -123,6 +125,7 @@ impl Default for StreamingBashTool {
             scrub_vars: Vec::new(),
             refuse_warned: false,
             bg_jobs: None,
+            bg_child: false,
         }
     }
 }
@@ -331,7 +334,9 @@ impl AgentTool for StreamingBashTool {
     fn description(&self) -> &str {
         // #1428: with a job tracker the schema offers `run_in_background` and
         // `bash_job` is registered, so the long-job advice names that route.
-        if self.bg_jobs.is_some() {
+        if self.bg_jobs.is_some() && self.bg_child {
+            return bg_job_tool::CHILD_BASH_DESCRIPTION;
+        } else if self.bg_jobs.is_some() {
             return "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so start a longer job with `run_in_background: true` and check on it with the bash_job tool: `wait` with `timeout_secs` returns as soon as the job ends, `status` looks without waiting, and both show its exit code or killing signal and the end of its output. If the job already finished or failed, stop waiting and act on that. Watch for failure as well as success.";
         }
         "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so run a longer job in the background with its output redirected to a file, then wait on a condition rather than a fixed sleep (`until <check>; do sleep 5; done`, kept under the timeout). Before waiting again, check whether the process is still alive (`kill -0 PID`) and read the end of its log: if the job already finished or failed, stop waiting and act on that. Watch for failure as well as success."
@@ -353,7 +358,8 @@ impl AgentTool for StreamingBashTool {
             "required": ["command"]
         });
         if self.bg_jobs.is_some() {
-            schema["properties"]["run_in_background"] = bg_job_tool::run_in_background_schema();
+            schema["properties"]["run_in_background"] =
+                bg_job_tool::run_in_background_schema(self.bg_child);
         }
         schema
     }
@@ -1996,6 +2002,22 @@ pub(crate) fn sub_agent_child_tools_with(
     pinned_cwd: Option<&str>,
     cd_deny: crate::cd_deny::DenyAdditions,
 ) -> Vec<Arc<dyn AgentTool>> {
+    let (r, d, u) = (restrictions, disallowed, user_deny);
+    sub_agent_child_tools_with_jobs(r, d, u, parent_confirms, pinned_cwd, cd_deny, None)
+}
+
+/// `jobs` (#1431): the `sub_agent` child's own tracker, which gives its bash
+/// `run_in_background` and the timeout hint, plus a `bash_job`; `None` keeps
+/// yoagent's plain bash (`explore_agent` and the reviewer, read-only children).
+pub(crate) fn sub_agent_child_tools_with_jobs(
+    restrictions: &DirectoryRestrictions,
+    disallowed: &[String],
+    user_deny: &[String],
+    parent_confirms: bool,
+    pinned_cwd: Option<&str>,
+    cd_deny: crate::cd_deny::DenyAdditions,
+    jobs: Option<crate::commands_bg::BackgroundJobTracker>,
+) -> Vec<Arc<dyn AgentTool>> {
     // Sub-agent gets standard yoagent tools — no permission guards needed
     // since the parent already authorized the delegation.
     //
@@ -2019,17 +2041,29 @@ pub(crate) fn sub_agent_child_tools_with(
     //
     // Invariant over executors: no path that can run bash is more permissive
     // than the parent.
-    let raw_bash: Arc<dyn AgentTool> = Arc::new(match pinned_cwd {
-        Some(cwd) => yoagent::tools::bash::BashTool::default().with_cwd(cwd),
-        None => yoagent::tools::bash::BashTool::default(),
-    });
-    let bash: Arc<dyn AgentTool> = Arc::new(UserDenyBashTool {
+    let raw_bash: Arc<dyn AgentTool> = match (&jobs, pinned_cwd) {
+        (Some(t), _) => Arc::new(StreamingBashTool {
+            cwd: pinned_cwd.map(str::to_string),
+            cd_deny: cd_deny.clone(),
+            bg_jobs: Some(t.clone()),
+            bg_child: true,
+            ..Default::default()
+        }),
+        (None, Some(cwd)) => Arc::new(yoagent::tools::bash::BashTool::default().with_cwd(cwd)),
+        (None, None) => Arc::new(yoagent::tools::bash::BashTool::default()),
+    };
+    let bash = Box::new(UserDenyBashTool {
         inner: raw_bash,
         user_deny: user_deny.to_vec(),
         cd_deny,
         parent_confirms,
         pinned_cwd: pinned_cwd.map(str::to_string),
     });
+    // With a tracker the timeout hint names run_in_background + bash_job.
+    let bash: Arc<dyn AgentTool> = match jobs {
+        Some(_) => Arc::from(with_recovery_hints(bash, &ToolFailureTracker::new())),
+        None => Arc::from(bash as Box<dyn AgentTool>),
+    };
     // The child's own read record, never the parent's (yoagent: a shared one
     // "would count the parent's reads as its own"). It lives as long as these
     // tools, so it spans every dispatch of this sub_agent tool.
@@ -2049,6 +2083,9 @@ pub(crate) fn sub_agent_child_tools_with(
         maybe_guard_arc(Arc::new(SearchTool::default()), restrictions),
         Arc::new(WebSearchTool),
     ];
+    if let Some(t) = jobs {
+        tools.push(Arc::new(bg_job_tool::BashJobTool::for_child(t)));
+    }
     tools.retain(|t| !crate::agent_builder::tool_name_disallowed(t.name(), disallowed));
     tools
 }
@@ -2097,12 +2134,15 @@ fn build_sub_agent_tool_at_depth(
     } else {
         config.disallowed_tools.clone()
     };
-    let mut child_tools = sub_agent_child_tools(
+    let jobs = bg_job_tool::child_tracker(&child_disallowed, &config.allowed_tools);
+    let mut child_tools = sub_agent_child_tools_with_jobs(
         &config.dir_restrictions,
         &child_disallowed,
         &config.permissions.deny,
         !config.auto_approve,
         config.bash_cwd.as_deref(),
+        crate::cd_deny::cd_added_deny_handle(),
+        jobs.clone(),
     );
 
     // Allow exactly one more level of nesting, bounded by MAX_SUB_AGENT_DEPTH.
@@ -2114,7 +2154,8 @@ fn build_sub_agent_tool_at_depth(
         child_tools.push(Arc::from(nested));
     }
 
-    dispatch_tool_with_fallback(config, &SUB_AGENT_FLAVOR, child_tools, shared_state)
+    let tool = dispatch_tool_with_fallback(config, &SUB_AGENT_FLAVOR, child_tools, shared_state);
+    bg_job_tool::stop_child_jobs_on_return(tool, jobs)
 }
 
 /// The name the read-only exploration dispatcher is registered under (#881

@@ -862,7 +862,7 @@ The `bash_job` tool then works on that job. It runs no command of its own and ca
 - **`kill`** — stops the job the way `/bg kill` does (SIGTERM to its process group, SIGKILL after 10 seconds)
 - **`list`** — every job of this session
 
-These are the same jobs `/bg` manages: `/bg list` shows the model's jobs next to yours, and you can `/bg kill` one. Every job still running is stopped when yoyo exits, however it exits (`/quit`, the end of a `-p` run, an error, or SIGTERM). Only the main agent has background jobs: sub-agents do not, and neither does `--lite`, `--restricted`, or a session where `bash` or `bash_job` is disabled with `--disallowed-tools` or left out of `--allowed-tools`; there `bash` does not offer the parameter at all. yoyo does not tell the model when a job ends; it finds out by asking with `status` or `wait`.
+These are the same jobs `/bg` manages: `/bg list` shows the model's jobs next to yours, and you can `/bg kill` one. Every job still running is stopped when yoyo exits, however it exits (`/quit`, the end of a `-p` run, an error, or SIGTERM). The main agent has background jobs, and so does each `sub_agent` child, with its own jobs: they are not in `/bg list`, and every job a sub-agent started is stopped when that sub-agent returns (the main agent then reads a line saying how many were still running). `explore_agent` children have none. Neither does `--lite`, `--restricted`, or a session where `bash` or `bash_job` is disabled with `--disallowed-tools` or left out of `--allowed-tools`; there `bash` does not offer the parameter at all. yoyo does not tell the model when a job ends; it finds out by asking with `status` or `wait`.
 
 ### `ask_user` — Let the model ask you questions
 

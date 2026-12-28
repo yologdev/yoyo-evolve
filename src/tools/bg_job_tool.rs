@@ -26,13 +26,26 @@ const WAIT_POLL: Duration = Duration::from_millis(200);
 
 /// The refusal when this bash has no tracker (sub-agents, `--lite`, or
 /// `bash_job` disabled): the parameter is not even in its schema there.
-pub(crate) const NO_BACKGROUND_REFUSAL: &str = "Background jobs are not available here: only the main agent has them, and not when the bash_job tool is disabled (--lite, --disallowed-tools). Run the command in the foreground, with a timeout of at most 600 seconds.";
+pub(crate) const NO_BACKGROUND_REFUSAL: &str = "Background jobs are not available here: only the main agent and sub_agent children have them, and not when the bash_job tool is disabled (--lite, --disallowed-tools). Run the command in the foreground, with a timeout of at most 600 seconds.";
+
+/// What a `sub_agent` child is told about its jobs (#1431). Children told
+/// "you will be notified" stop early and orphan their jobs, so it promises
+/// nothing: the child waits, and its jobs end when it returns.
+pub(crate) const CHILD_JOB_RULE: &str =
+    "You are not notified when a job ends: call `bash_job` with action `wait` before your final answer; jobs are stopped when you return.";
+
+/// bash's description in a `sub_agent` child that has a tracker (#1431).
+pub(super) const CHILD_BASH_DESCRIPTION: &str = "Execute a bash command and return stdout/stderr. Use for running scripts, installing packages, checking system state, etc. Supports an optional timeout parameter (in seconds) for long-running commands. A command is killed at its timeout, so start a longer job with `run_in_background: true` and check on it with the bash_job tool: `wait` with `timeout_secs` returns as soon as the job ends, `status` looks without waiting, and both show its exit code or killing signal and the end of its output. If the job already finished or failed, stop waiting and act on that. You are not notified when a job ends: call `bash_job` with action `wait` before your final answer; jobs are stopped when you return. Watch for failure as well as success.";
 
 /// The `run_in_background` entry of bash's schema, present only with a tracker.
-pub(super) fn run_in_background_schema() -> serde_json::Value {
+pub(super) fn run_in_background_schema(child: bool) -> serde_json::Value {
+    let end = match child {
+        true => CHILD_JOB_RULE,
+        false => "Every job still running is stopped when the session ends.",
+    };
     serde_json::json!({
         "type": "boolean",
-        "description": "Start the command as a background job and return at once with its job id; no timeout applies. Use the bash_job tool to check on it, wait for it to end, or stop it. Every job still running is stopped when the session ends."
+        "description": format!("Start the command as a background job and return at once with its job id; no timeout applies. Use the bash_job tool to check on it, wait for it to end, or stop it. {end}")
     })
 }
 
@@ -60,9 +73,13 @@ pub(super) fn start_in_background(
         extra_env,
         bash.scrub_vars.clone(),
     );
+    let ends = match bash.bg_child {
+        true => "when you return your final answer",
+        false => "when the session ends",
+    };
     let mut text = format!(
         "Started background job {id}: {command}\n\
-         It keeps running after this call and is stopped when the session ends. \
+         It keeps running after this call and is stopped {ends}. \
          Use bash_job with {{\"action\":\"wait\",\"id\":{id}}} to wait for it (returns as soon as it ends), \
          \"status\" to look without waiting, or \"kill\" to stop it."
     );
@@ -159,11 +176,24 @@ async fn report(tracker: &BackgroundJobTracker, id: u32, header: Option<String>)
 /// `bash_job`: status / wait / kill / list over the session's jobs.
 pub(crate) struct BashJobTool {
     tracker: BackgroundJobTracker,
+    /// A `sub_agent` child's tool (#1431): its description says the jobs end
+    /// when the child returns, and asks it to wait before answering.
+    child: bool,
 }
 
 impl BashJobTool {
     pub(crate) fn new(tracker: BackgroundJobTracker) -> Self {
-        Self { tracker }
+        Self {
+            tracker,
+            child: false,
+        }
+    }
+
+    pub(crate) fn for_child(tracker: BackgroundJobTracker) -> Self {
+        Self {
+            tracker,
+            child: true,
+        }
     }
 
     fn list_text(&self) -> String {
@@ -189,6 +219,9 @@ impl AgentTool for BashJobTool {
     }
 
     fn description(&self) -> &str {
+        if self.child {
+            return "Check on, wait for, or stop a background job started by bash with run_in_background. Actions: status (state, exit code or killing signal, runtime, last output), wait (like status, but first waits up to timeout_secs and returns as soon as the job ends), kill (stop it: SIGTERM to its process group, SIGKILL after 10 s), list (all your jobs). Runs no commands of its own. You are not notified when a job ends: call `bash_job` with action `wait` before your final answer; jobs are stopped when you return.";
+        }
         "Check on, wait for, or stop a background job started by bash with run_in_background. Actions: status (state, exit code or killing signal, runtime, last output), wait (like status, but first waits up to timeout_secs and returns as soon as the job ends), kill (stop it: SIGTERM to its process group, SIGKILL after 10 s), list (all jobs this session). Runs no commands of its own."
     }
 
@@ -271,6 +304,133 @@ impl AgentTool for BashJobTool {
             _ => None,
         };
         Ok(report(&self.tracker, id, header).await)
+    }
+}
+
+/// A `sub_agent` child's own tracker (#1431), or `None` where the main
+/// agent's gate (`AgentConfig::background_jobs`) would give none: bash or
+/// `bash_job` disallowed, or an `--allowed-tools` list without both.
+pub(crate) fn child_tracker(
+    disallowed: &[String],
+    allowed: &[String],
+) -> Option<BackgroundJobTracker> {
+    let disabled = crate::agent_builder::effective_disallowed_tools(disallowed);
+    let usable = |name: &str| {
+        !crate::agent_builder::tool_name_disallowed(name, &disabled)
+            && (allowed.is_empty() || allowed.iter().any(|t| t == name))
+    };
+    (usable("bash") && usable(BASH_JOB_TOOL_NAME)).then(BackgroundJobTracker::new)
+}
+
+/// The line the parent reads when a child left jobs running (#1431).
+pub(crate) fn stopped_jobs_note(n: usize) -> String {
+    format!(
+        "[yoyo] note: the sub-agent returned with {n} background job(s) still running; they were stopped."
+    )
+}
+
+/// The child's jobs must not outlive the dispatch (#1431). The child's tools,
+/// and so its tracker, are built once per `sub_agent` tool and live across
+/// dispatches, so the stop is here, at the end of each call. Two dispatches
+/// of the same tool can run at once and share the tracker, so only the last
+/// one to return stops the jobs (`in_flight`); an earlier one's jobs live
+/// until then. A call dropped mid-flight (the parent's turn cancelled) stops
+/// them from `Drop`, on the runtime, since it cannot await.
+struct StopChildJobsTool {
+    inner: Box<dyn AgentTool>,
+    tracker: BackgroundJobTracker,
+    in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Leaves the in-flight count on every exit; stops the jobs from `Drop` only
+/// when the call never reached its normal end (`armed`).
+struct InFlight<'a> {
+    tool: &'a StopChildJobsTool,
+    armed: bool,
+}
+
+impl InFlight<'_> {
+    /// Leave; `true` when this was the last dispatch in flight.
+    fn leave(&mut self) -> bool {
+        self.armed = false;
+        self.tool
+            .in_flight
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst)
+            == 1
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if self.armed && self.leave() {
+            let tracker = self.tool.tracker.clone();
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                rt.spawn(async move { tracker.stop_running().await });
+            }
+        }
+    }
+}
+
+/// Wrap a `sub_agent` tool so its child's jobs are stopped when it returns;
+/// with no tracker the tool is returned as it was.
+pub(crate) fn stop_child_jobs_on_return(
+    inner: Box<dyn AgentTool>,
+    tracker: Option<BackgroundJobTracker>,
+) -> Box<dyn AgentTool> {
+    match tracker {
+        None => inner,
+        Some(tracker) => Box::new(StopChildJobsTool {
+            inner,
+            tracker,
+            in_flight: Default::default(),
+        }),
+    }
+}
+
+#[async_trait::async_trait]
+impl AgentTool for StopChildJobsTool {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+    fn label(&self) -> &str {
+        self.inner.label()
+    }
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+    fn parameters_schema(&self) -> serde_json::Value {
+        self.inner.parameters_schema()
+    }
+    async fn execute(
+        &self,
+        params: serde_json::Value,
+        ctx: ToolContext,
+    ) -> Result<ToolResult, ToolError> {
+        self.in_flight
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut guard = InFlight {
+            tool: self,
+            armed: true,
+        };
+        let result = self.inner.execute(params, ctx).await;
+        let stopped = match guard.leave() {
+            true => self.tracker.stop_running().await,
+            false => 0,
+        };
+        if stopped == 0 {
+            return result;
+        }
+        let note = stopped_jobs_note(stopped);
+        match result {
+            Ok(mut r) => {
+                r.content.push(Content::Text {
+                    text: format!("\n\n{note}"),
+                });
+                Ok(r)
+            }
+            Err(ToolError::Failed(msg)) => Err(ToolError::Failed(format!("{msg}\n\n{note}"))),
+            Err(other) => Err(other),
+        }
     }
 }
 
@@ -456,6 +616,225 @@ mod tests {
             .execute(serde_json::json!({"action": "run", "id": 1}), ctx())
             .await
             .is_err());
+    }
+
+    // === #1431: a sub_agent child's own jobs ===
+
+    fn child_tools(jobs: bool) -> Vec<std::sync::Arc<dyn AgentTool>> {
+        let jobs = jobs.then(|| child_tracker(&[], &[]).expect("no disallow list"));
+        let deny = crate::cd_deny::DenyAdditions::default();
+        let none = crate::cli::DirectoryRestrictions::default();
+        crate::tools::sub_agent_child_tools_with_jobs(&none, &[], &[], false, None, deny, jobs)
+    }
+
+    fn named(tools: &[std::sync::Arc<dyn AgentTool>], name: &str) -> bool {
+        tools.iter().any(|t| t.name() == name)
+    }
+
+    fn offers_background(tools: &[std::sync::Arc<dyn AgentTool>]) -> bool {
+        let bash = tools.iter().find(|t| t.name() == "bash").expect("bash");
+        crate::bash_timeout_hint::schema_offers_background(&bash.parameters_schema())
+    }
+
+    #[test]
+    fn a_sub_agent_child_has_bash_job_and_the_explore_child_does_not() {
+        let with = child_tools(true);
+        assert!(named(&with, BASH_JOB_TOOL_NAME) && offers_background(&with));
+        // explore_agent and the reviewer build through the jobs-free door.
+        let none = crate::cli::DirectoryRestrictions::default();
+        let ro = crate::tools::read_only_child_disallowed(&[]);
+        let explore = crate::tools::sub_agent_child_tools(&none, &ro, &[], false, None);
+        assert!(!named(&explore, BASH_JOB_TOOL_NAME) && !offers_background(&explore));
+        let src = include_str!("../tools.rs");
+        let body = src
+            .split("fn build_read_only_dispatch_tool(")
+            .nth(1)
+            .unwrap();
+        let body = body.split("\n}\n").next().unwrap();
+        assert!(body.contains("sub_agent_child_tools(") && !body.contains("_with_jobs"));
+    }
+
+    #[test]
+    fn the_child_tracker_follows_the_main_agents_gate() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let rows: &[(Vec<String>, Vec<String>, bool)] = &[
+            (vec![], vec![], true),
+            (crate::tools::read_only_child_disallowed(&[]), vec![], true),
+            (s(&["bash_job"]), vec![], false),
+            (s(&["bash"]), vec![], false),
+            (crate::cli::compute_lite_disallowed_tools(), vec![], false),
+            (vec![], s(&["bash"]), false),
+            (vec![], s(&["bash", "bash_job"]), true),
+        ];
+        for (disallowed, allowed, want) in rows {
+            let got = child_tracker(disallowed, allowed).is_some();
+            assert_eq!(got, *want, "{disallowed:?} {allowed:?}");
+        }
+    }
+
+    #[test]
+    fn the_childs_texts_promise_no_notification_and_say_jobs_end_on_return() {
+        let tools = child_tools(true);
+        let bash = tools.iter().find(|t| t.name() == "bash").unwrap();
+        let job = tools
+            .iter()
+            .find(|t| t.name() == BASH_JOB_TOOL_NAME)
+            .unwrap();
+        let schema = bash.parameters_schema()["properties"]["run_in_background"].to_string();
+        for text in [bash.description(), job.description(), schema.as_str()] {
+            assert!(text.contains(CHILD_JOB_RULE), "{text}");
+            assert!(!text.contains("session ends"), "{text}");
+        }
+        // The main agent's texts are unchanged.
+        let main = StreamingBashTool {
+            bg_jobs: Some(BackgroundJobTracker::new()),
+            ..Default::default()
+        };
+        assert!(!main.description().contains(CHILD_JOB_RULE));
+        assert!(!BashJobTool::new(BackgroundJobTracker::new())
+            .description()
+            .contains(CHILD_JOB_RULE));
+    }
+
+    #[tokio::test]
+    async fn a_real_timeout_in_a_sub_agent_childs_bash_names_bash_job_not_nohup() {
+        // The #1431 done-when: a real 1 s timeout inside the child's bash.
+        let tools = child_tools(true);
+        let bash = tools.iter().find(|t| t.name() == "bash").unwrap();
+        let params = serde_json::json!({ "command": "sleep 5", "timeout": 1 });
+        let err = bash.execute(params, ctx()).await.unwrap_err().to_string();
+        assert!(err.contains("timed out after 1s"), "{err}");
+        assert!(
+            err.contains("run_in_background") && err.contains("bash_job"),
+            "{err}"
+        );
+        assert!(!err.contains("nohup"), "{err}");
+        // A background start from the child says when its job ends.
+        let params = serde_json::json!({ "command": "sleep 30", "run_in_background": true });
+        let started = text(&bash.execute(params, ctx()).await.unwrap());
+        assert!(started.contains("stopped when you return"), "{started}");
+        let job = tools
+            .iter()
+            .find(|t| t.name() == BASH_JOB_TOOL_NAME)
+            .unwrap();
+        let killed = job.execute(serde_json::json!({"action":"kill","id":1}), ctx());
+        assert!(text(&killed.await.unwrap()).contains("Stopped job 1"));
+    }
+
+    /// A stand-in for the dispatched child: starts `jobs` jobs, then returns
+    /// `fail` or Ok, or never returns (`hang`).
+    struct StubChild {
+        tracker: BackgroundJobTracker,
+        jobs: usize,
+        fail: bool,
+        hang: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl AgentTool for StubChild {
+        fn name(&self) -> &str {
+            "sub_agent"
+        }
+        fn label(&self) -> &str {
+            "stub"
+        }
+        fn description(&self) -> &str {
+            "stub"
+        }
+        fn parameters_schema(&self) -> serde_json::Value {
+            serde_json::json!({})
+        }
+        async fn execute(
+            &self,
+            _: serde_json::Value,
+            _: ToolContext,
+        ) -> Result<ToolResult, ToolError> {
+            for _ in 0..self.jobs {
+                self.tracker.launch_bash("sleep 30", None, vec![], vec![]);
+            }
+            if self.hang {
+                std::future::pending::<()>().await;
+            }
+            match self.fail {
+                true => Err(ToolError::Failed("child failed".into())),
+                false => Ok(ToolResult {
+                    content: vec![Content::Text {
+                        text: "child answer".into(),
+                    }],
+                    details: serde_json::json!({}),
+                }),
+            }
+        }
+    }
+
+    fn stub(jobs: usize, fail: bool, hang: bool) -> (Box<dyn AgentTool>, BackgroundJobTracker) {
+        let tracker = BackgroundJobTracker::new();
+        let child = StubChild {
+            tracker: tracker.clone(),
+            jobs,
+            fail,
+            hang,
+        };
+        (
+            stop_child_jobs_on_return(Box::new(child), Some(tracker.clone())),
+            tracker,
+        )
+    }
+
+    fn all_text(r: &ToolResult) -> String {
+        r.content
+            .iter()
+            .map(|c| match c {
+                Content::Text { text } => text.clone(),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_childs_jobs_are_stopped_when_the_dispatch_returns() {
+        let (tool, tracker) = stub(2, false, false);
+        let r = tool.execute(serde_json::json!({}), ctx()).await.unwrap();
+        assert!(
+            tracker.list().iter().all(|j| j.finished),
+            "a job outlived it"
+        );
+        assert_eq!(tracker.list().len(), 2);
+        assert!(
+            all_text(&r).contains(&stopped_jobs_note(2)),
+            "{}",
+            all_text(&r)
+        );
+        // The error path stops them too, and says so in the error.
+        let (tool, tracker) = stub(1, true, false);
+        let err = tool
+            .execute(serde_json::json!({}), ctx())
+            .await
+            .unwrap_err();
+        assert!(tracker.list().iter().all(|j| j.finished));
+        assert!(err.to_string().contains(&stopped_jobs_note(1)), "{err}");
+        // Near miss: no job left running, no note, the result untouched.
+        let (tool, _) = stub(0, false, false);
+        let r = tool.execute(serde_json::json!({}), ctx()).await.unwrap();
+        assert_eq!(all_text(&r), "child answer");
+    }
+
+    #[tokio::test]
+    async fn a_dispatch_dropped_mid_flight_still_stops_its_jobs() {
+        let (tool, tracker) = stub(1, false, true);
+        let call = tool.execute(serde_json::json!({}), ctx());
+        assert!(tokio::time::timeout(Duration::from_millis(300), call)
+            .await
+            .is_err());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !tracker.list().iter().all(|j| j.finished) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(tracker.list().len(), 1);
+        assert!(
+            tracker.list()[0].finished,
+            "the job outlived a dropped dispatch"
+        );
     }
 
     #[test]
