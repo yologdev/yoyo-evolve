@@ -4,15 +4,16 @@
 //! `supports_reasoning_effort` false, so before this fix `--thinking high` on
 //! OpenRouter sent no reasoning field at all, silently. OpenRouter's chat
 //! completions API takes a top-level `reasoning_effort` (shorthand for
-//! `reasoning.effort`), so yoyo now sends it.
+//! `reasoning.effort`). yoyo set the flag itself until yoagent 0.28.4's
+//! `openrouter()` did (Day 302, #1372); these rows now guard upstream's default.
 //!
 //! Rows, each for a Claude id and a non-Claude id:
 //! (a) `--thinking high` -> `"reasoning_effort": "high"` goes out.
 //! (b) `--thinking medium` / `low` -> the same level goes out (not a constant).
 //! (c) `--thinking off` -> NO reasoning field at all: some routed models make
 //!     reasoning mandatory and reject `none`, so off means "say nothing".
-//! (d) `--thinking max` -> `high`: yoyo folds max to High, and yoagent's
-//!     default ceiling keeps `xhigh`/`max` off the wire.
+//! (d) `--thinking max` -> `max` (#1382). Superseded: until Day 298 this row
+//!     was `max -> high`, when yoyo folded max to High.
 //!
 //! Row (c) is the control for (a): the stub parses the same body, so a field
 //! that is never sent shows up as a missing key, not as a parse miss.
@@ -321,8 +322,9 @@ fn thinking_high_prints_no_not_sent_note() {
 }
 
 /// Row (d): max is sent as max. OpenRouter translates `xhigh`/`max` to each
-/// model's own supported efforts (its reasoning-tokens guide), so yoyo sets
-/// the openrouter arm's ceiling to Max (#1382, reopened 2026-12-24). Until
+/// model's own supported efforts (its reasoning-tokens guide), so the
+/// openrouter arm's ceiling is Max (#1382, reopened 2026-12-24): yoyo set it
+/// until yoagent 0.28.4's `openrouter()` did (Day 302, #1394). Until
 /// then this row was `max -> high` with a note that blamed the model for
 /// yoagent's default ceiling.
 #[test]
