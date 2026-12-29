@@ -208,6 +208,10 @@ fn run_signalled_mid_tool(extra: &[&str], signal: &str) -> Row {
         .env("ANTHROPIC_API_KEY", "dummy-test-key")
         .env_remove("API_KEY")
         .env_remove("YOYO_RESTRICTED")
+        // An evolve session exports YOYO_AUDIT=1; CI does not. With it inherited, the
+        // stream-json row passed in the session that wrote it and failed everywhere else.
+        .env_remove("YOYO_AUDIT")
+        .env_remove("YOYO_AUDIT_DIR")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
