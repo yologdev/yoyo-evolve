@@ -47,7 +47,6 @@ pub const BASH_REFUSAL_STEMS: &[&str] = &[
     "Command needs user confirmation that a sub-agent cannot obtain: ",
     "git may not be redirected outside it.",
     "Command was not confirmed by the user.",
-    crate::tools::OWN_OUTPUT_REFUSAL_STEM, // #1435: its re-issue deletes, so never auto-retried
 ];
 
 /// True when an error message is one of yoyo's deliberate refusals rather than

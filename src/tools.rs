@@ -51,10 +51,9 @@ use crate::rtk::maybe_prefix_rtk;
 
 /// `bash_job` and bash's `run_in_background` branch (#1428).
 mod bg_job_tool;
-/// #1435: refuse once an `rm` of a file written since the session started.
+/// #1435: copy aside the files an `rm` would delete that this session wrote.
 mod own_output_guard;
 pub(crate) use bg_job_tool::BASH_JOB_TOOL_NAME;
-pub(crate) use own_output_guard::REFUSAL_STEM as OWN_OUTPUT_REFUSAL_STEM;
 
 // ---------------------------------------------------------------------------
 // StreamingBashTool — real-time subprocess output via on_update and on_progress callbacks
@@ -417,9 +416,6 @@ impl AgentTool for StreamingBashTool {
         // #1229: judged in the folder the command runs in (`cmd.current_dir` below).
         let runs_in = self.cwd.as_ref().map(std::path::PathBuf::from);
         let runs_in = runs_in.or_else(|| std::env::current_dir().ok());
-        if let Some(refusal) = own_output_guard::refusal(command, runs_in.as_deref()) {
-            return Err(ToolError::Failed(refusal));
-        }
         if let Some(warning) = analyze_bash_command_in(command, runs_in.as_deref()) {
             if self.refuse_warned {
                 return Err(ToolError::Failed(crate::warned_policy::unattended_refusal(
@@ -449,9 +445,18 @@ impl AgentTool for StreamingBashTool {
             }
         }
 
+        // #1435: after every deny and confirm (a refused command keeps
+        // nothing), copy aside the files this session wrote that the command
+        // would delete; the command then runs as asked.
+        let kept_note = own_output_guard::keep_copies(command, runs_in.as_deref());
+
         // #1428: judged above exactly as a foreground command; only the run differs.
         if params.get("run_in_background").and_then(|v| v.as_bool()) == Some(true) {
-            return bg_job_tool::start_in_background(self, command, &params);
+            let mut started = bg_job_tool::start_in_background(self, command, &params)?;
+            if let Some(Content::Text { text }) = started.content.first_mut() {
+                *text = own_output_guard::with_note(std::mem::take(text), kept_note.as_deref());
+            }
+            return Ok(started);
         }
 
         // Apply RTK prefix for supported commands
@@ -640,6 +645,11 @@ impl AgentTool for StreamingBashTool {
                 }
                 let partial = accumulated.lock().await.render(); // already capped by the reader
                 let msg = timed_out_error(timeout.as_secs(), &partial, over_limit.as_deref());
+                // Last, so the first line still starts with TIMED_OUT_PREFIX.
+                let msg = match &kept_note {
+                    Some(note) => format!("{msg}\n{note}"),
+                    None => msg,
+                };
                 return Err(ToolError::Failed(msg));
             }
             status = child.wait() => {
@@ -705,6 +715,7 @@ impl AgentTool for StreamingBashTool {
             Some(note) => format!("{note}\n{exit_line}\n{output}"),
             None => format!("{exit_line}\n{output}"),
         };
+        let formatted = own_output_guard::with_note(formatted, kept_note.as_deref());
 
         Ok(TR {
             content: vec![Content::Text { text: formatted }],
