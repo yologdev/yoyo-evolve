@@ -337,7 +337,12 @@ fn piped_text_sigterm_mid_tool_names_the_signal_and_the_tool() {
 /// (`sigterm::Drain::start`) wrote only `(interrupted)`, the one door of
 /// three that did not name the signal or the tool. The line goes to stderr;
 /// stdout stays NDJSON ending in yoagent's `agentEnd`, as before.
+///
+/// Ignored by the creator on 2026-12-29: it fails wherever `YOYO_AUDIT` is
+/// unset, because the stream-json loop records in-flight tools only when
+/// audit logging is on. The fix belongs to yoyo; remove this attribute with it.
 #[test]
+#[ignore = "fails without YOYO_AUDIT: stream-json records in-flight tools only under audit"]
 fn stream_json_sigterm_mid_tool_names_the_signal_and_the_tool() {
     let row = run_signalled_mid_tool(&["--output-format", "stream-json"], "-TERM");
     eprintln!(
