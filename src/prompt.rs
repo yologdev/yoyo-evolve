@@ -9,7 +9,7 @@ use yoagent::agent::Agent;
 use yoagent::context::total_tokens;
 use yoagent::*;
 
-use crate::prompt_budget::{audit_log_tool_call, is_audit_enabled, session_budget_exhausted};
+use crate::prompt_budget::{audit_log_tool_call, session_budget_exhausted};
 use crate::session::{ChangeKind, SessionChanges};
 
 #[cfg(test)]
@@ -2119,13 +2119,16 @@ async fn handle_stream_json_events(
                         // #794 half (a): the other half of the pair — count
                         // every tool call, write-class or not.
                         changes.record_tool_call();
-                        // Only pay the clone when audit logging is actually on.
-                        if is_audit_enabled() {
-                            audit_inflight.insert(
-                                tool_call_id.clone(),
-                                (tool_name.clone(), args.clone(), Instant::now()),
-                            );
-                        }
+                        // #1440: recorded whether or not audit logging is on. This map
+                        // is also the stopped-by line's source of the in-flight tool's
+                        // name (#1436, `drain.start` below), the same as the text door's
+                        // ungated `PromptEventState::audit_inflight`. The audit *write*
+                        // stays gated: `audit_log_tool_call` returns early unless
+                        // `is_audit_enabled()`.
+                        audit_inflight.insert(
+                            tool_call_id.clone(),
+                            (tool_name.clone(), args.clone(), Instant::now()),
+                        );
                     }
                     AgentEvent::ToolExecutionEnd {
                         tool_call_id, tool_name, is_error, result,
