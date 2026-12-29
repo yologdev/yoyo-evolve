@@ -42,6 +42,7 @@ Deterministic checks in `cargo test`. Each one's rule, remedy and history is in 
 - System-prompt-chokepoint gate: [`tests/system_prompt_chokepoint.rs`](docs/architecture/tests/system_prompt_chokepoint.rs.md)
 - Lock-recovery chokepoint gate: [`tests/lock_recovery_chokepoint.rs`](docs/architecture/tests/lock_recovery_chokepoint.rs.md)
 - Doc-symbol freshness gate: [`tests/doc_symbols.rs`](docs/architecture/tests/doc_symbols.rs.md)
+- Session-env scrub gate: [`tests/session_env_scrub.rs`](docs/architecture/tests/session_env_scrub.rs.md)
 
 ## Topics
 
