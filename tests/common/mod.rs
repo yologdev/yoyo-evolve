@@ -191,3 +191,33 @@ pub fn calls_directly(body: &str, name: &str) -> bool {
     }
     false
 }
+
+/// A `Command` for the built `yoyo` binary with every inherited `YOYO_*`
+/// variable removed. Use this, not `Command::new(env!("CARGO_BIN_EXE_yoyo"))`,
+/// in any test that spawns yoyo; re-add what a test needs with `.env(..)`.
+///
+/// Why (Day 303, #1440): `tests/sigterm_mid_tool.rs`'s stream-json row passed
+/// in the evolve session that wrote it and failed everywhere else, because the
+/// spawned binary inherited that session's `YOYO_AUDIT=1`. The fix then was one
+/// hand-copied `env_remove`, which the next test file does not inherit, and the
+/// session also carried `YOYO_SESSION_BUDGET_SECS`, which no `export` grep
+/// found. So this removes by **prefix**, read from the live environment, the
+/// way cargo's own testsuite does (`cargo-test-support`'s `test_env()` strips
+/// every `CARGO_*` var after `CARGO_PROFILE_*` leaked in from rust-lang/rust
+/// CI, PR #11757): the next session variable is covered without anyone
+/// remembering it. `tests/session_env_scrub.rs` is the ratchet that makes new
+/// spawning tests use this (or `common/pty.rs`'s `env_clear`ing twin of the
+/// same name).
+///
+/// Limit, stated: only the `YOYO_` prefix. Other inherited variables (`HOME`,
+/// provider keys, `XDG_*`, `NO_COLOR`) are each test's own business.
+#[allow(dead_code)] // compiled into every crate that says `mod common;`
+pub fn yoyo_command() -> std::process::Command {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_yoyo"));
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"YOYO_") {
+            cmd.env_remove(&name);
+        }
+    }
+    cmd
+}

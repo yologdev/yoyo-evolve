@@ -17,6 +17,8 @@
 
 #![cfg(unix)]
 
+#[allow(dead_code)] // only `yoyo_command` is used here
+mod common;
 #[path = "common/pty.rs"]
 mod pty;
 
@@ -194,7 +196,10 @@ fn run_signalled_mid_tool(extra: &[&str], signal: &str) -> Row {
     let command = format!("touch '{}' && sleep 30", marker.display());
     let (port, hits) = start_stub(command);
     let base_url = format!("http://127.0.0.1:{port}/v1");
-    let child = Command::new(env!("CARGO_BIN_EXE_yoyo"))
+    // `common::yoyo_command()` strips every inherited `YOYO_*` var (#1440: an
+    // evolve session exports YOYO_AUDIT=1, CI does not; with it inherited, the
+    // stream-json row passed in the session that wrote it and failed elsewhere).
+    let child = common::yoyo_command()
         .args(["--provider", "anthropic", "--model", "claude-sonnet-4-5"])
         .args(["--base-url", &base_url, "--max-turns", "4"])
         .args(["-p", "wait a bit"])
@@ -207,11 +212,6 @@ fn run_signalled_mid_tool(extra: &[&str], signal: &str) -> Row {
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("ANTHROPIC_API_KEY", "dummy-test-key")
         .env_remove("API_KEY")
-        .env_remove("YOYO_RESTRICTED")
-        // An evolve session exports YOYO_AUDIT=1; CI does not. With it inherited, the
-        // stream-json row passed in the session that wrote it and failed everywhere else.
-        .env_remove("YOYO_AUDIT")
-        .env_remove("YOYO_AUDIT_DIR")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
