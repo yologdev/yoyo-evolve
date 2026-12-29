@@ -231,6 +231,7 @@ fn find_reason(argv: &[String]) -> Option<String> {
                 .map(|t| Word {
                     text: t.clone(),
                     dynamic: false,
+                    glob_quoted: false,
                 })
                 .collect();
             if let Some(destroyer) = runs_destroyer(&words, 0) {
@@ -949,28 +950,58 @@ fn command_line_argument(words: &[Word], depth: usize, pwd_trusted: bool) -> Opt
     })
 }
 
+/// One `rm` operand as [`rm_operands`] reads it (#1435).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RmOperand {
+    /// The word as written, quotes removed, nothing expanded.
+    pub(crate) text: String,
+    /// The word is a pathname pattern bash expands: it holds an unquoted
+    /// `*`, `?` or `[` and no `$`/`$(…)`/backtick part.
+    pub(crate) glob: bool,
+    /// Its `rm` has `-r`/`-R` (in any short cluster) or `--recursive`
+    /// (or a GNU abbreviation of it), read as [`rm_reason`] reads them.
+    pub(crate) recursive: bool,
+}
+
 /// #1435: the operands of every `rm` `cmd` runs, read as [`rm_reason`] reads
 /// argv (wrappers stepped over, `sh -c`/`eval`/`trap` scripts followed),
 /// so the own-output guard in `src/tools/own_output_guard.rs` sees the same
 /// commands the safety check does. Words are returned as written (quotes
-/// removed): a `$VAR`, a glob or a `~` is not expanded, so the caller's
-/// existence check lets it through. Heredoc bodies are not read.
-pub(crate) fn rm_operands(cmd: &str) -> Vec<String> {
-    fn collect(cmd: &str, depth: usize, out: &mut Vec<String>) {
+/// removed): a `$VAR` or a `~` is not expanded, so the caller's existence
+/// check lets it through; a glob is marked ([`RmOperand::glob`]) for the
+/// caller to expand. Heredoc bodies are not read.
+pub(crate) fn rm_operands(cmd: &str) -> Vec<RmOperand> {
+    fn collect(cmd: &str, depth: usize, out: &mut Vec<RmOperand>) {
         for (src, _) in crate::bash_parse::simple_commands_as_run(cmd) {
             let Some(words) = split_words(&src) else {
                 continue;
             };
             match unwrap_wrappers(&words, depth) {
                 Unwrapped::Argv(argv) if argv.first().is_some_and(|p| base(p) == "rm") => {
-                    let mut opts_done = false;
-                    for a in &argv[1..] {
+                    // `Argv` is the tail of `words` (`texts[i..]`), so the
+                    // same offset finds each argument's quoting.
+                    let at = &words[words.len() - argv.len()..];
+                    let (mut recursive, mut opts_done) = (false, false);
+                    let mut ops: Vec<RmOperand> = Vec::new();
+                    for (a, w) in argv[1..].iter().zip(&at[1..]) {
                         if opts_done || a == "-" || !a.starts_with('-') {
-                            out.push(a.clone());
+                            let glob = !w.dynamic
+                                && !w.glob_quoted
+                                && a.chars().any(super::read_only_programs::is_glob_char);
+                            ops.push(RmOperand {
+                                text: a.clone(),
+                                glob,
+                                recursive: false,
+                            });
                         } else if a == "--" {
                             opts_done = true;
+                        } else if a.starts_with("--") {
+                            recursive |= long_flag(a, "--recursive");
+                        } else {
+                            recursive |= a.contains(['r', 'R']);
                         }
                     }
+                    out.extend(ops.into_iter().map(|o| RmOperand { recursive, ..o }));
                 }
                 Unwrapped::Script(script) => collect(&script, depth + 1, out),
                 _ => {}

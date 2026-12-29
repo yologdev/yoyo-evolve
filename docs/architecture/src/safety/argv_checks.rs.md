@@ -239,3 +239,7 @@ Unchanged: `crontab -r`/`-ri`/`-r -i`/`-u bob -r`, `sudo`/`env`/`timeout`/path f
 ### Day 303 (02:00, Task 2, Part of #1435): `rm_operands`
 
 `pub(crate) fn rm_operands(cmd)` returns every `rm` operand `cmd` runs, read the way `rm_reason` reads argv (wrappers stepped over, `sh -c`/`eval`/`trap` scripts followed one level deeper; heredoc bodies not read), words as written with quotes removed and nothing expanded. Re-exported from `src/safety.rs` for the own-output guard (`src/tools/own_output_guard.rs`), so it needs no second rm parser. Tested there.
+
+### Day 304 (12:34, Task 1, Part of #1435): `rm_operands` returns `RmOperand`
+
+`rm_operands` now returns `Vec<RmOperand { text, glob, recursive }>`. `glob` is true when the word holds an unquoted `*`, `?` or `[` and no dynamic part (`$X`, `$(…)`, backticks), read from the new `Word::glob_quoted` bit (src/safety/read_only_programs.rs). `recursive` is the rm's `-r`/`-R` in any short cluster or `--recursive`/an abbreviation, the same reading as `rm_reason`. The argument quoting is found by offset: `Unwrapped::Argv` is always the tail `texts[i..]` of the split words. The superseded sentence "a `$VAR`, a glob or a `~` is not expanded" in its doc comment now says the glob is marked for the caller to expand. Only consumer: `src/tools/own_output_guard.rs`, where it is tested.

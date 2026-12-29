@@ -66,10 +66,18 @@ const TRUSTED_BIN_DIRS: &[&str] = &[
 
 /// One shell word: its unquoted text and whether any part of it is expanded
 /// at run time (`$X`, `$(…)`, backticks), so its value cannot be seen.
+/// `glob_quoted` (#1435): a `*`, `?` or `[` in it was quoted or escaped, so
+/// bash does not expand the word as a pattern (`rm '*.csv'` is literal).
 #[derive(Debug, Clone)]
 pub(super) struct Word {
     pub(super) text: String,
     pub(super) dynamic: bool,
+    pub(super) glob_quoted: bool,
+}
+
+/// A character bash would read as a pathname-expansion pattern when unquoted.
+pub(super) fn is_glob_char(c: char) -> bool {
+    matches!(c, '*' | '?' | '[')
 }
 
 /// Consume a `$(…)`, `${…}` or `<(…)` body starting just after the opener,
@@ -119,6 +127,7 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
     let mut cur = Word {
         text: String::new(),
         dynamic: false,
+        glob_quoted: false,
     };
     let mut in_word = false;
     let mut skip_next_word = false;
@@ -134,6 +143,7 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
         *cur = Word {
             text: String::new(),
             dynamic: false,
+            glob_quoted: false,
         };
         *in_word = false;
     };
@@ -143,6 +153,7 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
             '\\' => match chars.next() {
                 Some('\n') => {}
                 Some(n) => {
+                    cur.glob_quoted |= is_glob_char(n);
                     cur.text.push(n);
                     in_word = true;
                 }
@@ -153,7 +164,10 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
                 loop {
                     match chars.next()? {
                         '\'' => break,
-                        n => cur.text.push(n),
+                        n => {
+                            cur.glob_quoted |= is_glob_char(n);
+                            cur.text.push(n);
+                        }
                     }
                 }
             }
@@ -166,6 +180,7 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
                             n @ ('"' | '\\' | '$' | '`') => cur.text.push(n),
                             '\n' => {}
                             n => {
+                                cur.glob_quoted |= is_glob_char(n);
                                 cur.text.push('\\');
                                 cur.text.push(n);
                             }
@@ -202,7 +217,10 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
                             }
                             cur.text.push('`');
                         }
-                        n => cur.text.push(n),
+                        n => {
+                            cur.glob_quoted |= is_glob_char(n);
+                            cur.text.push(n);
+                        }
                     }
                 }
             }
@@ -258,6 +276,7 @@ pub(super) fn split_words(src: &str) -> Option<Vec<Word>> {
                     cur = Word {
                         text: String::new(),
                         dynamic: false,
+                        glob_quoted: false,
                     };
                     in_word = false;
                 } else {
