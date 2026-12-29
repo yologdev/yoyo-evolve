@@ -348,10 +348,11 @@ fn text_mode_prints_one_wait_line_for_a_429() {
     assert_eq!(r.stdout.trim(), "pong", "{d}");
 }
 
-/// stream-json: the same 429, waited out by yoyo's rate-limit wrapper (not
-/// yoagent's retry), emits exactly ONE `providerRetry` event naming the 429,
-/// in yoagent's shape, so a script can tell the wait from a hang (#1365).
-/// Every stdout line stays valid NDJSON: the stderr wait line stays on stderr.
+/// stream-json: the same 429, waited out under yoagent's rate-limit window
+/// (#1377; until Day 304 by yoyo's own wrapper loop), emits exactly ONE
+/// `providerRetry` event naming the rate limit, so a script can tell the wait
+/// from a hang (#1365). Every stdout line stays valid NDJSON: the stderr wait
+/// line stays on stderr.
 #[test]
 fn stream_json_emits_one_provider_retry_for_a_waited_429() {
     let r = run_stub_window(
@@ -376,16 +377,26 @@ fn stream_json_emits_one_provider_retry_for_a_waited_429() {
         .collect();
     assert_eq!(retries.len(), 1, "one providerRetry for one wait: {d}");
     let retry = retries[0];
+    // yoagent's text for a `RateLimited` (no Retry-After on this stub):
+    // "Rate limited". Until Day 304 yoyo's own line named "HTTP 429".
     assert!(
-        retry["error"].as_str().unwrap_or_default().contains("429"),
-        "the event names the 429: {retry}"
+        retry["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Rate limited"),
+        "the event names the rate limit: {retry}"
     );
     assert_eq!(retry["attempt"], 1, "{retry}");
+    // Re-derived from yoagent 0.28.4 (docs/concepts/retry.md): under the
+    // window there is no fixed total, and a rate limit's event reports
+    // `attempt + 1`. Until Day 304 yoyo's own event sent 0 here.
     assert_eq!(
-        retry["maxAttempts"], 0,
-        "0 = no fixed count, the window bounds it: {retry}"
+        retry["maxAttempts"], 2,
+        "attempt + 1 = no fixed count, the window bounds it: {retry}"
     );
-    assert!(retry["delayMs"].as_u64().unwrap_or(0) >= 1000, "{retry}");
+    // No Retry-After: yoagent's default backoff, 1 s with +-20% jitter.
+    let delay = retry["delayMs"].as_u64().unwrap_or(0);
+    assert!((800..=1200).contains(&delay), "{retry}");
     assert_eq!(wait_lines(&r).len(), 1, "the stderr line still prints: {d}");
     assert!(r.stdout.contains("pong"), "{d}");
 }

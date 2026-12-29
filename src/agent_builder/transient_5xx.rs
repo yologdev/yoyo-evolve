@@ -30,7 +30,8 @@
 //!   not retry, a STRING code `"502"`..`"504"`, or a numeric 502/504 naming
 //!   `DEADLINE_EXCEEDED`. Only before any content ([`delivers_content`]).
 //! - [`reclassify_404`] and the `answered` set (#1374 shape 4).
-//! - The idle limit for a silent stream and the rate-limit window, below.
+//! - The idle limit for a silent stream, below, and the knob for yoagent's
+//!   rate-limit window (the wait itself is yoagent's since Day 304, #1377).
 //!
 //! The status strings [`leading_status`] matches are built from the HTTP
 //! status line (`classify_eventsource_error`'s `InvalidStatusCode` arm,
@@ -74,9 +75,10 @@
 //! content in a row (`idle_cuts_in_a_row`, one count per wrapper, so per
 //! agent); the second ends the call as a non-retried `Other(..)` saying it
 //! was cut twice and naming [`IDLE_ENV_VAR`]. A call that delivers any of a
-//! reply, or succeeds, resets the count; 5xx, in-stream errors and 429 waits
-//! leave it alone. yoagent has one retry budget for every retryable kind
-//! (`RetryConfig::max_retries`), so the per-kind cap lives here. Both
+//! reply, or succeeds, resets the count; 5xx, in-stream errors and 429s
+//! leave it alone. yoagent counts an idle cut (`Network`) in the same
+//! `RetryConfig::max_retries` as every non-rate-limit error (rate limits
+//! have their own window since 0.28.4), so the idle cap lives here. Both
 //! unretried idle errors carry [`NOT_RESENT`], which yoyo's whole-prompt
 //! retry reads as terminal: before that, `timeout` inside the variable's
 //! own name made text `-p` re-run the prompt up to 5 more times.
@@ -254,15 +256,10 @@ pub(crate) struct Transient5xxRetry {
     /// How long the stream may stay silent (#1374 shape 3), as the user set
     /// it or left it; resolved per call by where the call goes.
     idle_limit: IdleLimit,
-    /// How long one rate-limit episode may be waited out; `None` = off,
-    /// every `RateLimited` goes straight to yoagent (#1374 shape 2).
-    rate_limit_window: Option<Duration>,
-    /// The current rate-limit episode, shared by yoagent's re-calls.
-    episode: std::sync::Mutex<Option<RateLimitEpisode>>,
     /// Idle cuts before any content in a row, across calls (#1374): the
     /// second ends the call unretried ([`IDLE_CUTS_BEFORE_GIVING_UP`]).
     /// Reset by any call that delivers part of a reply or succeeds; 5xx,
-    /// in-stream errors and 429 waits leave it alone.
+    /// in-stream errors and 429s leave it alone.
     idle_cuts_in_a_row: std::sync::atomic::AtomicU32,
     /// Model ids that have completed a call through this wrapper (#1374
     /// shape 4): a later 404 for one of them is retried, see
@@ -419,23 +416,15 @@ fn idle_limit_from_env() -> IdleLimit {
     ))
 }
 
-// ---- #1374 shape 2: waiting out a rate limit (Day 298) ----
+// ---- #1374 shape 2: waiting out a rate limit (Day 298; moved to yoagent Day 304) ----
 //
-// **Why here and not in yoagent's `RetryConfig`.** yoagent 0.28.3 has ONE
-// retry budget (`RetryConfig`: 3 retries, 1 s doubling, Retry-After clamped
-// to `max_delay_ms` = 30 s) for both `RateLimited` and `Network`. A rate
-// limit wants a long wall-clock budget sized by Retry-After; a transport
-// error, including this file's idle cut (`Network`), wants a small count,
-// since each re-send can cost a whole idle window. Raising `max_retries`
-// would fix the first by multiplying the second (4 × 300 s, #1374), so the
-// 429 window lives in this wrapper, which sees `RateLimited` before yoagent
-// does. Upstream ask for per-kind budgets: #1376; when yoagent has them,
-// delete this section and set the window through the builder.
-//
-// Not `prompt_retry_limits`' policy: that one decides the text-mode
-// whole-prompt retry (`MAX_INLINE_RETRY_AFTER`, and a notice that speaks
-// only above 120 s); this one runs per provider call, in every output
-// mode, and says every wait.
+// yoagent 0.28.4 gives rate limits a time budget of their own
+// (`Agent::with_rate_limit_window`, `SubAgentTool::with_rate_limit_window`,
+// docs/concepts/retry.md "A separate budget for rate limits"), so the wait
+// loop that lived here until Day 304 is gone (#1377). What stays is the knob:
+// [`rate_limit_window`] reads it, and the agent builder and the sub-agent
+// builder pass it to yoagent. The window is per turn, from that turn's first
+// rate limit; there is no cross-call episode any more.
 
 /// The variable that sets the rate-limit window, in whole seconds.
 pub(crate) const RATE_LIMIT_ENV_VAR: &str = "YOYO_RATE_LIMIT_WINDOW_SECS";
@@ -443,28 +432,16 @@ pub(crate) const RATE_LIMIT_ENV_VAR: &str = "YOYO_RATE_LIMIT_WINDOW_SECS";
 /// The window when [`RATE_LIMIT_ENV_VAR`] is unset, empty or unreadable.
 pub(crate) const DEFAULT_RATE_LIMIT_WINDOW_SECS: u64 = 300;
 
-/// The first wait when the provider sends no Retry-After; doubles per wait.
-const RATE_LIMIT_FIRST_BACKOFF: Duration = Duration::from_secs(2);
-
-/// The longest backoff wait without a Retry-After.
-const RATE_LIMIT_MAX_BACKOFF: Duration = Duration::from_secs(60);
-
-/// The shortest wait, even for `Retry-After: 0`, so a server answering 429
-/// with "now" cannot turn the window into a hot loop of requests.
-const RATE_LIMIT_MIN_WAIT: Duration = Duration::from_secs(1);
-
-/// A 429 more than this long after the episode's last one starts a fresh
-/// window. Longer than yoagent's largest re-call delay (Retry-After clamped
-/// to 30 s), so yoagent's own retries of a spent window stay in it and go
-/// straight through, instead of each getting a whole new window.
-const RATE_LIMIT_EPISODE_GAP: Duration = Duration::from_secs(60);
-
 /// Read [`RATE_LIMIT_ENV_VAR`]'s value by [`parse_secs_setting`]'s rule.
 pub(crate) fn parse_rate_limit_window(raw: Option<&str>) -> Result<Option<Duration>, String> {
     parse_secs_setting(RATE_LIMIT_ENV_VAR, DEFAULT_RATE_LIMIT_WINDOW_SECS, raw)
 }
 
-fn rate_limit_window_from_env() -> Option<Duration> {
+/// The rate-limit window every agent and sub-agent is built with: `None`
+/// when [`RATE_LIMIT_ENV_VAR`] turns it off, so yoagent's shared
+/// `max_retries` budget applies to rate limits as it did before the window.
+/// An unreadable value warns once and gets the default.
+pub(crate) fn rate_limit_window() -> Option<Duration> {
     static WARNED: Once = Once::new();
     let raw = std::env::var(RATE_LIMIT_ENV_VAR).ok();
     setting_or_default(
@@ -474,61 +451,51 @@ fn rate_limit_window_from_env() -> Option<Duration> {
     )
 }
 
-/// How long to wait before re-sending a rate-limited call, or `None` when
-/// the window is spent. `used` is the episode's time so far; `retry_after`
-/// is the server's Retry-After; `backoff` the wait to use without one.
-fn rate_limit_wait(
-    window: Duration,
-    used: Duration,
-    retry_after: Option<Duration>,
-    backoff: Duration,
-) -> Option<Duration> {
-    let left = window.checked_sub(used).filter(|l| !l.is_zero())?;
-    Some(
-        retry_after
-            .unwrap_or(backoff)
-            .max(RATE_LIMIT_MIN_WAIT)
-            .min(left),
-    )
-}
-
-/// The one stderr line said for each wait.
-fn rate_limit_wait_line(
-    wait: Duration,
-    from_header: bool,
-    used: Duration,
-    window: Duration,
-) -> String {
-    format!(
-        "rate limited by the provider (HTTP 429/503/529): waiting {}s ({}); \
-         {}s of {}s window used — {RATE_LIMIT_ENV_VAR} changes it",
-        wait.as_secs_f64().ceil(),
+/// The stderr line for one wait yoagent makes under the window, given what
+/// its `ProviderRetry` carries: `error` is a `RateLimited`'s text ("Rate
+/// limited", or "Rate limited, retry after 2000ms" when the server named a
+/// wait). `None` for any other retry, or with no window, so those keep
+/// `prompt_retry::provider_retry_notice`'s "attempt N of M" line; under the
+/// window there is no M, and this line names the knob instead.
+pub(crate) fn rate_limit_wait_line(
+    window: Option<Duration>,
+    error: &str,
+    attempt: usize,
+    delay_ms: u64,
+) -> Option<String> {
+    let window = window?;
+    if !error.trim_start().starts_with("Rate limited") {
+        return None;
+    }
+    let from_header = error.contains("retry after");
+    Some(format!(
+        "rate limited by the provider (HTTP 429/503/529): waiting {:.1}s ({}), \
+         retry {attempt} within the {}s window — {RATE_LIMIT_ENV_VAR} changes it",
+        delay_ms as f64 / 1000.0,
         if from_header {
             "Retry-After"
         } else {
             "backoff"
         },
-        used.as_secs(),
         window.as_secs(),
-    )
+    ))
 }
 
-/// The line said once when an episode's window runs out.
-fn rate_limit_spent_line(window: Duration) -> String {
+/// Whether `error` is the end of a turn whose rate-limit window yoagent
+/// has spent (its `GiveUp` text names `rate_limit_window`). yoyo's
+/// whole-prompt retry must not re-run it: each re-run would get a whole new
+/// window (#1377).
+pub(crate) fn is_spent_rate_limit_window(error: &str) -> bool {
+    error.contains("Rate limited: ") && error.contains("rate_limit_window")
+}
+
+/// The line said when a turn ends with its window spent, naming the knob.
+pub(crate) fn rate_limit_spent_line(window: Option<Duration>) -> String {
     format!(
-        "rate limited by the provider: the {}s window is spent, so the error goes \
-         to the normal retry/failure path ({RATE_LIMIT_ENV_VAR} changes the window)",
-        window.as_secs()
+        "rate limited by the provider: the {}s rate-limit window is spent, so the \
+         turn ends here ({RATE_LIMIT_ENV_VAR} changes the window)",
+        window.map_or(0, |w| w.as_secs())
     )
-}
-
-/// One stretch of back-to-back rate limits.
-struct RateLimitEpisode {
-    start: std::time::Instant,
-    /// The last 429, or the end of the last wait, whichever is later.
-    last: std::time::Instant,
-    /// Whether [`rate_limit_spent_line`] was said for this episode.
-    announced_spent: bool,
 }
 
 /// The words both unretried idle errors carry. yoyo's whole-prompt retry
@@ -584,8 +551,6 @@ impl Transient5xxRetry {
         Self {
             inner: Inner::Fixed(Arc::new(provider)),
             idle_limit: idle_limit_from_env(),
-            rate_limit_window: rate_limit_window_from_env(),
-            episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
             answered: Default::default(),
         }
@@ -599,8 +564,6 @@ impl Transient5xxRetry {
                 initial,
             },
             idle_limit: idle_limit_from_env(),
-            rate_limit_window: rate_limit_window_from_env(),
-            episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
             answered: Default::default(),
         }
@@ -668,53 +631,6 @@ impl Transient5xxRetry {
         }
         (result, delivered)
     }
-
-    /// Record a rate limit in the current episode (starting a fresh one
-    /// after [`RATE_LIMIT_EPISODE_GAP`]) and decide the next wait: `Some`
-    /// with the line to print, or `None` (with the spent line to print, the
-    /// first time) when the window is spent.
-    fn next_rate_limit_wait(
-        &self,
-        window: Duration,
-        retry_after: Option<Duration>,
-        backoff: Duration,
-    ) -> Result<(Duration, String), Option<String>> {
-        let now = std::time::Instant::now();
-        let mut guard = crate::sync_util::lock_or_recover(&self.episode);
-        let episode = guard.get_or_insert(RateLimitEpisode {
-            start: now,
-            last: now,
-            announced_spent: false,
-        });
-        if now.duration_since(episode.last) > RATE_LIMIT_EPISODE_GAP {
-            *episode = RateLimitEpisode {
-                start: now,
-                last: now,
-                announced_spent: false,
-            };
-        }
-        episode.last = now;
-        let used = now.duration_since(episode.start);
-        match rate_limit_wait(window, used, retry_after, backoff) {
-            Some(wait) => {
-                let from_header = retry_after.is_some_and(|r| r >= wait);
-                Ok((wait, rate_limit_wait_line(wait, from_header, used, window)))
-            }
-            None => {
-                let first = !std::mem::replace(&mut episode.announced_spent, true);
-                Err(first.then(|| rate_limit_spent_line(window)))
-            }
-        }
-    }
-
-    /// The end of a wait counts as the episode's latest sighting, so a long
-    /// Retry-After does not make the next 429 look like a new episode.
-    fn touch_episode(&self) {
-        let mut guard = crate::sync_util::lock_or_recover(&self.episode);
-        if let Some(episode) = guard.as_mut() {
-            episode.last = std::time::Instant::now();
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -726,55 +642,18 @@ impl StreamProvider for Transient5xxRetry {
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<Message, ProviderError> {
         let provider = self.resolve(&config)?;
-        let mut backoff = RATE_LIMIT_FIRST_BACKOFF;
-        let mut waits = 0usize;
-        loop {
-            let (result, delivered) = self
-                .call_once(&provider, config.clone(), &tx, cancel.clone())
-                .await;
-            let err = match result {
-                Ok(message) => {
-                    // A success ends the rate-limit episode.
-                    *crate::sync_util::lock_or_recover(&self.episode) = None;
-                    crate::sync_util::lock_or_recover(&self.answered).insert(config.model.clone());
-                    return Ok(message);
-                }
-                Err(e) => e,
-            };
-            // #1374 shape 2: a 429 (or 503/529, which yoagent also makes
-            // `RateLimited`) that came before any of the reply is waited out
-            // here, within the window; anything else goes on as before.
-            let (ProviderError::RateLimited { retry_after_ms }, false, Some(window)) =
-                (&err, delivered, self.rate_limit_window)
-            else {
+        let (result, delivered) = self.call_once(&provider, config.clone(), &tx, cancel).await;
+        match result {
+            Ok(message) => {
+                crate::sync_util::lock_or_recover(&self.answered).insert(config.model.clone());
+                Ok(message)
+            }
+            // A `RateLimited` passes through unchanged (`reclassify` leaves
+            // it alone): yoagent's `rate_limit_window` waits it out (#1377).
+            Err(err) => {
                 let answered =
                     crate::sync_util::lock_or_recover(&self.answered).contains(&config.model);
-                return Err(reclassify_404(reclassify_call(err, delivered), answered));
-            };
-            let retry_after = retry_after_ms.map(Duration::from_millis);
-            match self.next_rate_limit_wait(window, retry_after, backoff) {
-                Ok((wait, line)) => {
-                    eprintln!("{line}");
-                    // #1365: and, under stream-json, a `providerRetry` event.
-                    waits += 1;
-                    crate::prompt::stream_rate_limit_wait::emit_rate_limit_wait(waits, &line, wait);
-                    tokio::select! {
-                        () = tokio::time::sleep(wait) => {}
-                        () = cancel.cancelled() => return Err(ProviderError::Cancelled),
-                    }
-                    self.touch_episode();
-                    if retry_after.is_none() {
-                        backoff = (backoff * 2).min(RATE_LIMIT_MAX_BACKOFF);
-                    }
-                }
-                Err(spent) => {
-                    if let Some(line) = spent {
-                        eprintln!("{line}");
-                    }
-                    // Unchanged, so yoagent's own retry and end-of-run path
-                    // run exactly as they did without the window.
-                    return Err(err);
-                }
+                Err(reclassify_404(reclassify_call(err, delivered), answered))
             }
         }
     }
@@ -1192,8 +1071,6 @@ mod tests {
         Transient5xxRetry {
             inner: Inner::Fixed(Arc::new(StreamsThenHangs(events))),
             idle_limit: IdleLimit::Set(limit),
-            rate_limit_window: None,
-            episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
             answered: Default::default(),
         }
@@ -1299,8 +1176,6 @@ mod tests {
         let p = Transient5xxRetry {
             inner: Inner::Fixed(Arc::new(Scripted(std::sync::Mutex::new(steps.into())))),
             idle_limit: IdleLimit::Set(Some(Duration::from_millis(50))),
-            rate_limit_window: None,
-            episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
             answered: Default::default(),
         };
@@ -1427,40 +1302,54 @@ mod tests {
         assert!(!w.contains(IDLE_ENV_VAR), "{w}");
     }
 
-    #[test]
-    fn rate_limit_wait_table() {
-        let s = Duration::from_secs;
-        let w = s(300);
-        // Retry-After wins over backoff.
-        assert_eq!(rate_limit_wait(w, s(0), Some(s(12)), s(2)), Some(s(12)));
-        // No Retry-After: the backoff.
-        assert_eq!(rate_limit_wait(w, s(0), None, s(8)), Some(s(8)));
-        // Capped by what is left of the window.
-        assert_eq!(rate_limit_wait(w, s(290), Some(s(30)), s(2)), Some(s(10)));
-        // Retry-After: 0 is floored, so it cannot hot-loop.
-        assert_eq!(
-            rate_limit_wait(w, s(0), Some(s(0)), s(2)),
-            Some(RATE_LIMIT_MIN_WAIT)
-        );
-        // Spent (exactly, and past).
-        assert_eq!(rate_limit_wait(w, s(300), Some(s(1)), s(2)), None);
-        assert_eq!(rate_limit_wait(w, s(301), None, s(2)), None);
-    }
-
+    /// The wait line under the window names the knob and where the wait
+    /// came from; any other retry, and a window that is off, get `None` so
+    /// they keep the "attempt N of M" notice.
     #[test]
     fn rate_limit_lines_name_the_knob() {
-        let l = rate_limit_wait_line(
-            Duration::from_millis(11_200),
-            true,
-            Duration::from_secs(48),
-            Duration::from_secs(300),
+        let w = Some(Duration::from_secs(300));
+        assert_eq!(
+            rate_limit_wait_line(w, "Rate limited, retry after 2000ms", 1, 2000).as_deref(),
+            Some(
+                "rate limited by the provider (HTTP 429/503/529): waiting 2.0s (Retry-After), \
+                 retry 1 within the 300s window — YOYO_RATE_LIMIT_WINDOW_SECS changes it"
+            )
+        );
+        let backoff = rate_limit_wait_line(w, "Rate limited", 3, 4000).unwrap();
+        assert!(backoff.contains("(backoff)"), "{backoff}");
+        // Near-misses: a network retry, and the window off.
+        assert_eq!(
+            rate_limit_wait_line(w, "Network error: HTTP 502 Bad Gateway", 1, 1000),
+            None
         );
         assert_eq!(
-            l,
-            "rate limited by the provider (HTTP 429/503/529): waiting 12s (Retry-After); \
-             48s of 300s window used — YOYO_RATE_LIMIT_WINDOW_SECS changes it"
+            rate_limit_wait_line(None, "Rate limited, retry after 2000ms", 1, 2000),
+            None
         );
-        assert!(rate_limit_spent_line(Duration::from_secs(300)).contains(RATE_LIMIT_ENV_VAR));
+        assert!(rate_limit_spent_line(w).contains(RATE_LIMIT_ENV_VAR));
+    }
+
+    /// yoagent 0.28.4's two `GiveUp` texts under the window (agent_loop.rs
+    /// `next_step`, as yoyo receives them) are spent windows; yoagent's
+    /// counted-retry end ("Rate limited, retry after ..."), which is what a
+    /// window that is off ends with, is not.
+    #[test]
+    fn spent_window_texts_are_recognised() {
+        for spent in [
+            "Rate limited: the server asked to wait 2.0s, longer than the 1.0s left of the \
+             3.0s allowed by rate_limit_window; not retried",
+            "Rate limited: still rate limited after 9 attempts and the 300.0s allowed by \
+             rate_limit_window (the provider's reason, if it gave one, is in the log)",
+        ] {
+            assert!(is_spent_rate_limit_window(spent), "{spent}");
+        }
+        for not_spent in [
+            "Rate limited, retry after 1000ms",
+            "Rate limited",
+            "HTTP 429 Too Many Requests",
+        ] {
+            assert!(!is_spent_rate_limit_window(not_spent), "{not_spent}");
+        }
     }
 
     /// Rate limited `n` times, then answers; counts its calls.
@@ -1488,10 +1377,7 @@ mod tests {
         }
     }
 
-    fn limited(
-        n: usize,
-        window: Option<Duration>,
-    ) -> (Transient5xxRetry, Arc<std::sync::atomic::AtomicUsize>) {
+    fn limited(n: usize) -> (Transient5xxRetry, Arc<std::sync::atomic::AtomicUsize>) {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let p = Transient5xxRetry {
             inner: Inner::Fixed(Arc::new(LimitedThenAnswers {
@@ -1499,43 +1385,21 @@ mod tests {
                 calls: Arc::clone(&calls),
             })),
             idle_limit: IdleLimit::Set(None),
-            rate_limit_window: window,
-            episode: std::sync::Mutex::new(None),
             idle_cuts_in_a_row: std::sync::atomic::AtomicU32::new(0),
             answered: Default::default(),
         };
         (p, calls)
     }
 
-    /// Off (`None`): the first 429 goes straight back, retryable, as before.
+    /// The wrapper never waits a 429 out itself (yoagent's window does,
+    /// #1377): the first one goes straight back, retryable, after one call.
     #[tokio::test]
-    async fn window_off_hands_the_rate_limit_straight_back() {
-        let (p, calls) = limited(1, None);
+    async fn the_wrapper_hands_the_rate_limit_straight_back() {
+        let (p, calls) = limited(1);
         let (tx, _rx) = mpsc::unbounded_channel();
         let cancel = tokio_util::sync::CancellationToken::new();
         let e = p.stream(stream_config(), tx, cancel).await.unwrap_err();
         assert!(matches!(e, ProviderError::RateLimited { .. }), "{e:?}");
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    }
-
-    /// Cancelling during a wait ends the call at once, as `Cancelled`.
-    #[tokio::test]
-    async fn cancel_ends_a_rate_limit_wait_at_once() {
-        let (p, calls) = limited(usize::MAX, Some(Duration::from_secs(300)));
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let c = cancel.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            c.cancel();
-        });
-        let r = tokio::time::timeout(
-            Duration::from_millis(900),
-            p.stream(stream_config(), tx, cancel),
-        )
-        .await
-        .expect("the 1 s floor wait was not cut by the cancel");
-        assert!(matches!(r, Err(ProviderError::Cancelled)), "{r:?}");
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 

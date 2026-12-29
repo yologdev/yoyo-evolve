@@ -2537,7 +2537,7 @@ pub(crate) fn sub_agent_tool_for(
     // Select the right provider; GPT-6 presets run on the Responses API.
     // Every arm goes through the same `Transient5xxRetry` wrapper the main
     // agent's provider does (pre-stream 502/504, an in-stream 5xx chunk before
-    // content, the stream idle limit, the 429 window), so a flaky provider
+    // content, the stream idle limit), so a flaky provider
     // does not end a delegated task that the main agent would have survived
     // (#1374; before Day 298 these were bare providers).
     use crate::agent_builder::transient_5xx::Transient5xxRetry;
@@ -2580,6 +2580,13 @@ pub(crate) fn dress_sub_agent(
             d,
         )),
         None => tool.with_max_turns(flavor.max_turns),
+    };
+    // #1377: yoagent's rate-limit window is set per agent, so the child
+    // needs its own; the old wait loop sat in the provider wrapper and
+    // covered children for free.
+    let tool = match crate::agent_builder::transient_5xx::rate_limit_window() {
+        Some(window) => tool.with_rate_limit_window(window),
+        None => tool,
     };
     tool.with_description(flavor.description)
         .with_system_prompt(sub_agent_system_prompt(

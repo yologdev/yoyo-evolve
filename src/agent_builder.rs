@@ -999,7 +999,7 @@ pub fn normalize_anthropic_base_url(url: &str) -> String {
 /// between the two wires still reaches the right one.
 fn openai_family_agent(config: ModelConfig) -> Agent {
     if config.api == ApiProtocol::OpenAiResponses {
-        Agent::from_provider(
+        wrapped_agent(
             transient_5xx::Transient5xxRetry::by_protocol(config.api),
             config,
         )
@@ -1015,7 +1015,19 @@ fn provider_agent(
     provider: impl yoagent::provider::StreamProvider + 'static,
     config: ModelConfig,
 ) -> Agent {
-    Agent::from_provider(transient_5xx::Transient5xxRetry::new(provider), config)
+    wrapped_agent(transient_5xx::Transient5xxRetry::new(provider), config)
+}
+
+/// The one door every main, side, architect and editor agent is built
+/// through: the 5xx/idle wrapper, plus yoagent's rate-limit window from
+/// `YOYO_RATE_LIMIT_WINDOW_SECS` (#1377; off when that says `0`). Sub-agents
+/// get the same window in `tools::sub_agent_tool_for`.
+fn wrapped_agent(provider: transient_5xx::Transient5xxRetry, config: ModelConfig) -> Agent {
+    let agent = Agent::from_provider(provider, config);
+    match transient_5xx::rate_limit_window() {
+        Some(window) => agent.with_rate_limit_window(window),
+        None => agent,
+    }
 }
 
 /// The ollama arm's base URL when the user gives none. One authority: the

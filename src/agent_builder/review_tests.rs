@@ -692,6 +692,85 @@ async fn run_real_child(
         .expect("the child run itself succeeds")
 }
 
+/// Rate limited (Retry-After 1 ms) `limited` times, then the mock's text.
+struct RateLimitedFirst {
+    limited: usize,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+    inner: MockProvider,
+}
+
+#[async_trait::async_trait]
+impl yoagent::provider::StreamProvider for RateLimitedFirst {
+    async fn stream(
+        &self,
+        config: yoagent::provider::StreamConfig,
+        tx: tokio::sync::mpsc::UnboundedSender<yoagent::provider::StreamEvent>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Message, yoagent::provider::ProviderError> {
+        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n < self.limited {
+            return Err(yoagent::provider::ProviderError::RateLimited {
+                retry_after_ms: Some(1),
+            });
+        }
+        self.inner.stream(config, tx, cancel).await
+    }
+}
+
+/// #1377: the window is per agent in yoagent, so a child gets it only if
+/// `dress_sub_agent` sets it. Five 429s in a row outlast yoagent's
+/// `max_retries` (3) and fit the default 300 s window. Near-miss in the
+/// same test: the undressed child gives up after 1 + 3 calls.
+#[tokio::test]
+async fn a_dressed_child_waits_out_rate_limits_in_the_window() {
+    let run = |dressed: bool| async move {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let provider = RateLimitedFirst {
+            limited: 5,
+            calls: Arc::clone(&calls),
+            inner: MockProvider::new(vec![MockResponse::Text("pong".into())]),
+        };
+        let flavor = crate::tools::REVIEW_AGENT_FLAVOR;
+        let tool = yoagent::SubAgentTool::from_provider(
+            flavor.name,
+            Arc::new(provider),
+            ModelConfig::mock(),
+        );
+        let tool = if dressed {
+            crate::tools::dress_sub_agent(
+                tool,
+                &child_config(),
+                "mock",
+                "mock",
+                vec![],
+                &yoagent::SharedState::new(),
+                &flavor,
+            )
+        } else {
+            tool
+        }
+        .with_api_key("test-key");
+        let out = tool
+            .execute(
+                serde_json::json!({ "task": "say pong" }),
+                ToolContext::new("rl-1", flavor.name),
+            )
+            .await;
+        (calls.load(std::sync::atomic::Ordering::SeqCst), out)
+    };
+    if crate::agent_builder::transient_5xx::rate_limit_window().is_none() {
+        return; // the caller's shell turned the window off: nothing to test
+    }
+    let (calls, out) = run(true).await;
+    assert_eq!(calls, 6, "five 429s, then the answer: {out:?}");
+    assert!(
+        out.as_ref().is_ok_and(|r| result_text(r).contains("pong")),
+        "{out:?}"
+    );
+    let (calls, _) = run(false).await;
+    assert_eq!(calls, 4, "without the window: yoagent's 1 + 3 retries");
+}
+
 fn child_turns(result: &yoagent::types::ToolResult) -> Option<u32> {
     yoagent::SessionStats::from_sub_agent_result(result).map(|s| s.turns)
 }

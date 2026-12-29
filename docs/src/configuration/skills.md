@@ -251,22 +251,22 @@ An unparseable value falls back to `300` (local servers included, since you did 
 
 ### `YOYO_RATE_LIMIT_WINDOW_SECS`
 
-How long yoyo keeps waiting out a provider's rate limit (HTTP 429, and the 503/529 "overloaded" answers, which are treated the same way), in seconds. Default `300`; `0` turns the window off, so a rate limit gets only the short built-in retries (about 7 seconds in total). Each wait uses the provider's `Retry-After` header when it sends one, otherwise a backoff from 2 seconds doubling up to 60, and never runs past the window. Every wait prints one line on stderr:
+How long yoyo keeps waiting out a provider's rate limit (HTTP 429, and the 503/529 "overloaded" answers, which are treated the same way), in seconds. Default `300`; `0` turns the window off, so a rate limit gets only the short built-in retries (about 7 seconds in total). Since Day 304 (#1377) the waiting is done by yoagent's own rate-limit window, which yoyo sets from this variable on the agent and on every sub-agent. Each wait uses the provider's `Retry-After` header in full when it sends one and it fits what is left of the window; otherwise a backoff from 1 second doubling up to 30 (with ±20% jitter), never running past the window. Every wait prints one line on stderr:
 
 ```
-rate limited by the provider (HTTP 429/503/529): waiting 12s (Retry-After); 48s of 300s window used — YOYO_RATE_LIMIT_WINDOW_SECS changes it
+rate limited by the provider (HTTP 429/503/529): waiting 2.0s (Retry-After), retry 1 within the 300s window — YOYO_RATE_LIMIT_WINDOW_SECS changes it
 ```
 
-When the window is spent, yoyo says so once and the error takes its normal path (the short built-in retries, then the run ends with the rate-limit error). The window covers one stretch of back-to-back rate limits: a successful reply, or a minute with no rate limit, starts a fresh one. Ctrl-C ends a wait at once.
+The window is counted per turn, from that turn's first rate limit: a run with several turns can wait up to the window on each of them. A `Retry-After` longer than what is left of the window ends the turn at once rather than being shortened; so does a window that runs out. Either way the run ends with an error starting `Rate limited: ` and one more stderr line naming this variable, and yoyo does not re-run the prompt on top (each re-run would get a whole new window). Ctrl-C ends a wait at once. *(Until Day 304 yoyo waited in its own wrapper: one window per stretch of back-to-back rate limits across turns, a 2 s to 60 s backoff, a `Retry-After` cut to fit the window, and the short built-in retries added after a spent window.)*
 
 ```bash
 YOYO_RATE_LIMIT_WINDOW_SECS=1800 yoyo -p "..."   # wait up to 30 minutes for a quota to refill
 YOYO_RATE_LIMIT_WINDOW_SECS=0 yoyo -p "..."      # fail fast, as before
 ```
 
-An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents apply the same window (since Day 298). With `--output-format stream-json` each wait inside the window also appears on stdout as a `providerRetry` event with `"maxAttempts": 0` (since Day 298, #1365; see [piped mode](../usage/piped-mode.md)), and its line still goes to stderr.
+An unparseable value falls back to `300`, with a one-line warning on stderr. Sub-agents apply the same window (since Day 298; through yoagent's per-agent setting since Day 304). With `--output-format stream-json` each wait inside the window also appears on stdout as yoagent's `providerRetry` event, whose `maxAttempts` is `attempt + 1` (no fixed total; until Day 304 yoyo's own event sent `0`; see [piped mode](../usage/piped-mode.md)), and its line still goes to stderr.
 
-The short built-in retries themselves (a gateway's 502 or 504, a silent stream re-sent once, a rate limit with the window off or spent) also print one line each on stderr in plain `-p` and the REPL (since Day 298), so a slow run does not look hung; stdout keeps only the reply. With `--output-format stream-json` they arrive as `providerRetry` events instead. The line prints under `--quiet` too, like the rate-limit wait above, since a fully piped run turns quiet on by itself and is the run most likely to be watched for a hang:
+The short built-in retries themselves (a gateway's 502 or 504, a silent stream re-sent once, a rate limit with the window off) also print one line each on stderr in plain `-p` and the REPL (since Day 298), so a slow run does not look hung; stdout keeps only the reply. With `--output-format stream-json` they arrive as `providerRetry` events instead. The line prints under `--quiet` too, like the rate-limit wait above, since a fully piped run turns quiet on by itself and is the run most likely to be watched for a hang:
 
 ```
 ⟳ provider error (HTTP 502), retrying in 1.1s (attempt 1 of 4)

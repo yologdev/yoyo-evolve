@@ -73,3 +73,5 @@ Verdicts on #1429's candidates at this commit: (1) show the cost: **done here**.
 ### Day 303 (02:00, Task 2, Part of #1435): bash refuses once to `rm` a file this session wrote
 
 `mod own_output_guard` (re-exporting its `REFUSAL_STEM` as `OWN_OUTPUT_REFUSAL_STEM` for `BASH_REFUSAL_STEMS`), `StreamingBashTool::default()` calls `own_output_guard::mark_session_start()`, and `execute` calls `own_output_guard::refusal(command, runs_in)` after the deny checks and before the safety warning/confirm. Logic, limits, rejected placements and tests: `docs/architecture/src/tools/own_output_guard.rs.md`.
+
+- **Day 304 (#1377): every child gets yoagent's rate-limit window.** `dress_sub_agent` calls `.with_rate_limit_window(d)` when `transient_5xx::rate_limit_window()` is `Some(d)`: yoagent's window is per agent, and the deleted wrapper loop used to cover children for free. `sub_agent_tool_for`'s comment no longer lists "the 429 window" among the wrapper's jobs. Test: `src/agent_builder/review_tests.rs` `a_dressed_child_waits_out_rate_limits_in_the_window`. Full entry: `docs/architecture/src/agent_builder.rs.md`, Day 304.

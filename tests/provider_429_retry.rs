@@ -250,8 +250,11 @@ fn a_spent_window_gives_up_within_a_bound() {
         "window 3 s + yoagent's 3 retries of 2 s each stays well under 30 s: {d}"
     );
     assert!(r.stderr.contains("YOYO_RATE_LIMIT_WINDOW_SECS"), "{d}");
-    // Within the window: the first request, then waits of 2 s and 1 s
-    // (capped by what is left), then yoagent's three re-calls pass
-    // straight through: 3 + 3 = 6.
-    assert_eq!(r.posts, 6, "{d}");
+    // Day 304 (#1377): the window is yoagent's now. The first request, a
+    // 2 s wait (the server's, which fits the 3 s), the second request; its
+    // 2 s no longer fits what is left, so the turn ends there, not retried,
+    // and yoagent adds no counted retries on top: 2. Until Day 304 this row
+    // was 6: yoyo's loop capped the second wait to the 1 s left (3 posts),
+    // then handed the 429 to yoagent's 3 counted retries (3 + 3).
+    assert_eq!(r.posts, 2, "{d}");
 }

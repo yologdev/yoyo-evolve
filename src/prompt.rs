@@ -9,6 +9,7 @@ use yoagent::agent::Agent;
 use yoagent::context::total_tokens;
 use yoagent::*;
 
+use crate::agent_builder::transient_5xx;
 use crate::prompt_budget::{audit_log_tool_call, session_budget_exhausted};
 use crate::session::{ChangeKind, SessionChanges};
 
@@ -40,8 +41,6 @@ mod stream_external_servers;
 #[cfg(test)]
 mod stream_json_retry_tests;
 mod stream_json_update;
-// #1365: rate-limit waits as `providerRetry` lines.
-pub(crate) mod stream_rate_limit_wait;
 mod stream_session_restored;
 mod sub_agent_spend;
 pub(crate) use stream_session_restored::{escape_unsafe_json_chars, record_session_restored};
@@ -1011,6 +1010,18 @@ impl PromptEventState {
                                 // incidentally contain a retriable keyword.
                                 eprintln!("\n{RED}  error: {err_msg}{RESET}");
                                 self.fatal_error = Some(err_msg.clone());
+                            } else if transient_5xx::is_spent_rate_limit_window(err_msg) {
+                                // #1377: yoagent already waited this turn's whole
+                                // rate-limit window; a whole-prompt re-run would get
+                                // a fresh window each time (up to 6x the wait).
+                                eprintln!("\n{RED}  error: {err_msg}{RESET}");
+                                eprintln!(
+                                    "{DIM}  {}{RESET}",
+                                    transient_5xx::rate_limit_spent_line(
+                                        transient_5xx::rate_limit_window()
+                                    )
+                                );
+                                self.fatal_error = Some(err_msg.clone());
                             } else if is_retriable_error(err_msg) {
                                 // Check if this error is worth retrying
                                 self.retriable_error = Some(err_msg.clone());
@@ -1264,7 +1275,10 @@ async fn handle_prompt_events(
                             agent.abort();
                         } else { // #1365: say the wait on stderr (even quiet, as the 429 wait does)
                             if let Some(s) = state.spinner.take() { s.stop(); }
-                            eprintln!("{DIM}  {}{RESET}", crate::prompt_retry::provider_retry_notice(&error, attempt, max_attempts, delay_ms, is_plain_output()));
+                            // #1377: a wait under yoagent's rate-limit window has no "of M".
+                            let notice = transient_5xx::rate_limit_wait_line(transient_5xx::rate_limit_window(), &error, attempt, delay_ms)
+                                .unwrap_or_else(|| crate::prompt_retry::provider_retry_notice(&error, attempt, max_attempts, delay_ms, is_plain_output()));
+                            eprintln!("{DIM}  {notice}{RESET}");
                         }
                     }
                     AgentEvent::MessageEnd { .. }
@@ -2028,7 +2042,6 @@ pub async fn run_prompt_stream_json(
     model: &str,
     changes: &SessionChanges,
 ) -> PromptOutcome {
-    stream_rate_limit_wait::activate();
     let rx = start_prompt(agent, input).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.
@@ -2051,7 +2064,6 @@ pub async fn run_prompt_stream_json_with_content(
         content,
         timestamp: now_ms(),
     })];
-    stream_rate_limit_wait::activate();
     let rx = start_prompt_messages(agent, messages).await;
     let outcome = handle_stream_json_events(agent, rx, model, changes).await;
     // After the last yoagent event; only when a configured server failed.
@@ -2190,8 +2202,12 @@ async fn handle_stream_json_events(
                     // Both attempts already went out on the NDJSON wire, `providerRetry`
                     // between them (the consumer's cue); this keeps the outcome to the
                     // retry's text, which `-o` writes (#1219, so #991's removal was not done).
-                    AgentEvent::ProviderRetry { .. } => {
+                    AgentEvent::ProviderRetry { attempt, error, delay_ms, .. } => {
                         drop_dying_attempt(&mut collected_text, &mut text_since_last_tool, attempt_text_start);
+                        // #1377: the human's line for a rate-limit wait (stdout stays JSON).
+                        if let Some(line) = transient_5xx::rate_limit_wait_line(transient_5xx::rate_limit_window(), error, *attempt, *delay_ms) {
+                            eprintln!("{line}");
+                        }
                     }
                     AgentEvent::MessageUpdate {
                         delta: StreamDelta::Text { delta },
@@ -2237,6 +2253,9 @@ async fn handle_stream_json_events(
                                     let text = error_message.clone().unwrap_or_else(|| {
                                         "turn ended with a fatal error".to_string()
                                     });
+                                    if transient_5xx::is_spent_rate_limit_window(&text) {
+                                        eprintln!("{}", transient_5xx::rate_limit_spent_line(transient_5xx::rate_limit_window()));
+                                    }
                                     if !is_benign_stream_end(&text) {
                                         last_api_error = Some(text);
                                     }
@@ -3177,6 +3196,28 @@ mod tests {
         let mut state = state_for_test();
         state.handle_agent_end(vec![error_assistant_msg(error_message)], "claude-test");
         result_label(&state.into_result())
+    }
+
+    /// #1377: yoagent's rate-limit window ends a spent turn with
+    /// `Rate limited: ...rate_limit_window...` (the first string is copied
+    /// from a real run of tests/provider_429_retry.rs). It contains "rate
+    /// limit", so before this it was `RetriableError` and the whole-prompt
+    /// retry re-ran it, each re-run getting a fresh window. Near-miss: the
+    /// end of yoagent's counted retries (window off) stays retriable.
+    #[test]
+    fn a_spent_rate_limit_window_is_not_rerun() {
+        for spent in [
+            "Rate limited: the server asked to wait 2.0s, longer than the 0.9s left of the \
+             3.0s allowed by rate_limit_window; not retried",
+            "Rate limited: still rate limited after 9 attempts and the 300.0s allowed by \
+             rate_limit_window (the provider's reason, if it gave one, is in the log)",
+        ] {
+            assert_eq!(classify_shape(Some(spent)), "FatalError", "{spent}");
+        }
+        assert_eq!(
+            classify_shape(Some("Rate limited, retry after 1000ms")),
+            "RetriableError"
+        );
     }
 
     /// Day 183 — the measured answer to "does a stream cut off mid-answer get
