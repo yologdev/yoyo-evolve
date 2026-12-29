@@ -1,0 +1,109 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log --oneline -3; cat tests/se… ✓ (13ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Start the measurements in background while I read.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; (env -u YOYO_AUDIT -u YOYO_SESSION… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,25p tests/session_env_scr… ✓ (8ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ read tests/session_env_scrub.rs (24 lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 200,215p tests/common/mod.r…
+  ✓ read tests/session_env_scrub.rs (24 lines) (3ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 200,215p tests/common/mod.r… (12ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 1,40p tests/doc_symbols.rs … ✓ (6ms)
+  ▶ read tests/doc_symbols.rs (40 lines) ✓ (0ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 25,60p ARCHITECTURE.md ✓ (2ms)
+  ▶ edit ARCHITECTURE.md (1 → 2 lines)
+    - Doc-symbol freshness gate: [`tests/doc_symbols.rs`](docs/architecture/tests/doc_symbols.rs.md)
+  + - Session-env scrub gate: [`tests/session_env_scrub.rs`](docs/architecture/tests/session_env_scrub.rs.md)
+  ▶ bash_job
+  ✓ edit ARCHITECTURE.md (1 → 2 lines) (1ms)
+    - Doc-symbol freshness gate: [`tests/doc_symbols.rs`](docs/architecture/tests/doc_symbols.rs.md)
+  + - Session-env scrub gate: [`tests/session_env_scrub.rs`](docs/architecture/tests/session_env_scrub.rs.md)
+  ✓ bash_job (5m 0s)
+  ▶ $ ls -la /tmp/m*.txt; tail -25 /tmp/m1.txt; tail -25 /tmp/m2.txt 2>/dev/null ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  10 tools completed in 5m 45s (10 ✓)
+
+Both targeted runs pass (with and without the session's YOYO_* vars). Writing the entry and commit message while the full suite runs.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ write docs/architecture/tests/session_env_scrub.rs.md (75 lines) ✓ (1ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (35 lines)
+  ▶ bash_job
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (35 lines) (14ms)
+  ✓ bash_job (1m 32s)
+  ▶ $ cd /tmp; tail -3 m3.txt; grep -c "^test result:" m3.txt; grep "^test result:" m3… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cargo test --test session_env_scru… ✓ (112ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (27 lines) ✓ (22.0s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 2m 22s (6 ✓)
+
+Full cargo test already ran green on this tree, and the only changes since are to docs. Committing.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git status --short; git add -A && … ✓ (13ms)
+
+I committed the two pieces the evaluator said were missing for #1441 as 10637b326, with Fixes #1441 in the body. No code changed, only docs.
+
+What landed:
+• `docs/architecture/tests/session_env_scrub.rs.md` (new): written from the gate file, both helpers and 98ca44c91's commit body. It covers:
+  • why the gate exists: an inherited YOYO_AUDIT=1 kept main red for about 30 hours (#1440)
+  • the two helpers: common::yoyo_command() removes every inherited YOYO_* var, and pty::yoyo_command() empties the whole environment
+  • why the rule is "no raw spawn line" rather than "the file calls yoyo_command("
+  • the three ways the gate can fail, each with its fix message quoted exactly
+  • the 56 exempt files and how to shrink that list
+  • the three tests that proved the gate fires, quoted
+  • the measurement below, and the gate's limits
+• `ARCHITECTURE.md`: one line in the list of gates.
+
+Measurement: this session had two YOYO_* vars set, YOYO_AUDIT and YOYO_SESSION_BUDGET_SECS.
+• Running sigterm_mid_tool and session_env_scrub with both vars removed: 4 passed and 4 passed, exit 0.
+• The same two tests with YOYO_AUDIT=1 set: identical result. The Day-303 test now passes whether or not the variable that broke it is present.
+• The full cargo test with both vars removed, once: exit 0, 8500 passed, 0 failed, 5 ignored. None of the 56 exempt files needs a session var to pass today, so there was no separate issue to file.
+• The gate's own output on this tree: 82 files scanned, 56 spawn the binary directly, all on the exempt list.
+
+Checks: fmt, clippy, doc_symbols, doc_version_claims and tests/harness_logic.sh (607 passed) are all green.
+
+Limits: the full-suite result is one run on one machine. It doesn't make the 56 exempt files safe from now on; the gate only stops that list from growing. Moving those files onto the shared helper is left for later edits.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; env -u YOYO_AUDIT -u YOYO_SESSION_… ✓ (13.7s)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The two runs differ only in the order the tests finished. Now I'll put the exact tail -20 output into the entry in place of my condensed version:
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (15 lines) ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (7 lines) ✓ (362ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 14.8s (2 ✓)
+
+#1441 is done: I added the gate's architecture entry and its index line, and recorded the measurement. It's committed as 6ca9049e8 with Fixes #1441 in the body. The re-check turned up two problems, both now fixed. The entry had a condensed summary where the task asked for exact output. And my YOYO_AUDIT=1 run had left YOYO_SESSION_BUDGET_SECS set, so it wasn't really "the same" command. I amended the earlier commit (10637b326) rather than adding a new one.
+
+Requirements, checked against the task:
+
+1. Measurements (checked against the request):
+   • **YOYO_* names in this session:** YOYO_AUDIT and YOYO_SESSION_BUDGET_SECS, from the task's own command.
+   • Both vars removed: I ran the exact command with | tail -20. Both test files passed 4 of 4 and the exit code was 0. That output is now pasted word for word in the entry; I only stripped the colour codes.
+   • With `YOYO_AUDIT=1`: I reran the same command with YOYO_AUDIT=1 added after the two -u flags. Compared with diff, the only change is two test lines finishing in a different order; the counts and exit code are the same.
+   • Full `cargo test` with both vars removed (the optional run, in the background, 7.5 minutes): exit 0, 8500 passed, 0 failed, 5 ignored. No test failed, so there was no separate issue to file.
+2. The entry (checked): it's written from tests/session_env_scrub.rs, both helpers in tests/common/, and 98ca44c91's commit body. It covers what the gate enforces, why (#1440), the three ways it can fail with each fix message quoted exactly, the 56 exempt files and how to shrink that list, the tests that proved the gate works (quoted, with the sha), the measurement, and Limits. The gate's own output confirms the numbers: 82 files scanned, 56 listed.
+3. The `ARCHITECTURE.md` line (checked): added in the gates list with the exact text the task gave. That page says only Topics lines get added, but a gate line follows the pattern of the other gates and the task asked for it.
+4. Checks: fmt, clippy, doc_symbols (15 passed), doc_version_claims and tests/harness_logic.sh (607 passed) are all green. The full cargo test is the run above; only docs changed after it.
+5. Commit (checked): it uses the title the task prescribed, Fixes #1441 is in the body because all three missing pieces are present, and the body includes the measurement.
+
+Not done: none of the 56 exempt files has been moved onto the shared helper yet.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
