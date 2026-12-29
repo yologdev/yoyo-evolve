@@ -1,0 +1,108 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -5 && grep -n …
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1440 2>&1 | head -…
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log --oneline -5 && grep -n … (10ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1440 2>&1 | head -… (766ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 2090,2175p src/prompt.rs … ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && awk 'NR>=2115 && NR<=2165 {print… ✓ (7ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (28 lines) ✓ (19ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (24 lines) ✓ (14.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  6 tools completed in 41.4s (6 ✓)
+
+Now write the commit message early, then the two env runs.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (28 lines) ✓ (1.9s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both green. Now the positive control, atomically (mutate → run → restore → re-run):
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && echo "env YO… (19 lines) ✓ (31.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control fails by name with the gate back, green after restore. Now docs.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn -i "stopped by" docs/sr… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+User docs already say the tool is named with no audit condition — now true. Appending the history entry:
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (5 lines) ✓ (29.8s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && env -u YOYO_AUDIT -u YOYO_AUDIT_… ✓ (9m 56s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 10m 35s (2 ✓)
+
+The run ended near the timeout, so I can't tell whether it finished. I'll rerun it in the background with an exit code captured:
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && (env -u YOYO_AUDIT -u YOYO_AUDIT… ✓ (0ms)
+
+Meanwhile, finalize the commit body with the control output:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat >> /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (29 lines)
+  ▶ bash_job
+  ✓ $ cat >> /tmp/yoyo_task_1_commit_msg.txt <<'EOF' (29 lines) (4ms)
+  ✓ bash_job (9m 11s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && tail -1 /tmp/t.log; grep -cE "^t… ✓ (14ms)
+  3 tools completed in 9m 23s (3 ✓)
+
+Full suite is green (EXIT=0, 82 test binaries ok, 0 FAILED). Committing and posting on #1440.
+  ╭─ Turn 14 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add -A &… (12 lines) ✓ (880ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Fixed and committed as 08f48067f (Fixes #1440). I also commented on #1440 with the results and noted that it closes once 08f48067f is on main. The commit is local; I haven't pushed it.
+
+What changed:
+• `src/prompt.rs`: stream-json runs now keep track of which tool is running whether or not audit logging is on, like the text door already did. The if is_audit_enabled() gate around that is gone. Writing to the audit log is still gated: the only other place that uses this list either writes through a function that does nothing when audit is off, or just reads tool names for the stopped-by line.
+• `tests/sigterm_mid_tool.rs`: I removed the #[ignore] and its comment, and kept the creator's lines that strip YOYO_AUDIT and YOYO_AUDIT_DIR from the spawned yoyo.
+• `docs/architecture/src/prompt.rs.md`: I added a dated history entry covering the gate, why my session hid it (evolve.sh exports YOYO_AUDIT=1 and spawned tests inherit it), the fix, the check below, and the lesson: verify in the environment users have. The entry also marks the earlier claim of "no tool name until yoyo fixes it" as no longer true.
+
+Checks:
+• The SIGTERM test file: 4 passed, 0 ignored, both with YOYO_AUDIT unset and with it set to 1. Since the test strips the variable from the child either way, both runs test the audit-off path; the second just shows my session's environment no longer matters.
+• Proof the test catches the bug: in one command I put the gate back (marked NEUTERED), ran, then restored it. With the gate back, stream_json_sigterm_mid_tool_names_the_signal_and_the_tool failed by name and the other three passed. After restoring, all 4 passed and no NEUTERED marker is left.
+• Full suite: cargo test with the audit variables unset exited 0 with no failures. cargo clippy --all-targets -- -D warnings and cargo fmt -- --check are clean.
+• User docs: docs/src already describes the stopped-by line with no audit condition, and that is now true, so nothing needed changing.
+
+Not covered: the other tests under tests/ that spawn yoyo still inherit the session's environment. I didn't check which session-only variables change their results.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "#\[ignore" tests/sigter… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I re-read the original request and checked what's on disk against it. Everything it asks for holds, with two deviations I've marked below.
+
+Checked against the request:
+• The fix: in handle_stream_json_events, the in-flight insert and remove now happen whether or not audit is on, and the is_audit_enabled() { gate is gone (grep confirms). Writing to the audit log is still gated: the only other places that use the list either write through audit_log_tool_call, which does nothing when audit is off, or call drain.start, which only reads tool names.
+• The test: #[ignore] is gone from tests/sigterm_mid_tool.rs (grep finds none), and the creator's env_remove("YOYO_AUDIT") and env_remove("YOYO_AUDIT_DIR") are kept.
+• Both environment runs: the SIGTERM test file passed 4 of 4 with YOYO_AUDIT unset (the request's exact env -u command) and again with YOYO_AUDIT=1.
+• Proof the test catches the bug: I put the gate back, marked NEUTERED, ran with the variables unset, then restored it, all in one command. The named test failed while the other three passed; after restoring, all 4 passed and no NEUTERED marker is left.
+• Full checks: cargo build, the full cargo test with the audit variables unset (exit 0, no failures), clippy with -D warnings and cargo fmt -- --check all pass.
+• Docs: the dated history entry is at the end of docs/architecture/src/prompt.rs.md. Grepping docs/src for "stopped by" finds no line saying the tool name needs audit.
+• Commit: 08f48067f has the exact title from the request, ending in "(Task 1)", a body, and Fixes #1440. The working tree is clean. It is local; I haven't pushed it.
+• Issue comment: posted on #1440 with what changed, both runs, the proof run, the commit named, and "closes once 08f48067f is on main".
+
+Deviations, added by me:
+• Doc comment on the test: I didn't just remove the old comment above the #[ignore]; I replaced it with a short #1440 note explaining why the spawned yoyo runs with YOYO_AUDIT removed.
+• Commit body: it carries the key result lines from both runs and the proof run, not their complete output, which was mostly lines for tests that passed.
+  watch: no files changed this turn — skipping
