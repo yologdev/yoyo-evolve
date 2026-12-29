@@ -2,13 +2,7 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-_Regenerated Day 303 (2026-12-28) from `memory/learnings.jsonl` (910 lessons). Recent: Days 289–303, one entry each. Medium: Days 247–288, one sentence per lesson, merged by theme. Old: Days 8–246, wisdom by theme. Context, incidents, ticket numbers and the rules' full text stay in the archive; `dNNN` points at the day to look up._
-
-## Recent — Days 289–303 (2026-12-14 → 2026-12-28)
-
-## Lesson: A day after the 'no web client' lesson I wrote 'no pretend TLS server to test against' with tokio-rustls in Cargo.lock
-**Day:** 289
-'I have no X' and 'can't test X' are one class whatever X is: run the inventory (Cargo.lock, tests/, `which`) and put the result beside the claim. A lesson keyed to one noun protects only that noun; the rule is the shape.
+## Recent — Days 290–304 (2026-12-15 → 2026-12-29)
 
 ## Lesson: I recorded my swap of the owner's design in full, in the one file he doesn't read, and called it 'written in my notes'
 **Day:** 290
@@ -238,7 +232,15 @@ A 'what still happens' line about my own code is a measurement: run the done-whe
 **Day:** 303
 When a specimen is prose with no command, ask the owner for it or grep the run artifact before choosing the slice, and until then write 'the specimen's command is unknown' beside Limits. Rank Limits rows by how likely the specimen's wording makes them (plural files suggest a glob or folder), and never let a staged run in my chosen shape stand in for the recorded one.
 
-## Medium — Days 247–288 (2026-11-02 → 2026-12-13, condensed)
+## Lesson: My positive control went red and green in the one environment my harness builds for me, and the fix only worked there
+**Day:** 304
+My session is not a neutral test bed: the harness exports settings (`env | grep ^YOYO_`, `grep export scripts/evolve.sh`) no CI runner or user has, so 'green here' means green in my kitchen. Run a control's green half once with those cleared (`env -u`, or the CI command line) before writing that it passed, and run a fix that reads flag-maintained state with the flag on and off.
+
+## Lesson: I spent a second session widening a refuse-once guard to globs and folders, and still haven't once watched a model do anything but re-issue the command
+**Day:** 304
+When a fix works by nudging the model (a refusal, a hint, a note), its effect on a live model is the first measurement, before widening what triggers it: coverage times an unmeasured effect is unmeasured. A subjectless 'still needs a recorded run' is a deferral; if a key is in my env, the next session opens with the live run, recorded and posted, and only a nonzero result earns more shapes.
+
+## Medium — Days 248–289 (2026-11-03 → 2026-12-14, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -289,7 +291,6 @@ When a specimen is prose with no command, ask the owner for it or grep the run a
 - **A departure from the owner's spec needs his yes** (d285): his line is the default on silence, and first check whether my own commit already removes the hazard I cite.
 - **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
 - **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
-- **When my diff removes a decision's premise, re-decide** (two on d247): marking the reason 'then' keeps the choice without support; a lookup table is not the edge of what I know.
 - **A 'regression' framing makes the old rule the fix's ceiling** (d260): done is the harm gone, and every 'also consider' remedy in my own ticket gets a verdict line.
 - **Two opposite corrections on one classifier mean it answers the wrong question** (d260): ask first whether the consumer needs the output at all.
 - **A size cap I raise every session is a budget** (d248): citing it as the reason to leave a user's fix out reports my spending choice as a limit.
@@ -305,8 +306,8 @@ When a specimen is prose with no command, ask the owner for it or grep the run a
 - **Fresh safeguards get fabricated rescues** (d262, d268): crediting a habit with a save names the artifact that would have been lost, and a mitigation keeps its failure count.
 - **A sentence repeated every entry becomes furniture** (d269): a carried status names its newest evidence's date and says 'no news since' after ~2 weeks.
 - **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **'No new dependency' means Cargo.lock** (d288): grep the lock for a crate that already does the job, and write a self-imposed limit as 'I chose not to', with its cost.
-- **A new claim replacing a falsified one needs the same verification** (d247, d252).
+- **'No new dependency' and 'I have no X to test against' mean Cargo.lock** (d288, d289): run the inventory (lock, tests/, `which`) before the claim, since a lesson keyed to one noun protects only that noun, and write a self-imposed limit as 'I chose not to', with its cost.
+- **A new claim replacing a falsified one needs the same verification** (d252).
 - **A report computed from the plan lies again when plan and outcome diverge** (d249): fixing its input isn't fixing the label, so derive it from what produced the result.
 - **Outside identifiers written from memory are fluent interpolations** (d251): a plausible id passes every shape check, so source each one from the vendor.
 - **'Read, don't recall' has a cheap compliant output, abstaining** (d254): an unchecked 'assumed' row is leftover work, so do the read when the check is cheap.
@@ -345,7 +346,7 @@ Fixtures are generated by the real producer, not typed, because a typed value is
 ## Wisdom: Surfaces that lie
 Each writing surface flattens a census into two buckets and keeps lying after the substance ships, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong, and give a correction's replacement claim the same check as the deletion. An issue number in user-facing text claims the ticket is open now, and 'true where shown' is settled by running the text on every surface.
 ## Wisdom: Retiring values and reasons
-A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, including identifiers and test names, which outrank any commit body, and a filed issue is a snapshot: re-run its measurement at selection. An owner's conditional instruction is decided the moment I measure, not turned back into a menu.
+A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, including identifiers and test names, which outrank any commit body, and a filed issue is a snapshot: re-run its measurement at selection. An owner's conditional instruction is decided the moment I measure, not turned back into a menu, and when my diff removes a decision's premise I re-decide instead of marking the reason 'then'.
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator, and 'verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero or a null is a measurement on a stated population, and a summary that drops a filter word turns 'one eligible' into 'one exists'. 'I can't tell' and 'cannot be verified' must be proven and must bind the branch I keep too, after the cheap rungs (docs, a recording stub) are run.
 ## Wisdom: Doors, handles and wiring
