@@ -196,8 +196,8 @@ near it, and it is **not** shown to the model.
 
 ## A final check before "done"
 
-When a `-p` or piped run has written or edited a file or run a command, and the
-model then says it is finished, yoyo sends it back **once** with a short,
+When a `-p` or piped run has written or edited a file or run a shell command
+that is not read-only, and the model then says it is finished, yoyo sends it back **once** with a short,
 generic instruction: re-read the original request itself (not its own notes or
 plan), list each checkable requirement it states, check each one against what is
 on disk now using the request's own method, tool or reference where it names
@@ -220,13 +220,18 @@ It is skipped when:
 
 - the session is interactive (the REPL never gets it: you are the reviewer there);
 - `YOYO_NO_FINAL_CHECK` is set to any non-empty value (`YOYO_NO_FINAL_CHECK=1 yoyo -p …`);
-- the request did no writing, editing or running: a plain answer, or only reads
-  and searches (work done in an earlier, `--continue`d request does not count);
+- the request only read: a plain answer, or only reads, searches and read-only
+  shell commands (work done in an earlier, `--continue`d request does not count);
 - the reply was cut off at the output limit (that has its own warning, above);
 - `--time-budget` is set and 10% or less of it is left.
 
-A read-only command run through `bash` (`ls`, `cat`) still counts as running
-something: yoyo does not parse commands to tell them apart.
+A command run through `bash` counts as reading when [`/read` mode](commands.md)
+would allow it (`git status`, `ls`, `cat`, `grep`); anything the read guard would
+refuse counts as work (a redirect such as `echo x > f`, `rm`, `cargo build`, and
+any program not on its read-only list, `sleep` included). A `bash` call whose
+command can't be read from its arguments counts as work, so the check runs.
+The trade: if a read-only command was the whole point ("check the tests pass",
+answered by reading a log), that answer gets no final check.
 
 ### Where the second answer goes
 

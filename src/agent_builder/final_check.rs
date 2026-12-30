@@ -2,7 +2,7 @@
 //!
 //! A `-p` or piped run has no person reading the answer before it counts, so
 //! when the model says it is finished after doing real work (a file written or
-//! edited, a command run), yoagent's `on_stop` sends it back exactly once with
+//! edited, a shell command not shown read-only), yoagent's `on_stop` sends it back exactly once with
 //! [`FINAL_CHECK_TEXT`]: re-read the request itself, check each requirement
 //! against what is on disk by the request's own method, then answer with a
 //! mark per requirement. The second stop is always accepted, so the pass costs
@@ -12,7 +12,9 @@
 //! never sets the single-shot flag), `YOYO_NO_FINAL_CHECK` is set to anything
 //! non-empty, the run already continued once, the answer was cut off at the
 //! output limit (`prompt/output_limit.rs` owns that path), the request did no
-//! write, edit or command (a read-only question or a one-line answer), or
+//! write, edit or non-read-only command (a question answered by reading, with
+//! `read_file` or a `git status`/`ls`/`cat` that `/read` would allow, or a
+//! one-line answer), or
 //! `--time-budget` has 10% or less left.
 
 use yoagent::extension::{RunHooks, StopContext, StopDecision, EXTENSION_MESSAGE_PREFIX};
@@ -24,7 +26,8 @@ pub(crate) const EXTENSION_NAME: &str = "final-check";
 /// The env var that turns the pass off for a run (any non-empty value).
 pub(crate) const DISABLE_ENV: &str = "YOYO_NO_FINAL_CHECK";
 
-/// The tools whose use makes a run "real work" worth a final check.
+/// The tools whose use makes a run "real work" worth a final check. `bash`
+/// counts only when its command is not shown read-only ([`bash_call_is_work`]).
 const WORK_TOOLS: &[&str] = &["write_file", "edit_file", "bash", "rename_symbol"];
 
 /// The pass is skipped when no more than this fraction of `--time-budget` is left.
@@ -75,16 +78,33 @@ pub(crate) fn should_check(
 
 /// Did the current request (everything after its last user prompt) call a
 /// tool that writes, edits or runs something? Earlier history (a `--continue`d
-/// session) does not count, and neither do read-only tools.
+/// session) does not count, and neither do read-only tools or read-only
+/// `bash` commands (Day 305).
 /// Also the review's trigger (`review.rs`, #1402).
 pub(crate) fn did_real_work(messages: &[AgentMessage]) -> bool {
     let start = request_start(messages);
     messages[start..].iter().any(|m| match m {
-        AgentMessage::Llm(Message::Assistant { content, .. }) => content.iter().any(
-            |c| matches!(c, Content::ToolCall { name, .. } if WORK_TOOLS.contains(&name.as_str())),
-        ),
+        AgentMessage::Llm(Message::Assistant { content, .. }) => content.iter().any(|c| match c {
+            Content::ToolCall {
+                name, arguments, ..
+            } if name == "bash" => bash_call_is_work(arguments),
+            Content::ToolCall { name, .. } => WORK_TOOLS.contains(&name.as_str()),
+            _ => false,
+        }),
         _ => false,
     })
+}
+
+/// Day 305: a `bash` call is work unless read mode's whole verdict
+/// ([`crate::tool_wrappers::read_guard_refusal`]: denylist, write detection,
+/// parse, then the read-only allowlist) would let it run. No second list: what
+/// `/read` would refuse is a write here. Arguments without a `command` string
+/// are work too, failing toward checking.
+fn bash_call_is_work(arguments: &serde_json::Value) -> bool {
+    match arguments.get("command").and_then(|c| c.as_str()) {
+        Some(cmd) => crate::tool_wrappers::read_guard_refusal(cmd).is_some(),
+        None => true,
+    }
 }
 
 /// Index of the current request: the last user message that is not an
@@ -342,6 +362,88 @@ mod tests {
             "mock",
             Default::default(),
         )
+    }
+
+    /// A request whose assistant turns made exactly these tool calls.
+    fn history_with(calls: &[(&str, serde_json::Value)]) -> Vec<AgentMessage> {
+        let content = calls
+            .iter()
+            .enumerate()
+            .map(|(i, (name, args))| Content::tool_call(format!("c{i}"), *name, args.clone()))
+            .collect();
+        vec![
+            AgentMessage::Llm(Message::user("do the thing")),
+            AgentMessage::Llm(Message::assistant(
+                content,
+                StopReason::ToolUse,
+                "mock",
+                "mock",
+                Default::default(),
+            )),
+        ]
+    }
+
+    fn bash(cmd: &str) -> (&'static str, serde_json::Value) {
+        ("bash", serde_json::json!({ "command": cmd }))
+    }
+
+    /// Day 305: a run whose only tool work was a read-only shell command
+    /// (`git status`, `ls`, `cat`) only read, so it gets no final check.
+    #[test]
+    fn read_only_bash_is_not_work() {
+        for cmd in ["git status", "ls -la", "cat README.md", "grep -n x src"] {
+            assert!(!did_real_work(&history_with(&[bash(cmd)])), "{cmd}");
+        }
+    }
+
+    /// Anything the read guard would refuse is work.
+    #[test]
+    fn writing_bash_is_work() {
+        for cmd in ["echo x > f", "rm f", "cargo build", "touch f && ls"] {
+            assert!(did_real_work(&history_with(&[bash(cmd)])), "{cmd}");
+        }
+    }
+
+    /// Fail toward checking: a bash call whose command cannot be read is work.
+    #[test]
+    fn unreadable_bash_arguments_count_as_work() {
+        let rows = [
+            serde_json::json!({}),
+            serde_json::json!({ "command": 7 }),
+            serde_json::json!("git status"),
+            serde_json::Value::Null,
+        ];
+        for args in rows {
+            assert!(
+                did_real_work(&history_with(&[("bash", args.clone())])),
+                "{args}"
+            );
+        }
+    }
+
+    #[test]
+    fn writing_tools_and_mixed_runs_are_still_work() {
+        for name in ["write_file", "edit_file", "rename_symbol"] {
+            assert!(
+                did_real_work(&history_with(&[(name, serde_json::json!({}))])),
+                "{name}"
+            );
+        }
+        let mixed = [bash("git status"), ("edit_file", serde_json::json!({}))];
+        assert!(did_real_work(&history_with(&mixed)));
+        // read_file alone stays reading.
+        assert!(!did_real_work(&history_with(&[(
+            "read_file",
+            serde_json::json!({})
+        )])));
+    }
+
+    /// The Day-305 self-test specimen. `sleep` is not on the read guard's
+    /// list, so the classifier calls it a write and the run is still checked;
+    /// this task does not extend that list.
+    #[test]
+    fn the_self_test_specimen_verdict() {
+        assert!(did_real_work(&history_with(&[bash("echo hi; sleep 2")])));
     }
 
     /// (enabled, stop reason, continues, time left, want, row name)

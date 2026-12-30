@@ -3076,8 +3076,15 @@ fn sse_bash_body(command: &str) -> String {
 }
 
 /// bash turn, first answer, then the final-check pass's answer. With the
-/// check off the stub's third body is never requested.
+/// check off the stub's third body is never requested. The bash command is
+/// `sleep 0`: it writes nothing, but it is not on the read guard's allowlist,
+/// so it counts as work (Day 305: a read-only command such as `echo hi` no
+/// longer triggers the pass, see `read_only_bash_gets_no_final_check`).
 fn run_final_check(extra: &[&str], check_off: bool) -> Run {
+    run_final_check_with(extra, check_off, "sleep 0")
+}
+
+fn run_final_check_with(extra: &[&str], check_off: bool, command: &str) -> Run {
     let envs: &[(&str, &str)] = if check_off {
         &[("YOYO_NO_FINAL_CHECK", "1"), ("YOYO_NO_REVIEW", "1")]
     } else {
@@ -3092,12 +3099,32 @@ fn run_final_check(extra: &[&str], check_off: bool) -> Run {
         &args,
         None,
         vec![
-            sse_bash_body("echo hi"),
+            sse_bash_body(command),
             sse_text_body(FIRST_ANSWER),
             sse_text_body(CHECKED_ANSWER),
         ],
         Duration::from_secs(20),
     )
+}
+
+/// Day 305: a run whose only tool work is a read-only bash command only
+/// read, so with the check on there is still no third request and one answer.
+#[test]
+fn read_only_bash_gets_no_final_check() {
+    let run = run_final_check_with(
+        &["--output-format", "json", "-p", "what does echo print?"],
+        false,
+        "echo hi",
+    );
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 2,
+        "read-only bash: no final-check request; stderr={}",
+        run.stderr
+    );
+    let v = json_of(&run);
+    assert_eq!(v["response"], FIRST_ANSWER, "json={v}");
+    assert!(v.get("earlier_responses").is_none(), "json={v}");
 }
 
 fn json_of(run: &Run) -> serde_json::Value {
