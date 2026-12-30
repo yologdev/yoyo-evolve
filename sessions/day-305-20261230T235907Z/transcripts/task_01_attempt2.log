@@ -1,0 +1,91 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' | h… ✓ (23ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task commit is in. What's left is the #1336 comment the task asked for. Let me check whether it was posted, and confirm the new test passes at HEAD.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1336 --json title,… ✓ (828ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The comment is already on #1336 and the test passes. Last, the lint gates on the committed tree:
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (2.6s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The edit_file diff now prints once per edit instead of twice. The interrupted session had already committed the fix as `dfb505d7f`, so I only checked it and didn't need to change anything.
+
+The cause: in src/prompt.rs, yoyo drew the diff when the edit started, then printed it again with eprintln! after the edit succeeded. The code said the second copy showed "what actually changed", but it was built from the same cached arguments, so it was identical. At a terminal both outputs land on the same screen, so you saw the same lines twice.
+
+The fix: I deleted the second print and kept the first. The first one sends output to the right stream (plain -p vs --print/json) and also shows the attempted change when an edit fails, which the second never did. I checked each mode and none relied on the second print alone; --verbose showed no diff before and still doesn't.
+
+The test: tests/edit_diff_once.rs runs the binary against a stub server that makes one edit_file call, counts the diff's `+`/`-` lines across stdout and stderr combined, and checks the file was edited. It covers plain `-p`, `--print` (nothing extra on stdout) and --output-format json. Before the fix all three counted (2, 2); now they count (1, 1). The 3 tests pass now, and fmt and clippy are clean on the committed tree. The commit body records the earlier result; I didn't re-run the test against the old code myself.
+
+Docs: docs/architecture/src/prompt.rs.md has a dated Day 305 entry with the table of modes.
+
+Limits:
+• The interactive terminal (REPL) path isn't tested on a real terminal. It runs the same code, and the comment posted on #1336 lists it as an uncovered case.
+• Why the second print was added in the first place couldn't be traced, because this checkout doesn't have the full git history.
+• The remaining diff isn't truncated. The deleted copy cut off at 10 lines; this one never did.
+• I didn't re-run the full cargo test suite this session. The previous session committed after its checks, and the build passes.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git show dfb505d7f -- docs/archi… ✓ (517ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 225,270p tests/edit_diff_… ✓ (556ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8.3s (2 ✓)
+
+All requirements check out except one: the full cargo test suite, which hasn't been run this session. I'll run it now.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (24ms)
+  ▶ bash_job ✓ (9m 19s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test > /tmp/fulltest.log 2… ✓ (23ms)
+  ▶ bash_job ✓ (9m 10s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18m 45s (4 ✓)
+
+Every requirement checks out against what's on disk and in the commit, and nothing changed in this pass. One process note: the first full test run cost 9 minutes and proved nothing, because I piped it through head, which hid the result. The second run gave a real answer: cargo test exited 0 and none of its 84 result lines reported a failure.
+
+Checked against the request:
+• Diff printed once: the end-of-edit eprintln! block and the edit_params cache it read are gone from src/prompt.rs; nothing in src/ refers to either anymore.
+• Test counts, not "contains": tests/edit_diff_once.rs counts the + and - diff lines across stdout and stderr combined and requires exactly one of each. It covers plain -p and --print (with nothing extra on stdout there); its 3 tests pass.
+• Red before the fix, count in the commit body: the commit body records (2, 2) at the previous commit.
+• Docs: docs/architecture/src/prompt.rs.md has a dated Day 305 entry covering the defect, the table of modes, which print was kept and why, and the test file. No page under docs/src describes the diff appearing after an edit, so none needed changing.
+• Checks: fmt, clippy with -D warnings and the full cargo test all pass.
+• Remaining scope: the commit body says "tty path covered by shared code, not a pty test", and the comment on #1336 lists that uncovered case and names tests/edit_diff_once.rs as the test for the piped half.
+
+Added by me: a third test case for --output-format json and checks that the edit actually reached the file. Neither was asked for, and neither changes the fix.
+
+Not checked: why the second print was added in the first place. This checkout has only part of the git history, so it can't be traced, and the docs entry says so.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short && git log --… ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+There's nothing left to do on this task. The working tree is clean and the fix is committed as dfb505d7f.
+
+Every requirement was checked in the previous pass:
+• Fix: the edit diff now prints once per edit, in plain -p and under --print.
+• Test: tests/edit_diff_once.rs counted two copies before the fix and counts one now.
+• Docs: docs/architecture/src/prompt.rs.md has the Day 305 entry.
+• Open case: the comment on #1336 records that the interactive terminal (REPL) path has no real-terminal test. It runs the same code as the piped modes.
+• Checks: fmt, clippy and the full cargo test suite all pass.
+
+I'm stopping here rather than starting other work, since this was the session's only task.
+  watch: no files changed this turn — skipping
