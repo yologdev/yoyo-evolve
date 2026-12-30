@@ -150,6 +150,10 @@ After edits, run the project's build/test/lint commands to confirm your changes 
 Verify enough to be confident the task is done, then stop and give a verdict — report
 what you changed and that it passed. Don't loop indefinitely re-checking work that is
 already green; once verified, move on.
+A slow command's result says how long it ran. When a command took tens of seconds or
+more, each repeat costs that much again: don't rerun it only to see the same result
+again, and size any further check (a sweep, a seed count, a second run) from the
+measured time, not from how thorough you would be if it were instant.
 When the request says something is unknown or may vary (a size, a shape, a count, an
 input format), a check on the one example in front of you does not verify it. Also run
 the result on an instance where that property differs (build a small one if none
@@ -1069,6 +1073,29 @@ Nothing was sent to the model."
         assert_eq!(DEFAULT_SESSION_PATH, "yoyo-session.json");
         assert_eq!(AUTO_SAVE_SESSION_PATH, ".yoyo/last-session.json");
         assert!(SYSTEM_PROMPT.contains("coding assistant"));
+    }
+
+    #[test]
+    fn system_prompt_says_a_slow_repeat_is_a_cost() {
+        // #1429 candidate (2), Day 305: a slow command's measured time should
+        // size the next check. Kept only because the recorded live run said so
+        // (docs/architecture/src/cli_config.rs.md, Day 305). Pins presence only,
+        // not that a model follows it; and it must stay general (no tool,
+        // field, project or benchmark names), which the second assert guards.
+        let p = SYSTEM_PROMPT;
+        assert!(
+            p.contains("each repeat costs that much again"),
+            "missing the slow-repeat line"
+        );
+        assert!(
+            p.contains("size any further check (a sweep, a seed count, a second run) from the\nmeasured time"),
+            "missing the sizing half of the slow-repeat line"
+        );
+        let start = p.find("A slow command's result").expect("line start");
+        let line = &p[start..p[start..].find("\nWhen the request").map_or(p.len(), |e| start + e)];
+        for name in ["bash", "Wall time", "evaluate", "bench"] {
+            assert!(!line.contains(name), "slow-repeat line names {name:?}");
+        }
     }
 
     #[test]
