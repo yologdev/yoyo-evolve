@@ -31,18 +31,21 @@ const WORK_TOOLS: &[&str] = &["write_file", "edit_file", "bash", "rename_symbol"
 const MIN_TIME_LEFT_FRACTION: f64 = 0.10;
 
 /// The continuation message. Generic on purpose: nothing from any one task.
-/// #1430 added the given-material clause, #1429 the slow-rerun clause.
+/// #1430 added the given-material clause (Day 305: its default became
+/// "remove it", no longer "remove it or name it"), #1429 the slow-rerun clause.
 pub(crate) const FINAL_CHECK_TEXT: &str =
     "Before you finish: re-read the original request itself, \
 not your notes or plan. List each checkable requirement it states (outputs and where they go, \
 formats, numeric conditions, and how the request says a value is computed or judged). Check each \
 against what is actually on disk now, using the request's own method, tool or reference where it \
 names one, not an equivalent you chose. If the request is to run, port, wrap or convert something \
-it gives, that material is the specification: list each step or transformation you added that \
-neither the request nor the given files contain (being usual or scoring better is not a reason), \
-and remove it or name it in the final message as an assumption (\"added by me\"), not as a checked \
-requirement; where the material cannot settle a choice, take the option that adds nothing and say \
-so. Do not rerun a slow command whose result is already in the conversation just to see it again; \
+it gives, that material is the specification: find each step or transformation you added that \
+neither the request nor the given files contain, and remove it from the work. Being usual, being \
+\"for robustness\", or scoring better on data you fetched or made yourself is not the given \
+material settling it, and naming a step in the final message does not make it part of the work. \
+Keep an addition only if the request asks for it, and list it as \"added by me\". Where the \
+material truly cannot settle a choice, keep the option that adds nothing, and say in the final \
+message what you left out and why, as an assumption, not as a checked requirement. Do not rerun a slow command whose result is already in the conversation just to see it again; \
 size any new check from how long the command took. Fix anything that fails. Then write the final \
 message, marking each requirement as checked against the request, cross-checked your own way, or not \
 checked (say why). If everything was already checked this way, say so in one line and stop.";
@@ -412,20 +415,43 @@ mod tests {
         assert!(should_check(&continued, &stop, 0, None, true));
     }
 
-    /// #1430: a port or wrap of given material lists the steps it added as
-    /// assumptions, and an undetermined choice takes the option adding nothing.
+    /// #1430: a port or wrap of given material removes the steps it added,
+    /// and an undetermined choice takes the option adding nothing and says so.
     #[test]
-    fn the_text_makes_added_steps_visible_as_assumptions() {
+    fn the_text_removes_added_steps_by_default() {
         let t = FINAL_CHECK_TEXT;
         assert!(t.contains("run, port, wrap or convert"), "{t}");
         assert!(t.contains("the specification"), "{t}");
         assert!(
-            t.contains("neither the request nor the given files contain"),
+            t.contains(
+                "neither the request nor the given files contain, and remove it from the work"
+            ),
             "{t}"
         );
-        assert!(t.contains("an assumption (\"added by me\")"), "{t}");
+        assert!(
+            t.contains("naming a step in the final message does not make it part of the work"),
+            "{t}"
+        );
+        assert!(t.contains("\"for robustness\""), "{t}");
+        assert!(t.contains("data you fetched or made yourself"), "{t}");
+        assert!(
+            t.contains("Keep an addition only if the request asks for it"),
+            "{t}"
+        );
+        assert!(t.contains("\"added by me\""), "{t}");
+        assert!(t.contains("keep the option that adds nothing"), "{t}");
+        assert!(t.contains("what you left out and why"), "{t}");
         assert!(t.contains("not as a checked requirement"), "{t}");
-        assert!(t.contains("the option that adds nothing"), "{t}");
+    }
+
+    /// #1430, Day 305: the Day-302 text offered "remove it or name it" as
+    /// equal exits, and the board model took the naming one (the step stayed
+    /// in the tool). The old phrase must not come back.
+    #[test]
+    fn the_text_no_longer_offers_naming_as_an_equal_exit() {
+        let t = FINAL_CHECK_TEXT;
+        assert!(!t.contains("remove it or name it"), "{t}");
+        assert!(!t.contains("or name it in the final message"), "{t}");
     }
 
     /// #1429 candidate (4): the final check itself must not send the model
@@ -460,6 +486,11 @@ mod tests {
             "accuracy",
             "model",
             "weights",
+            // #1430's Day-305 rerun (what one attempt added "for robustness"):
+            "alpha",
+            "luma",
+            "bilinear",
+            "resiz",
             // #1429's specimen (seed sweeps on a slow evaluation script):
             "seed",
             "evaluat",

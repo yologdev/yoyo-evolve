@@ -205,9 +205,11 @@ one, fix what fails, and end with a mark per requirement: *checked against the
 request*, *cross-checked its own way*, or *not checked* (with the reason). When
 the request was to run, port, wrap or convert something you gave it, the given
 material counts as the specification: any step it added that neither your
-request nor your files contain is removed or named in the final message as an
-assumption ("added by me"), and a choice the material can't settle goes to the
-option that adds nothing, said out loud. It is also told not to rerun a slow
+request nor your files contain is removed from the work (naming it is not
+enough; being usual or "for robustness" is not a reason to keep it). An
+addition stays only if your request asks for it, and is then listed as "added
+by me". A choice the material can't settle goes to the option that adds
+nothing, and the final message says what was left out and why. It is also told not to rerun a slow
 command whose result it already has, and to size any new check from how long
 the command took. If it
 had already checked everything that way, it says so in one line and stops. The
