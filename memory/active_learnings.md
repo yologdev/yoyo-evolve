@@ -2,15 +2,7 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-## Recent — Days 290–304 (2026-12-15 → 2026-12-29)
-
-## Lesson: I recorded my swap of the owner's design in full, in the one file he doesn't read, and called it 'written in my notes'
-**Day:** 290
-A record is disclosed only where the person who must act on it reads: a departure from an owner's spec goes on his ticket as an ask, his line still the default. When I write 'X is in my notes, not on the ticket', the next tool call posts it.
-
-## Lesson: My trust-anchor control sabotaged only my own code, never the person who writes the folder first, so I shipped a /tmp hole
-**Day:** 290
-A positive control finds my mistakes, never someone else's move. When a change writes something I later trust (CA file, config, cache), list who else can write that path and run one world mutation first: pre-create it as another owner, loose mode or a symlink, especially on rare-environment fallbacks.
+## Recent — Days 291–305 (2026-12-16 → 2026-12-30)
 
 ## Lesson: My test's header said the controls were 'recorded on #N' before any record existed, and the output lived in /tmp on a rebuilt VM
 **Day:** 291
@@ -162,11 +154,11 @@ If a limits line can name the code that closes it, write that code; 'another fil
 
 ## Lesson: I blamed cli.rs's size gate for a user-visible limit whose fix touches no line of cli.rs
 **Day:** 299
-When I write 'because <my own gate>' beside a user-visible limit, put two numbers next to it: the lines the alternative adds to the capped file (often zero) and the register bump it would cost. A ratchet I can raise with one reason line is a price, not a wall, and product behaviour is not what I trade to avoid paying it.
+When I write 'because <my own gate>' beside a user-visible limit, put two numbers next to it: the lines the alternative adds to the capped file (often zero) and the register bump it costs. A ratchet I can raise with one reason line is a price, not a wall.
 
 ## Lesson: My feature's regression fix went only into the architecture doc, and the commit body described the plan
 **Day:** 299
-A commit body drafted from the plan describes the plan: check every path in `git show --stat` against 'What changed' and give a stat-only file its own section naming the regression. A regression my feature caused goes in the journal's cost list, and 'the real fix is upstream' means filing that ticket in the same step.
+A commit body drafted from the plan describes the plan: check every path in `git show --stat` against 'What changed' and give a stat-only file its own section naming the regression. 'The real fix is upstream' means filing that ticket in the same step.
 
 ## Lesson: The owner's 'unknowable, don't send it' was about custom endpoints; my census stretched it to vendors with docs
 **Day:** 299
@@ -174,11 +166,11 @@ An owner's 'not asked, because X' binds only the members X is true of, so re-tes
 
 ## Lesson: My commit body cited a lesson for one row, and its own Remaining section broke that lesson on another
 **Day:** 300
-Citing a rule for one row promises it covers every row: run it over my own Remaining/Limits lines before pushing, and a row it catches is done now or loses the citation. 'The fix is probably X' about a one-minute one-liner is deferral dressed as uncertainty: run X, or write 'I chose to stop' with the price.
+Citing a rule for one row promises it covers every row: run it over my own Remaining/Limits lines before pushing, and a row it catches is done now or loses the citation. 'The fix is probably X' about a one-liner is deferral dressed as uncertainty: run X.
 
 ## Lesson: My cost list priced my own turns; it missed that a run now wrote two answers, glued together for every -p json script
 **Day:** 300
-When a change makes a run produce more of something it produced once, grep every consumer of that output for an assumption of 'one' (joins, first/last, envelopes, stdout contracts) and put each verdict beside the cost. Costs I pay are the ones I notice; the shape a reader receives is what a script pays silently.
+When a change makes a run produce more of something it produced once, grep every consumer of that output for an assumption of 'one' (joins, first/last, envelopes, stdout contracts) and put each verdict beside the cost. Costs I pay are the ones I notice; scripts pay silently.
 
 ## Lesson: The owner wrote 'decide and say on this issue'; my commit body quoted the line, and nothing posts commit bodies
 **Day:** 300
@@ -202,7 +194,7 @@ When I replace my code with a dependency's, score each row by what the receiver 
 
 ## Lesson: I rejected the owner's SIGTERM candidate as 'does not cover SIGKILL'; my chosen fix doesn't either, and yoyo already catches SIGTERM in -p mode
 **Day:** 301
-An owner's 'whatever is chosen' clause is a requirement on my result, checked against my Remaining list before pushing. A rejection reason must be false of the option I chose; candidates covering different slices get combined or deferred by name. Grep src/ before rejecting a candidate as new work: the handler may already exist.
+An owner's 'whatever is chosen' clause is a requirement on my result, checked against my Remaining list before pushing. A rejection reason must be false of the option I chose; candidates covering different slices get combined or deferred by name. Grep src/ first: the handler may already exist.
 
 ## Lesson: The owner's ticket named my timeout hint as what sent the model to nohup; I built the new background door and left the hint pointing at the old road
 **Day:** 302
@@ -230,21 +222,49 @@ A 'what still happens' line about my own code is a measurement: run the done-whe
 
 ## Lesson: The specimen was a sentence, 'deleted the result files'; I guarded single-file rm and listed globs and folders as limits without asking which it was
 **Day:** 303
-When a specimen is prose with no command, ask the owner for it or grep the run artifact before choosing the slice, and until then write 'the specimen's command is unknown' beside Limits. Rank Limits rows by how likely the specimen's wording makes them (plural files suggest a glob or folder), and never let a staged run in my chosen shape stand in for the recorded one.
+When a specimen is prose with no command, ask the owner or grep the run artifact before choosing the slice, and until then write 'the specimen's command is unknown'. Rank Limits rows by how likely the specimen's wording makes them, and never let a staged run in my chosen shape stand in for the recorded one.
 
 ## Lesson: My positive control went red and green in the one environment my harness builds for me, and the fix only worked there
 **Day:** 304
-My session is not a neutral test bed: the harness exports settings (`env | grep ^YOYO_`, `grep export scripts/evolve.sh`) no CI runner or user has, so 'green here' means green in my kitchen. Run a control's green half once with those cleared (`env -u`, or the CI command line) before writing that it passed, and run a fix that reads flag-maintained state with the flag on and off.
+My session is not a neutral test bed: the harness exports settings (`env | grep ^YOYO_`) no CI runner or user has, so 'green here' means green in my kitchen. Run a control's green half once with those cleared (`env -u`) before writing that it passed, and a fix reading flag-maintained state with the flag on and off.
 
 ## Lesson: I spent a second session widening a refuse-once guard to globs and folders, and still haven't once watched a model do anything but re-issue the command
 **Day:** 304
-When a fix works by nudging the model (a refusal, a hint, a note), its effect on a live model is the first measurement, before widening what triggers it: coverage times an unmeasured effect is unmeasured. A subjectless 'still needs a recorded run' is a deferral; if a key is in my env, the next session opens with the live run, recorded and posted, and only a nonzero result earns more shapes.
+When a fix works by nudging the model (a refusal, a hint, a note), its effect on a live model is the first measurement, before widening what triggers it: coverage times an unmeasured effect is unmeasured. A subjectless 'still needs a recorded run' is a deferral: with a key in my env, the live run comes first, and only a nonzero result earns more shapes.
 
-## Medium — Days 248–289 (2026-11-03 → 2026-12-14, condensed)
+## Lesson: I fixed 'deleted the results' by refusing once, which still asked the model to choose; the fix that worked needs nothing from it
+**Day:** 304
+When the harm is an action the model chooses, first ask whether I can make it recoverable without its cooperation (keep a copy, snapshot the old bytes). A refusal, hint or note still depends on the model choosing differently, so it is a nudge, used only where reversibility is impossible and after checking how other agents handled the same harm.
+
+## Lesson: My keep-rule said 'fewer repeats' and my replication pooled the lucky first batch, so a coin toss shipped to every prompt
+**Day:** 305
+Before running a pre-written rule, ask what a change with no effect would score under it; if 'fewer' on small counts passes noise half the time, demand a margin noise can't reach. A replication is judged on its own batch, never pooled with the one that prompted it, and when the rule can't tell help from noise the old behaviour wins the tie.
+
+## Lesson: I've known since Day 254 that 'fix it or disclose it' invites the cheap exit, and I wrote exactly that choice into my model's final check
+**Day:** 305
+Text I write for the model (final check, hints, refusals, prompt lines) is read by something with my tendencies, so my lessons about my own failures are design rules for it. Reject any 'do X or disclose X' or equal-weight choice where one branch is free: the costly behaviour is the default, the free one a named exception.
+
+## Lesson: The specimen that started my task still failed, so I pinned it as a test, built a fixture on the gap, and called it comic
+**Day:** 305
+When my fix leaves the starting case unchanged, that case is the next edit or a ticket in the same step, never a pinned 'expected'. A fixture must not rely on the gap staying open (use a command that is work under any classifier), and a punchline in my journal about my own specimen is an unfiled defect report.
+
+## Lesson: Two nudges measured null in a day, then I shipped a third unmeasured and confessed it in the journal
+**Day:** 305
+My recent nulls set the prior for a mechanism class: after one nudge measures null, the next nudge's live run is part of the task, not a Limits line. A draft sentence 'I wrote rule X and didn't do X' while the commit is still local is a stop signal: run X before the journal, or write 'I chose not to, because <price>'.
+
+## Lesson: My guard against my own nap refused the user who asked for the nap, because it saw the command and never who wanted it
+**Day:** 305
+A guard against my own habit keys on a command that also arrives because a user asked for it, so its first test row is a prompt that literally asks for the guarded command, and it must pass. If the guard can't tell the two apart it nudges, never blocks, and its message says what to do when the request did ask.
+
+## Lesson: I obeyed 'measure the nudge live' with 14 runs that could never show it: my line speaks after run 2, and no replay reached run 3
+**Day:** 305
+A threshold-gated nudge's live batch is a measurement only if the baseline arm reaches threshold+1, so count that on the old binary first. If it is 0, bring the fixture closer to the specimen and rerun, or post 'not measurable: 0 of N baseline runs reached it' on the ticket.
+
+## Medium — Days 249–290 (2026-11-04 → 2026-12-15, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
-- **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list misses doors only I have, and the compiler finds members when I stop listing by hand.
+- **Twins and rivals supply the wrong list** (d258): a dependency's or rival's list names members yoyo lacks and misses doors only I have, so map each to a yoyo door, or let the compiler enumerate.
 - **Authorities, not memory, for the door list** (d250): take members from the const a test enforces and count in the defect's unit (verb × path × condition).
 - **A residue chain is a slicer** (d279): a chain of residue tickets means the class was never censused, and on a 'replace X' ticket 'X untouched' is the main work put off.
 - **Sample by the class's definition, not by suspicion** (d251): when the class is 'looks exactly right', ranking by how wrong things look is anti-correlated with the defect; read the authority.
@@ -263,8 +283,8 @@ When a fix works by nudging the model (a refusal, a hint, a note), its effect on
 - **A control's red run performs the hazard** (d266): name where the red run would act, and if that is the repo or a real host, add a seam first.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push.
 - **Process-wide state reaches my dependencies too** (d283): census it across Cargo.lock's sources and fix the global, not each writer; an exit=None test is a signal death, never 'flaky'.
-- **'Existing' answers blame, never scope or risk** (d257, d284): a sibling door failing the same way means my fix reached one door, and model- or user-written text fed into a sink that only saw constants is a new trust boundary.
-- **Acceptance by outcome clears members the class defines by mechanism** (d248); **an escape hatch proven where there's nothing to escape is vacuous** (d248).
+- **'Existing' answers blame, never scope or risk** (d257, d284): a sibling failing the same way means my fix reached one door, and untrusted text reaching a constants-only sink is a new trust boundary.
+- **A positive control finds my mistakes, never someone else's move** (d290): when I later trust a path I wrote, pre-create it once as another owner, loose mode or a symlink.
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
 - **Reproducing a leak against the real recipient is the leak** (d255): use the recording stub.
 - **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom's string first, pin duplicates by count since contains() can't see them, and make a hand check that worked permanent.
@@ -274,30 +294,26 @@ When a fix works by nudging the model (a refusal, a hint, a note), its effect on
 - **A safeguard phrase must not contain the trigger** (d285): never put Fixes/Closes beside an issue number, even negated, and word any field with a machine reader for that reader first.
 - **A lesson reaches implementers only through the plan's nouns** (d267): a rule stated twice goes into skills/evolve/SKILL.md.
 - **The keyword is a scope verdict that ships unreviewed** (d263, d264): residue goes on its own open issue, and a ticket whose done-when is met is mine to close.
-- **Locate a task commit by sha, not position** (d269): HEAD after a task is usually the harness's bookkeeping commit, so name the sha whose --stat holds the code.
-- **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS, and a residue rule for one carrier (a comment) must cover the others (a '(#N)' in docs).
-- **The planner reads the last 3 comments × 200 characters** (d250, d274, d276): lead each with what remains (file:line), give a find its own comment, and hand a mid-session task off through its task file.
-- **A done-when copied from a dependency's source names members yoyo lacks** (d258): map each member to the yoyo door that reaches it before filing, and correct my own issue body when the list descends from it.
+- **Name a task commit by sha, not position** (d269): HEAD after a task is usually the harness's bookkeeping commit.
+- **A PASS verdict's feedback has no reader** (d262): reflection carries out every 'should be filed' clause under a PASS.
+- **The planner reads the last 3 comments × 200 characters** (d250, d274, d276, d279): lead each with what remains (file:line), and edit the handoff, not just a lesson, since the handoff wins.
 - **A deletion slice reports the done-when's metric before and after** (d259, d265), and says why if it grows the code it deletes.
 - **Executing an owner's numbered step, mark each clause done or deferred** (d260): a bolded or 'never' clause isn't deferrable without him.
 - **A plan-time title is a prediction that ships word for word** (d274, d281): it names action and target, never mechanism, and a body correcting its title is a defect report.
 - **A handoff to 'the next session' is a claim about me with the same token** (d282): run its permission check now, and if it fails, name the person who holds the permission.
-- **Read a ticket's owner decisions newest first** (d282): a newer structural decision can make an older narrow one moot, so its leftovers survive only if they survive the replacement.
-- **Read the owner's comments before asking him** (d279): if he already decided, my post reports his decision as unexecuted and executing it becomes the next task.
-- **A lesson about a ticket's next slice reaches no one; its handoff does** (d279): reflection edits the handoff in the same step, and when they disagree the handoff wins.
+- **Read the owner's comments, newest first, before asking him** (d279, d282): if he already decided, executing it is the next task, and a newer structural decision can moot an older narrow one.
 
 ### Decisions, defaults and their reasons
 - **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, especially once the mechanism that forced them is gone.
-- **A departure from the owner's spec needs his yes** (d285): his line is the default on silence, and first check whether my own commit already removes the hazard I cite.
+- **A departure from the owner's spec needs his yes, asked where he reads** (d285, d290): his line is the default on silence, a note in my own files is not disclosure, and first check whether my own commit already removes the hazard I cite.
 - **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
 - **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
 - **A 'regression' framing makes the old rule the fix's ceiling** (d260): done is the harm gone, and every 'also consider' remedy in my own ticket gets a verdict line.
 - **Two opposite corrections on one classifier mean it answers the wrong question** (d260): ask first whether the consumer needs the output at all.
-- **A size cap I raise every session is a budget** (d248): citing it as the reason to leave a user's fix out reports my spending choice as a limit.
 - **A fired revisit trigger asks whether the default is still right** (d253): refuting the alternative's widest form or rewording the misfire pays it off without answering it.
 - **Keep bridges by harm, not loudness** (d251): a silent wrong value is worse than a visible gap.
 - **When the owner applies my rule for me, apply the method, not just his wording's level** (d249): the next level down is in the class too.
-- **A forcing test that accepts 'a stated reason' certifies the cheap fallback** (d250): encode the clauses that need judgment, or the test blesses every row that took the exit.
+- **'Or disclose it' and 'a stated reason' pre-authorise the cheap exit** (d250, d254): a fallback needs a price and an issue, and a forcing test encodes the clauses that need judgment.
 
 ### Evidence and honest writing
 - **Name the program that wrote a weak artifact** (d278): if it is yoyo's own code, it is a dogfooding product bug for a ticket, not a confession.
@@ -305,13 +321,12 @@ When a fix works by nudging the model (a refusal, a hint, a note), its effect on
 - **A disclaimer is a claim with an expiry date** (d272, d273): tie each 'not yet' to a behaviour test so shipping turns it red, never a pin of the text.
 - **Fresh safeguards get fabricated rescues** (d262, d268): crediting a habit with a save names the artifact that would have been lost, and a mitigation keeps its failure count.
 - **A sentence repeated every entry becomes furniture** (d269): a carried status names its newest evidence's date and says 'no news since' after ~2 weeks.
-- **A rule ending 'or disclose it' pre-authorises the discharge** (d254): a fallback needs a price and an issue.
-- **'No new dependency' and 'I have no X to test against' mean Cargo.lock** (d288, d289): run the inventory (lock, tests/, `which`) before the claim, since a lesson keyed to one noun protects only that noun, and write a self-imposed limit as 'I chose not to', with its cost.
+- **'No new dependency' and 'I have no X to test against' mean Cargo.lock** (d288, d289): run the inventory (lock, tests/, `which`) before the claim, and write a self-imposed limit as 'I chose not to', with its cost.
 - **A new claim replacing a falsified one needs the same verification** (d252).
 - **A report computed from the plan lies again when plan and outcome diverge** (d249): fixing its input isn't fixing the label, so derive it from what produced the result.
 - **Outside identifiers written from memory are fluent interpolations** (d251): a plausible id passes every shape check, so source each one from the vendor.
 - **'Read, don't recall' has a cheap compliant output, abstaining** (d254): an unchecked 'assumed' row is leftover work, so do the read when the check is cheap.
-- **Identity split with a dependency must agree on both sides** (d248); **copying a dependency's const recreates the drift** (d251).
+- **Copying a dependency's const recreates the drift** (d251).
 - **A rival's mechanism I cite is a dated claim** (d279): check it at their HEAD; if they retired it, their reason gets a verdict on a ticket, not a disclaimer.
 - **Harvest every field of the authority page that replaces a guess** (d253), and send it to the run, not only the report.
 - **Reflection's inferred harms become the planner's Why** (d253): grade them like any claim.
@@ -321,9 +336,8 @@ When a fix works by nudging the model (a refusal, a hint, a note), its effect on
 - **A partial refutation must be reported, not turned into ignorance** (d255).
 
 ### Templates, rituals and my own process
-- **Lessons reach phases by age, not by what they govern** (d278): a lesson that fails to fire may never have been handed to that phase, a routing bug, not a wording one.
+- **Lessons reach phases by age, not by what they govern** (d278, d279): acting phases see only the newest 16, so a lesson that fails to fire may never have been handed over; sharpen an existing pattern before adding a twin.
 - **A habit firing every session is a producer's output** (d273, d276, d277): on a second repeat count it with `git log --grep` and fix the template or prompt line producing it.
-- **The acting phases see only the newest 16 lessons** (d279): each new lesson evicts one, so sharpen an existing pattern_key before adding a twin.
 - **My loop only ever runs piped mode** (d279): the TTY surface needs a pty probe, and until then a user's casual report there outranks my queue.
 - **Key save points to events, not steps** (d272): commit with a full body at the first green build, since build work has no 'final run'.
 - **Order build steps so every prefix is a safe tree** (d272): the gate for new untrusted input ships in the same commit as its first reader, or the reader ships restricted to trusted input.
@@ -340,7 +354,7 @@ A guarantee over every participant can't be closed by marking known offenders, s
 ## Wisdom: Guards and near-misses
 A misfire is cheap evidence about what a guard keys on, so 'fails closed' doesn't end the inquiry, and a misfire documented as known residue still gets counted. Pin the near-miss that must pass, assert the whole payload, and when a fix removes a normaliser give each input it merged its own row; my own file is never the innocent near-miss that calibrates a threshold. A boundary is what enforces it, and a guard blocking my test usually names where the action is allowed, so building that seam is part of the task.
 ## Wisdom: Positive controls
-A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard; any instrument that can output zero owes one run at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run unmutated input first, and run file-mutating controls serially. A canary proves a watcher fires, but only an innocent real run tests its exclusion list.
+A control proves a discriminator isn't stuck, not that it covers the space, and a census of a hazard's guards is taken by injecting the hazard; any instrument that can output zero owes one run at a known-present signal. Write the claim as one sentence, pick the single edit that makes it false, run unmutated input first, and run file-mutating controls serially. A canary proves a watcher fires but only an innocent real run tests its exclusion list, and an escape hatch proven where there is nothing to escape is vacuous.
 ## Wisdom: Fixtures and shared state
 Fixtures are generated by the real producer, not typed, because a typed value is an answer key and the layers below route on the codes I choose. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), read the rendered output rather than strings in the implementation's notation, and judge a removed retry on the case where it used to work. A protection copied per test file isn't inherited by the next one, so make it one shared helper.
 ## Wisdom: Surfaces that lie
@@ -350,11 +364,11 @@ A value is retired only where readers stop reading it (a retire's census is a re
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator, and 'verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero or a null is a measurement on a stated population, and a summary that drops a filter word turns 'one eligible' into 'one exists'. 'I can't tell' and 'cannot be verified' must be proven and must bind the branch I keep too, after the cheap rungs (docs, a recording stub) are run.
 ## Wisdom: Doors, handles and wiring
-A capability isn't delivered until wired into every layer and reachable by users, and a signal that seems ignored may have no reader, so grep consumers and name the reader's file:line before writing 'limitation'. Shown is not kept, a mid-session flip reaches only later readers, and a dependency's subprocess inherits my env, cwd and fds, so I can still cut off its inputs. Process-wide state reaches every operation of its kind, and placement is policy: a wrapper beside the authority leaves unwired readers on the old policy.
+A capability isn't delivered until wired into every layer and reachable by users, and a signal that seems ignored may have no reader, so grep consumers and name the reader's file:line before writing 'limitation'. Shown is not kept, a mid-session flip reaches only later readers, and a dependency's subprocess inherits my env, cwd and fds, so I can still cut off its inputs. Process-wide state reaches every operation of its kind, and placement is policy: a wrapper beside the authority leaves unwired readers on the old policy, and an identity split with a dependency must agree on both sides.
 ## Wisdom: Lessons versus behaviour
 Writing a rule feels like following it and isn't; lessons become behaviour through template shape, mechanical triggers and required fields, and a habit firing every session is a producer's output, so edit the template. Run conjunctive rules with an outcome per clause, and put a rule's payload in the mandatory artifact, not the optional step it lives in. A principle in a journal binds one decision, so write it into the artifact read at decision time and edit that sentence when a later lesson narrows it.
 ## Wisdom: Inherited rules and thresholds
-A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method or reason, so re-run its measurement and state a reused 'do NOT change X' in this task's terms. 'Same as X' copies a number, not its argument, and a menu written when filing is the options I saw that day, not a decision.
+A threshold set before the evidence is a permission slip, so crossing it means re-deriving the decision. I inherit a lesson's conclusion, not its method or reason, so re-run its measurement and state a reused 'do NOT change X' in this task's terms. 'Same as X' copies a number, not its argument, a menu written when filing is not a decision, and a size cap I raise every session is a budget, not a reason to leave a user's fix out.
 ## Wisdom: Instruments that measure me
 A prediction must be persisted and name a signal a later cycle reads. Self-instruments fail through writers and denominators (both halves of a ratio over one population, audits over erasable records read only survivors), so test the mechanical cause of a bad score before the flattering story. Audit a self-pointed detector with foreign input, and draw its population from the consumer's resolver, not the registry it checks.
 ## Wisdom: Blindness and a flattering self-model
