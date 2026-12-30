@@ -35,6 +35,42 @@ pub fn extract_simple_commands(cmd: &str) -> Result<Vec<String>, ParseIssue> {
     collect_nodes(cmd, &["command"])
 }
 
+/// [`extract_simple_commands`] for the /read allowlist (#1444): tree-sitter-bash
+/// reads `time (a; b)` (bash's `time` keyword before a subshell) as a command
+/// `time` whose argument is a `subshell` node, so the command's own text would
+/// re-split into a program `(a`. Here each `subshell` child's span is cut out
+/// of its command's text (`time (a; b)` → `time `); the subshell's commands
+/// are still walked as entries of their own, so nothing inside goes unread.
+/// The blind-sleep guard keeps the uncut reader.
+pub fn extract_allowlist_commands(cmd: &str) -> Result<Vec<String>, ParseIssue> {
+    let mut out = Vec::new();
+    walk_nodes(cmd, &["command"], &mut |text, node| {
+        let mut cursor = node.walk();
+        let cuts: Vec<(usize, usize)> = node
+            .named_children(&mut cursor)
+            .filter(|c| c.kind() == "subshell")
+            .map(|c| (c.start_byte(), c.end_byte()))
+            .collect();
+        if cuts.is_empty() {
+            out.push(text.to_string());
+            return;
+        }
+        // tree-sitter byte offsets sit on token edges; `get` keeps a
+        // non-boundary offset from panicking (it would drop the piece).
+        let piece = |a: usize, b: usize| cmd.get(a..b).unwrap_or_default();
+        let mut kept = String::new();
+        let mut from = node.start_byte();
+        for (start, end) in cuts {
+            kept.push_str(piece(from, start));
+            kept.push(' ');
+            from = end;
+        }
+        kept.push_str(piece(from, node.end_byte()));
+        out.push(kept);
+    })?;
+    Ok(out)
+}
+
 /// What `analyze_bash_command` runs SAFETY_CHECKS on: every simple command,
 /// plus every pipeline and redirected statement, because the pipe checks
 /// (`curl ... | sh`) and redirect checks read across one command's edge.
@@ -1489,6 +1525,22 @@ mod tests {
 
     fn cmds(s: &str) -> Vec<String> {
         extract_simple_commands(s).unwrap_or_else(|e| panic!("{s:?}: {e:?}"))
+    }
+
+    /// #1444: `time (…)` keeps `time` and drops the subshell's span, whose
+    /// commands come as their own entries; a command with no subshell child
+    /// is the same as `extract_simple_commands`.
+    #[test]
+    fn allowlist_reader_cuts_a_subshell_argument() {
+        let got = extract_allowlist_commands("time (echo hi; sleep 2)").unwrap();
+        assert_eq!(got, ["time  ", "echo hi", "sleep 2"]);
+        for plain in ["echo hi; sleep 2", "(rm f)", "echo $(rm f) x", "a | b && c"] {
+            assert_eq!(
+                extract_allowlist_commands(plain).unwrap(),
+                cmds(plain),
+                "{plain}"
+            );
+        }
     }
 
     #[test]

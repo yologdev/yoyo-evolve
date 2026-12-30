@@ -21,11 +21,15 @@
 use super::shell_wrappers::{wrapped_command_index, SHELL_WRAPPERS};
 
 /// Programs whose every argument shape only reads (or prints). A program
-/// with an argv rule is in [`checked_refusal`] instead.
+/// with an argv rule is in [`checked_refusal`] instead. `sleep`, `true`,
+/// `false` and `:` have no effect at all (#1444): a pause is not a write, so
+/// /read runs it (a long foreground `sleep` is still stopped by the blind-sleep
+/// guard where `bash_job` exists, and by the bash timeout everywhere) and the
+/// final check does not count it as work.
 const PLAIN_READ_PROGRAMS: &[&str] = &[
     "cat", "head", "tail", "ls", "pwd", "echo", "printf", "wc", "grep", "egrep", "fgrep", "cut",
     "tr", "nl", "stat", "du", "df", "which", "type", "basename", "dirname", "realpath", "readlink",
-    "diff", "cmp", "jq", "true", "false", "whoami", "uname", "test", "[", "cd",
+    "diff", "cmp", "jq", "true", "false", ":", "sleep", "whoami", "uname", "test", "[", "cd",
 ];
 
 /// Programs allowed only when their argv passes a rule in [`checked_refusal`].
@@ -330,7 +334,7 @@ fn refusal_at(cmd: &str, depth: usize, walk: &mut git_config::Walk) -> Option<St
     if depth > MAX_DEPTH {
         return Some(format!("`sh -c` nested more than {MAX_DEPTH} deep"));
     }
-    let Ok(commands) = crate::bash_parse::extract_simple_commands(cmd) else {
+    let Ok(commands) = crate::bash_parse::extract_allowlist_commands(cmd) else {
         return Some("the command could not be parsed".to_string());
     };
     commands
@@ -1111,6 +1115,53 @@ mod tests {
                 other => panic!("{cmd}: {other:?}"),
             }
         }
+    }
+
+    /// #1444: commands with no effect (`sleep`, `true`, `:`) are read-only, so
+    /// `echo hi; sleep 2` is neither refused in /read nor counted as work by
+    /// the final check (`final_check::did_real_work`). At HEAD before the
+    /// fix `sleep` and `:` were refused (`true` was already listed).
+    const NO_EFFECT: &[&str] = &[
+        "sleep 2",
+        "sleep 0.5",
+        "true",
+        ":",
+        "echo hi; sleep 2",
+        "sleep 1 && cat f",
+        "while ! test -e f; do sleep 1; done",
+        // The live specimen's shape (deepseek-flash wrapped it to time it).
+        "time (echo hi; sleep 2)",
+        "time sleep 2",
+    ];
+
+    /// Near-misses: a pause beside a write is still refused.
+    const NO_EFFECT_NEAR_MISS: &[&str] = &[
+        "sleep 2; rm f",
+        "sleep 2 > f",
+        "true && touch f",
+        ": > f",
+        "sleep 1; python3 x.py",
+        "sleep $(rm f)",
+        "time (echo hi; rm f)",
+        "time (sleep 1) > f",
+        "time (python3 x.py)",
+    ];
+
+    #[test]
+    fn no_effect_commands_are_read_only() {
+        let refused: Vec<(&str, Option<ReadGuardRefusal>)> = NO_EFFECT
+            .iter()
+            .copied()
+            .map(|c| (c, read_guard_refusal(c)))
+            .filter(|(_, r)| r.is_some())
+            .collect();
+        assert!(refused.is_empty(), "refused: {refused:?}");
+        let allowed: Vec<&str> = NO_EFFECT_NEAR_MISS
+            .iter()
+            .copied()
+            .filter(|c| !refuses(c))
+            .collect();
+        assert!(allowed.is_empty(), "/read would run these: {allowed:?}");
     }
 
     #[test]

@@ -226,9 +226,10 @@ It is skipped when:
 - `--time-budget` is set and 10% or less of it is left.
 
 A command run through `bash` counts as reading when [`/read` mode](commands.md)
-would allow it (`git status`, `ls`, `cat`, `grep`); anything the read guard would
-refuse counts as work (a redirect such as `echo x > f`, `rm`, `cargo build`, and
-any program not on its read-only list, `sleep` included). A `bash` call whose
+would allow it (`git status`, `ls`, `cat`, `grep`, and commands with no effect:
+`sleep`, `true`, `:`); anything the read guard would refuse counts as work (a
+redirect such as `echo x > f`, `rm`, `cargo build`, `sleep 2; rm f`, and any
+program not on its read-only list). A `bash` call whose
 command can't be read from its arguments counts as work, so the check runs.
 The trade: if a read-only command was the whole point ("check the tests pass",
 answered by reading a log), that answer gets no final check.

@@ -3080,11 +3080,13 @@ fn sse_bash_body(command: &str) -> String {
 
 /// bash turn, first answer, then the final-check pass's answer. With the
 /// check off the stub's third body is never requested. The bash command is
-/// `sleep 0`: it writes nothing, but it is not on the read guard's allowlist,
-/// so it counts as work (Day 305: a read-only command such as `echo hi` no
-/// longer triggers the pass, see `read_only_bash_gets_no_final_check`).
+/// `touch f` (in the run's temp cwd): it writes, so it is work under any
+/// classifier. Until Day 305 (11:03) it was `sleep 0`, which counted as work
+/// only because `sleep` was missing from the read guard's allowlist (#1444);
+/// a read-only command such as `echo hi` does not trigger the pass, see
+/// `read_only_bash_gets_no_final_check`.
 fn run_final_check(extra: &[&str], check_off: bool) -> Run {
-    run_final_check_with(extra, check_off, "sleep 0")
+    run_final_check_with(extra, check_off, "touch f")
 }
 
 fn run_final_check_with(extra: &[&str], check_off: bool, command: &str) -> Run {

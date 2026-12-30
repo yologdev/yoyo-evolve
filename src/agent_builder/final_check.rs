@@ -438,12 +438,30 @@ mod tests {
         )])));
     }
 
-    /// The Day-305 self-test specimen. `sleep` is not on the read guard's
-    /// list, so the classifier calls it a write and the run is still checked;
-    /// this task does not extend that list.
+    /// The Day-305 self-test specimen (#1444). Superseded claim, recorded
+    /// rather than erased: until Day 305 (11:03) `sleep` was missing from the
+    /// read guard's list, so this asserted the specimen *was* work and the run
+    /// got a checklist. `sleep`, `true` and `:` are now on the allowlist, so a
+    /// look-and-pause run is not checked; a pause beside a write still is.
     #[test]
     fn the_self_test_specimen_verdict() {
-        assert!(did_real_work(&history_with(&[bash("echo hi; sleep 2")])));
+        for cmd in [
+            "echo hi; sleep 2",
+            "time (echo hi; sleep 2)",
+            "sleep 2",
+            "true",
+            ":",
+        ] {
+            assert!(!did_real_work(&history_with(&[bash(cmd)])), "{cmd}");
+        }
+        for cmd in [
+            "sleep 2; rm f",
+            "sleep 2 > f",
+            "true && touch f",
+            "time (touch f)",
+        ] {
+            assert!(did_real_work(&history_with(&[bash(cmd)])), "{cmd}");
+        }
     }
 
     /// (enabled, stop reason, continues, time left, want, row name)
