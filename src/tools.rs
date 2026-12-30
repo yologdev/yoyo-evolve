@@ -420,7 +420,7 @@ impl AgentTool for StreamingBashTool {
         if let (Some(jobs), false) = (&self.bg_jobs, background) {
             let running = jobs.list().into_iter().filter(|j| !j.finished);
             let running: Vec<_> = running.map(|j| (j.id, j.command)).collect();
-            if let Some(refusal) = blind_sleep::blind_sleep_refusal(command, &running) {
+            if let Some(refusal) = blind_sleep::blind_sleep_refusal_once(command, &running) {
                 return Err(ToolError::Failed(refusal));
             }
         }

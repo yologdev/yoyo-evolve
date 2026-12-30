@@ -3,7 +3,9 @@
 //! its whole length even when the job it waits on ended long before; `bash_job`
 //! with action `wait` and `timeout_secs` is bounded and returns as soon as the
 //! job ends. Installed only on a bash that has a job tracker, so the message
-//! never names a tool the agent lacks.
+//! never names a tool the agent lacks. Refused once per exact command text
+//! (Day 305): an identical re-send runs, so a user who asked for the sleep
+//! gets it (`blind_sleep_refusal_once`).
 //!
 //! Design, limits and the live measurement:
 //! docs/architecture/src/tools/blind_sleep.rs.md.
@@ -114,7 +116,32 @@ pub(crate) fn blind_sleep_refusal(command: &str, running_jobs: &[(u32, String)])
              background job `while kill -0 PID 2>/dev/null; do sleep 5; done` and `bash_job` `wait` on it."
         ));
     }
+    msg.push_str(&format!(" {RESEND_SENTENCE}"));
     Some(msg)
+}
+
+/// The refusal's last sentence: the guard refuses once, not always (#1429,
+/// Day 305), so a user who asked for the sleep gets it.
+pub(crate) const RESEND_SENTENCE: &str = "If the request itself asked for this foreground sleep, \
+     send the identical command again and it will run.";
+
+/// Command texts already refused once in this process. Process-wide on
+/// purpose: a rebuilt agent (`/model`, fallback) keeps the same bash road,
+/// and the same text from any agent in the session is the same decision.
+static REFUSED_ONCE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+/// `blind_sleep_refusal`, but once per exact command text: the
+/// first send is refused, an identical re-send runs. A different long sleep
+/// is a new command and is refused its first time too.
+pub(crate) fn blind_sleep_refusal_once(
+    command: &str,
+    running_jobs: &[(u32, String)],
+) -> Option<String> {
+    let refusal = blind_sleep_refusal(command, running_jobs)?;
+    let seen = REFUSED_ONCE.get_or_init(Default::default);
+    let mut seen = crate::sync_util::lock_or_recover(seen);
+    seen.insert(command.to_string()).then_some(refusal)
 }
 
 #[cfg(test)]
@@ -203,6 +230,53 @@ mod tests {
         assert!(odd.contains("(45 s)"), "{odd}");
     }
 
+    #[test]
+    fn refused_once_then_the_identical_command_runs() {
+        // Unique texts: the refused-once set is process-wide.
+        let cmd = "sleep 540 # refused_once_then_the_identical_command_runs";
+        let first = blind_sleep_refusal_once(cmd, &[]).expect("first send refused");
+        assert!(first.starts_with(REFUSAL_STEM), "{first}");
+        assert!(first.ends_with(RESEND_SENTENCE), "{first}");
+        assert_eq!(blind_sleep_refusal_once(cmd, &[]), None, "re-send runs");
+        assert_eq!(
+            blind_sleep_refusal_once(cmd, &[]),
+            None,
+            "and keeps running"
+        );
+        // Exact text: a different spelling is a new command, refused once.
+        assert!(blind_sleep_refusal_once(&format!("  {cmd}"), &[]).is_some());
+    }
+
+    #[test]
+    fn a_different_long_sleep_is_refused_its_first_time() {
+        let a = "sleep 540 # a_different_long_sleep";
+        let b = "sleep 300 # a_different_long_sleep";
+        assert!(blind_sleep_refusal_once(a, &[]).is_some());
+        assert!(blind_sleep_refusal_once(b, &[]).is_some());
+        assert!(blind_sleep_refusal_once(a, &[]).is_none());
+        assert!(blind_sleep_refusal_once(b, &[]).is_none());
+    }
+
+    #[test]
+    fn short_sleeps_are_never_refused_and_never_remembered() {
+        let short = "sleep 29 # short_sleeps_are_never_refused";
+        for _ in 0..3 {
+            assert!(blind_sleep_refusal_once(short, &[]).is_none());
+        }
+        // Not consumed by the short sends: a long one is still refused first.
+        let long = "sleep 30 # short_sleeps_are_never_refused";
+        assert!(blind_sleep_refusal_once(long, &[]).is_some());
+    }
+
+    #[test]
+    fn both_message_shapes_end_with_the_resend_sentence() {
+        let jobs = [(3, "./job.sh".to_string())];
+        for running in [&[][..], &jobs[..]] {
+            let msg = blind_sleep_refusal("sleep 120", running).unwrap();
+            assert!(msg.ends_with(RESEND_SENTENCE), "{msg}");
+        }
+    }
+
     /// The wiring: a foreground `sleep 600` on a bash with a tracker comes back
     /// at once refused and naming the job it could wait on; the same command
     /// with `run_in_background` starts; a bash without a tracker (sub_agent
@@ -236,6 +310,15 @@ mod tests {
         assert!(msg.starts_with("Not run:"), "{msg}");
         assert!(msg.contains(&format!("\"id\":{id}")), "{msg}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+
+        // Refuse once: the identical re-send runs (stopped by its 1 s
+        // timeout here, so the error is the timeout, not the refusal).
+        let again = serde_json::json!({ "command": "sleep 600", "timeout": 1 });
+        let err = bash.execute(again, ctx()).await.expect_err("timed out");
+        let ToolError::Failed(msg) = err else {
+            panic!("expected Failed")
+        };
+        assert!(!msg.starts_with("Not run:"), "re-send was refused: {msg}");
         tracker.stop_running().await;
 
         // No tracker: not guarded, so a short-timeout run proves it ran
