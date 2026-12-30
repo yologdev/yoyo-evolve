@@ -1078,10 +1078,13 @@ Nothing was sent to the model."
     #[test]
     fn system_prompt_says_a_slow_repeat_is_a_cost() {
         // #1429 candidate (2), Day 305: a slow command's measured time should
-        // size the next check. Kept only because the recorded live run said so
-        // (docs/architecture/src/cli_config.rs.md, Day 305). Pins presence only,
-        // not that a model follows it; and it must stay general (no tool,
-        // field, project or benchmark names), which the second assert guards.
+        // size the next check. Kept under the decision rule written before the
+        // live runs (fewer repeats after a passing result than baseline: 5 vs 6
+        // over 6+6 runs on the bench's model, a margin inside run-to-run noise;
+        // table in docs/architecture/src/cli_config.rs.md, Day 305). Pins
+        // presence only, not that a model follows it; and the line must stay
+        // general (no tool, field, project or benchmark names), which the loop
+        // at the end guards.
         let p = SYSTEM_PROMPT;
         assert!(
             p.contains("each repeat costs that much again"),
@@ -1092,7 +1095,10 @@ Nothing was sent to the model."
             "missing the sizing half of the slow-repeat line"
         );
         let start = p.find("A slow command's result").expect("line start");
-        let line = &p[start..p[start..].find("\nWhen the request").map_or(p.len(), |e| start + e)];
+        let line = &p[start
+            ..p[start..]
+                .find("\nWhen the request")
+                .map_or(p.len(), |e| start + e)];
         for name in ["bash", "Wall time", "evaluate", "bench"] {
             assert!(!line.contains(name), "slow-repeat line names {name:?}");
         }
