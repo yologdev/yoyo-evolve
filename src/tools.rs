@@ -51,9 +51,11 @@ use crate::rtk::maybe_prefix_rtk;
 
 /// `bash_job` and bash's `run_in_background` branch (#1428).
 mod bg_job_tool;
+mod blind_sleep;
 /// #1435: copy aside the files an `rm` would delete that this session wrote.
 mod own_output_guard;
 pub(crate) use bg_job_tool::BASH_JOB_TOOL_NAME;
+pub(crate) use blind_sleep::REFUSAL_STEM as BLIND_SLEEP_REFUSAL_STEM;
 
 // ---------------------------------------------------------------------------
 // StreamingBashTool — real-time subprocess output via on_update and on_progress callbacks
@@ -379,6 +381,7 @@ impl AgentTool for StreamingBashTool {
         let command = params["command"]
             .as_str()
             .ok_or_else(|| ToolError::InvalidArgs("missing 'command' parameter".into()))?;
+        let background = params.get("run_in_background").and_then(|v| v.as_bool()) == Some(true);
 
         // Pinned-cwd confinement (spawn workers): refuse git redirection
         // outside the confinement root (`git -C <abs-outside>`, `--git-dir`,
@@ -410,6 +413,16 @@ impl AgentTool for StreamingBashTool {
             crate::cd_deny::effective_user_deny_refusal(&self.user_deny, &self.cd_deny, command)
         {
             return Err(ToolError::Failed(refusal));
+        }
+
+        // #1429: a blind long `sleep` opening a foreground call gets the
+        // bounded road; only where `run_in_background` and `bash_job` exist.
+        if let (Some(jobs), false) = (&self.bg_jobs, background) {
+            let running = jobs.list().into_iter().filter(|j| !j.finished);
+            let running: Vec<_> = running.map(|j| (j.id, j.command)).collect();
+            if let Some(refusal) = blind_sleep::blind_sleep_refusal(command, &running) {
+                return Err(ToolError::Failed(refusal));
+            }
         }
 
         // Safety analysis — soft warning that routes through confirmation
@@ -451,7 +464,7 @@ impl AgentTool for StreamingBashTool {
         let kept_note = own_output_guard::keep_copies(command, runs_in.as_deref());
 
         // #1428: judged above exactly as a foreground command; only the run differs.
-        if params.get("run_in_background").and_then(|v| v.as_bool()) == Some(true) {
+        if background {
             let mut started = bg_job_tool::start_in_background(self, command, &params)?;
             if let Some(Content::Text { text }) = started.content.first_mut() {
                 *text = own_output_guard::with_note(std::mem::take(text), kept_note.as_deref());

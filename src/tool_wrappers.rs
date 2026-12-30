@@ -40,13 +40,15 @@ pub const REFUSAL_STEM_PATH_DENIED: &str = "User denied ";
 /// Bash-door refusals (#1068), matched as substrings like the three above. In order:
 /// hard deny (`hard_deny.rs`); user/`/cd` deny incl. #1010/#1011 (`tools.rs`,
 /// `safety/indirect_command.rs`); child confirm (`tools.rs`); pinned-cwd git
-/// redirection (`safety.rs`); the user declining a bash confirm (`tools.rs`).
+/// redirection (`safety.rs`); the user declining a bash confirm (`tools.rs`);
+/// a blind long `sleep` (`tools/blind_sleep.rs`, #1429).
 pub const BASH_REFUSAL_STEMS: &[&str] = &[
     "Command blocked by safety policy: ",
     "Command blocked by your permission rules: ",
     "Command needs user confirmation that a sub-agent cannot obtain: ",
     "git may not be redirected outside it.",
     "Command was not confirmed by the user.",
+    crate::tools::BLIND_SLEEP_REFUSAL_STEM,
 ];
 
 /// True when an error message is one of yoyo's deliberate refusals rather than

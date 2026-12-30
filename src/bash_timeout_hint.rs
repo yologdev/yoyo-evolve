@@ -293,9 +293,11 @@ mod emission_tests {
             assert_eq!(registered, available, "bash_job registered");
             let bash = tools.iter().find(|t| t.name() == "bash").expect("bash");
             let ctx = yoagent::types::ToolContext::new("call-1428", "bash");
+            // `sleep 29`, not 30: with a tracker a blind `sleep` of 30 s or
+            // more is refused before it runs (#1429, tools/blind_sleep.rs).
             let err = bash
                 .execute(
-                    serde_json::json!({ "command": "sleep 30", "timeout": 1 }),
+                    serde_json::json!({ "command": "sleep 29", "timeout": 1 }),
                     ctx,
                 )
                 .await

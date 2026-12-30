@@ -2319,10 +2319,13 @@ fn sigquit_during_piped_print_prompt_flushes_held_text_and_exits_131() {
     );
 }
 
-/// A tool turn whose only call is `bash` running `sleep 30`.
+/// A tool turn whose only call is `bash` running `true && sleep 30`. The
+/// `true &&` is deliberate: a bare `sleep 30` opening a foreground call is
+/// refused by the blind-sleep guard (`src/tools/blind_sleep.rs`, #1429) and
+/// would never run, so this test would no longer exercise a long tool call.
 #[cfg(unix)]
 fn sse_bash_sleep_body() -> String {
-    let partial = serde_json::to_string(r#"{"command": "sleep 30"}"#).unwrap();
+    let partial = serde_json::to_string(r#"{"command": "true && sleep 30"}"#).unwrap();
     sse_events(vec![
         (
             "message_start",

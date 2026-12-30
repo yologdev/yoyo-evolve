@@ -311,13 +311,18 @@ fn a_crossed_threshold_rides_on_the_next_tool_result() {
     );
 }
 
+/// A long-running tool call. Not a bare `sleep 30`: a long `sleep` opening a
+/// foreground bash call is refused by the blind-sleep guard
+/// (`src/tools/blind_sleep.rs`, #1429), so it would not run at all.
+const LONG_CMD: &str = "true && sleep 30";
+
 /// Slice 2: a 2s budget stops itself at 1.9s, while the model's `sleep 30`
 /// is still running. The command's process group is killed (the run does
 /// not wait for it), one `stopped:` line is printed, and the exit is 124.
 #[test]
 fn the_run_stops_itself_before_the_limit_and_exits_124() {
     let started = Instant::now();
-    let r = run(Some("2s"), "sleep 30");
+    let r = run(Some("2s"), LONG_CMD);
     let took = started.elapsed();
     assert_eq!(r.exit, Some(124), "{}", r.ctx());
     assert!(
@@ -335,13 +340,13 @@ fn the_run_stops_itself_before_the_limit_and_exits_124() {
 /// envelope with `is_error: true`; `stream-json` ends on yoagent's agentEnd.
 #[test]
 fn the_self_stop_keeps_the_machine_output_contracts() {
-    let r = run_with(Some("2s"), "sleep 30", &["--output-format", "json"]);
+    let r = run_with(Some("2s"), LONG_CMD, &["--output-format", "json"]);
     assert_eq!(r.exit, Some(124), "{}", r.ctx());
     let env: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("{e}: stdout {:?}\n{}", r.stdout, r.ctx()));
     assert_eq!(env["is_error"], true, "{env}");
 
-    let r = run_with(Some("2s"), "sleep 30", &["--output-format", "stream-json"]);
+    let r = run_with(Some("2s"), LONG_CMD, &["--output-format", "stream-json"]);
     assert_eq!(r.exit, Some(124), "{}", r.ctx());
     assert!(r.stderr.contains("stopped: time budget"), "{}", r.ctx());
     let last = r
