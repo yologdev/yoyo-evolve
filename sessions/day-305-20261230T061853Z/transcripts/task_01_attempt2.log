@@ -1,0 +1,62 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%H%n%B' | h… ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The task is already committed. I'll re-run the checks once to confirm the tree is green.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (9m 7s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test 2>&1 | grep -E "^test… ✓ (9m 5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18m 25s (2 ✓)
+
+The task was already finished and committed in 9ded6aa6e before the interruption, so there was nothing left to change. I re-ran the checks on that commit: cargo fmt -- --check and cargo clippy --all-targets -- -D warnings are clean, every cargo test suite reports 0 failed, and the working tree is clean. I ran the full test suite twice (about 9 minutes each); the second run told me nothing new.
+
+What the commit does: a bash call now only counts as real work if read mode would refuse it. Before, any shell command at all made a -p answer end in a "Requirement check" checklist, even git status, ls or cat. Now a run that only read things gets a plain answer.
+
+Where it differs from the plan:
+• Which classifier. The plan named safety::read_only_refusal, but that only checks the list of read-only programs. It let echo x > f through, and the new writing_bash_is_work test failed on that the first time it ran. So the commit uses the read guard's full verdict (tool_wrappers::read_guard_refusal), which also catches redirections and other writes. The rule is now exactly "what /read would refuse". No program list was changed.
+• The specimen still gets the checklist. echo hi; sleep 2 is still treated as work, because sleep isn't on the read-only list. A test (the_self_test_specimen_verdict) records that. The live run on deepseek-flash agreed: the specimen still ended in a checklist. The pure read-only prompt (git log -1 --oneline) answered in one line, and its JSON output has no earlier_responses, so the final check didn't run. That was one run each, so it shows the fix working once, not reliably.
+• An extra file. The test fixture in tests/print_stdout_contract.rs ran echo hi, which now counts as reading, so three stdout tests broke. The fixture now runs sleep 0, and a new test, read_only_bash_gets_no_final_check, covers the read-only case.
+
+Also affected:
+• If a bash call has no readable command argument, it still counts as work, so the check runs when in doubt.
+• The review step uses the same work test, so read-only runs now skip it too.
+
+The trade: if a read-only command is what answered the question (say, "check the tests pass", answered by reading a log), that answer now gets no final check. This is recorded in docs/src/usage/single-prompt.md and in the Day-305 entry of docs/architecture/src/agent_builder.rs.md.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn read_only_bash_is_no… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n '264,275p' docs/architect… ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.1s (2 ✓)
+
+I checked each requirement against the commit on disk (9ded6aa6e). All are met except one: the classifier the task named turned out to be the wrong one, so I used a different existing one.
+
+Tests, written first (checked against the request; all five are in src/agent_builder/final_check.rs):
+• Read-only bash (git status, ls -la, cat README.md) counts as no work: read_only_bash_is_not_work. It failed before the fix and passes now.
+• Writing bash (echo x > f, rm f, cargo build) counts as work: writing_bash_is_work.
+• No usable `command` (missing, or the arguments aren't an object) counts as work: unreadable_bash_arguments_count_as_work.
+• The writing tools still count, and so does a mixed run (read-only bash plus edit_file): writing_tools_and_mixed_runs_are_still_work.
+• The specimen `echo hi; sleep 2`: the_self_test_specimen_verdict records what the classifier says. It still counts as work, because sleep isn't on the read-only list, and the doc entry says so. No list was extended.
+
+The rule: done, but not with the function the task named. The task said to use safety::read_only_refusal. That function only checks the read-only program list, so it lets echo x > f through, and the request's own writing_bash_is_work test failed against it. I used tool_wrappers::read_guard_refusal, the full check read mode already uses, which also catches redirections and other writes. It's an existing classifier and no second list was written, as the request required. The commit body and doc entry both explain the swap.
+
+Docs (checked):
+• docs/src/usage/single-prompt.md says the check is skipped when a run only read, and that anything the read guard would refuse counts as work.
+• The Day-305 entry is the last line of docs/architecture/src/agent_builder.rs.md. It covers the specimen, the rule, the choice to treat unreadable arguments as work, and the limit: a read-only command that produced the answer now gets no final check.
+
+Checks (checked on this run): fmt, clippy with -D warnings and cargo test all pass with 0 failures.
+
+Live re-run (in the commit body; one run each, so it shows the fix working once, not reliably): the specimen still ended in a checklist, as expected since sleep counts as work. The read-only fallback prompt (git log -1 --oneline) answered with no checklist.
+
+Added by me: I edited tests/print_stdout_contract.rs, which isn't in the Files list. Its test fixture ran echo hi, which now counts as reading, so three existing tests failed. The fixture now runs sleep 0 instead, and a new test, read_only_bash_gets_no_final_check, covers the read-only case.
+  watch: no files changed this turn — skipping

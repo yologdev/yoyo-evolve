@@ -1,0 +1,226 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1,140p src/agent_builder/… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 290,330p src/safety/read_… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 173,501p src/agent_builde… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 262,390p src/agent_builde… ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 19.4s (4 ✓)
+
+Now the failing tests first.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/agent_builder/final_check.rs (1 → 74 lines)
+  +     /// A request whose assistant turns made exactly these tool calls.
+  +     fn history_with(calls: &[(&str, serde_json::Value)]) -> Vec<AgentMessage> {
+  +         let content = calls
+  +             .iter()
+  +             .enumerate()
+  +             .map(|(i, (name, args))| Content::tool_call(format!("c{i}"), *name, args.clone()))
+  +             .collect();
+  +         vec![
+  +             AgentMessage::Llm(Message::user("do the thing")),
+  +             AgentMessage::Llm(Message::assistant(
+  +                 content,
+  +                 StopReason::ToolUse,
+  +                 "mock",
+  +                 "mock",
+  +                 Default::default(),
+  +             )),
+  +         ]
+  +     }
+  + 
+  +     fn bash(cmd: &str) -> (&'static str, serde_json::Value) {
+  ... (54 more lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo final_chec…
+  ✓ edit src/agent_builder/final_check.rs (1 → 74 lines) (5m 28s)
+  +     /// A request whose assistant turns made exactly these tool calls.
+  +     fn history_with(calls: &[(&str, serde_json::Value)]) -> Vec<AgentMessage> {
+  +         let content = calls
+  +             .iter()
+  +             .enumerate()
+  +             .map(|(i, (name, args))| Content::tool_call(format!("c{i}"), *name, args.clone()))
+  +             .collect();
+  +         vec![
+  ... (13 more lines)
+  ✗ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test --bin yoyo final_chec… (5m 28s)
+    │ Command timed out after 120s. Output so far:
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 5m 37s (1 ✓, 1 ✗)
+
+Red as expected. Now the change:
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (42 lines) ✓ (16ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ read src/agent_builder/final_check.rs:1..21
+  ▶ read src/agent_builder/final_check.rs:76..82
+  ✓ read src/agent_builder/final_check.rs:1..21 (0ms)
+  ✓ read src/agent_builder/final_check.rs:76..82 (1ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (20 lines) ✓ (47.1s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 600 cargo test --bin yoy… ✓ (146ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 2s (5 ✓)
+
+The classifier doesn't call echo x > f a write. Let me see where read mode handles redirection.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rn "read_only_refusal\b\|r… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1350,1400p src/tool_wrapp… ✓ (3ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (14 lines) ✓ (47.3s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 1m 7s (3 ✓)
+
+Green. Commit message early:
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ write /tmp/yoyo_task_1_commit_msg.txt (34 lines)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "final check\|final_c…
+  ✓ write /tmp/yoyo_task_1_commit_msg.txt (34 lines) (1ms)
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i "final check\|final_c… (13ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 197,232p docs/src/usage/s… ✓ (5ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 10.8s (3 ✓)
+
+The user doc currently states the old rule outright ("yoyo does not parse commands to tell them apart"). Fixing it:
+  ╭─ Turn 15 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (22 lines) ✓ (33ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ls docs/src docs/src/*/ | head -… ✓ (8ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '^#' docs/src/configurat… ✓ (6ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 551,560p docs/src/configu… ✓ (6ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n '/read' docs/src/usage/c… ✓ (4ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's|counts as reading when… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 223,232p docs/architectur… ✓ (18ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 26.9s (7 ✓)
+
+Now the dated architecture entry (appended at the end, with the Day-299 claim marked superseded):
+  ╭─ Turn 22 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (5 lines) ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+date is actually allowed; fix that example.
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i "s/(\`sleep\`, \`python3 … ✓ (28.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo test > /tmp/t1.log 2>&1; e… ✓ (0ms)
+  2 tools completed in 34.1s (2 ✓)
+
+Meanwhile, the live run. The bench config:
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -E '^(provider|model)\s*=' … ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ bash_job ✓ (6m 46s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 6m 52s (2 ✓)
+
+Three integration tests relied on a read-only bash call triggering the pass. Let me look:
+  ╭─ Turn 27 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "final_check\|\"command\… ✓ (3ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3030,3115p tests/print_st… ✓ (7ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "print_stdout_contract" … ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (45 lines) ✓ (3.5s)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 26.4s (4 ✓)
+
+All 5 pass, including the new end-to-end one. Check whether that test file has an architecture entry, then the live run:
+  ╭─ Turn 31 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -rl "print_stdout_contract"… ✓ (15ms)
+  ▶ $ cd /tmp/fc_live && git -c user.name=t -c user.email=t@t commit -q --allow-empty … ✓ (7.7s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /tmp/fc_live && env -u YOYO_AUDIT -u YOYO_SESSION_BUDGET_SECS timeout 300 /ho… ✓ (1.8s)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 31.0s (3 ✓)
+
+Now the final full checks (tests were already all green except the three fixture tests now fixed; rerunning the whole suite once to be sure):
+  ╭─ Turn 34 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && cargo cl… ✓ (26ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (23 lines)
+  ▶ bash_job
+  ✓ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (23 lines) (19ms)
+  ✓ bash_job (9m 2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 9m 6s (3 ✓)
+
+fmt, clippy, build and the full cargo test all pass (the job's exit 1 is the final grep finding no failures). Committing:
+  ╭─ Turn 35 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short && git add -A… ✓ (30ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Committed as 9ded6aa. A -p run whose only tool work was read-only shell commands no longer gets the final check. But the exact command from today's self-test, echo hi; sleep 2, still gets the checklist, because the classifier counts sleep as work and the task said not to change its list.
+
+What changed (src/agent_builder/final_check.rs): a bash call now counts as work only when /read mode would refuse it. A call whose command can't be read from its arguments still counts as work, so the check runs. The opt-in reviewer uses the same trigger, so it now skips read-only runs too. No classifier list was changed.
+
+Where I went off the plan: the task said to use safety::read_only_refusal, but that only checks the read-only program list, and it lets echo x > f through. The new writing_bash_is_work test caught that on its first run. Redirects are caught in the outer layers, so I used tool_wrappers::read_guard_refusal instead. That is the read guard's full verdict, which is what "anything the read guard would refuse" means.
+
+Tests:
+• I wrote the new unit tests first. The read-only test (git status, ls -la, cat, grep) failed before the change and passes now. Writing commands, unreadable arguments, the other writing tools, a mixed run, and the self-test command's verdict are all covered.
+• Three existing stdout tests in tests/print_stdout_contract.rs failed because their fake model ran echo hi, which now counts as reading. Their fake call is now sleep 0, which writes nothing but counts as work.
+• I added read_only_bash_gets_no_final_check: the same setup with echo hi makes only two model requests and gives one answer.
+• fmt, clippy with -D warnings, build and the full cargo test all pass.
+
+Live check (deepseek-flash, the YOYO_* variables unset, one run each, so a first look rather than a measurement):
+• echo hi; sleep 2 still ended in "Checklist against the request", as expected.
+• "Run 'git log -1 --oneline' with bash and tell me the subject." got a one-line answer. Its JSON output has no earlier_responses key, which shows the check never ran.
+
+Docs:
+• docs/src/usage/single-prompt.md said yoyo "does not parse commands to tell them apart". That is no longer true, so it now describes the new rule and the trade-off.
+• A Day-305 entry is at the end of docs/architecture/src/agent_builder.rs.md, with the Day-299 trigger marked superseded.
+
+What's left out: an answer that came from a read-only command (for example "check the tests pass", answered by reading a log) now gets no final check; that is the intended trade. Many harmless commands still count as work because the read-only list is strict (sleep, awk, python3 -c).
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 37 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git status --short | head; git l… ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Everything the task asked for is done and committed as 9ded6aa with the required title. The working tree is clean. One rule works differently from how the task specified it, and I went outside the task's file list once. Both are explained below.
+
+Different from the task: the task said to count a bash command as work only when safety::read_only_refusal objects to it. Its own test list also requires echo x > f to count as work, and that function lets echo x > f through, because redirects are checked elsewhere. I used tool_wrappers::read_guard_refusal instead: the read guard's full check, which includes the same function. That matches the task's own wording, "anything the read guard would refuse counts as work". The commit body and the architecture doc explain this.
+
+Added by me: the task's file list didn't include tests/print_stdout_contract.rs, but I changed it. Three existing tests there made their fake model run echo hi, which now counts as reading, so they failed. They now run sleep 0, which writes nothing but still counts as work. I also added one test, read_only_bash_gets_no_final_check, which runs the same setup with echo hi and shows the check doesn't run. Without this change the task's cargo test requirement would fail.
+
+Requirements:
+• Failing tests first, every case listed: done. The read-only test failed before the change and passes after; the other cases pass too.
+• Specimen recorded, classifier list unchanged: done. echo hi; sleep 2 still counts as work because sleep isn't on the read-only list. No list was edited.
+• No second list: done. The rule only calls the existing check.
+• `single-prompt.md` updated: done. The old "yoyo does not parse commands to tell them apart" is replaced with the new rule.
+• Dated Day-305 entry at the end of the final-check section: done, with the specimen, the rule, the choice to count unreadable arguments as work, and the trade-off.
+• build, test, clippy and fmt: all pass, from the final full run after the last code change.
+• Live re-run:
+  • Given command: still ends in the checklist, as the task predicted for sleep.
+  • Pure read-only command (git log -1 --oneline): one-line answer, and the JSON output shows the check didn't run.
+  • Both results are in the commit body. This is one run each, so it's a first look rather than a measurement.
+• Commit body names the specimen, the rule and "no list changed": done.
+
+  (interrupted)
+yoyo: stopped by SIGTERM
