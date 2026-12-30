@@ -2742,6 +2742,47 @@ check "protected set: has the benchmark (bench/) and its runner" \
     "$(printf '%s\n' "$PP_ARR" | grep -cE '(^| )bench/( |$)') $(printf '%s\n' "$PP_ARR" | grep -c 'scripts/run_bench.py')" "1 1"
 check "context: the outside-tests block is in both contexts" \
     "$(mp_ctx 'cp "$RB" "$d/scripts/"' | grep -cE '^=== OUTSIDE TESTS ===$|^No outside test has run yet\.') $( ( d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$RB" "$d/scripts/"; YOYO_REPO="$d"; source "$CTX" 2>/dev/null; printf '%s\n' "$YOYO_CONTEXT_LEAN" | grep -c '^=== OUTSIDE TESTS ===$'; rm -rf "$d" ) )" "2 1"
+# #1349: raman-fitting (run 50587894857) finished its work, yoyo exited 0 after 42 turns, then the verifier's
+# `docker cp` hit ENOSPC and Harbor raised DownloadVerifierDirError, whose message is a fixed string. The row
+# read "stopped on your own error before doing the work". The fixture's exception_info is built the way Harbor
+# 0.28.0 builds it (models/trial/result.py, ExceptionInfo.from_exception: type name, str(e), and
+# traceback.format_exception, which carries the chained `from e` cause), with Harbor's class names and message.
+# VerifierOutputParseError stays a graded failure, exactly as before #1349: Harbor's error policy
+# (models/trial/error_policy.py) gives it should_grade=True, because the checker ran and wrote a non-numeric
+# reward, which an agent that damaged the environment can cause; only AddTestsDirError and
+# DownloadVerifierDirError are should_grade=False. Its expected detail is what main's classify() printed
+# for this fixture before the change (keeper's review of #1355).
+check "bench adapters: Harbor's ungraded verifier-phase failures are the machinery's, a full disk is read from the chained cause, and VerifierOutputParseError stays a graded failure (#1349)" \
+    "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
+import tempfile, pathlib, traceback
+from suites.terminal_bench import classify
+def info(name, msg, cause=None):
+    exc_cls = type(name, (Exception,), {})
+    try:
+        try:
+            if cause: raise RuntimeError(cause)
+        except Exception as e:
+            raise exc_cls(msg) from e
+        raise exc_cls(msg)
+    except Exception as e:
+        return {"exception_type": type(e).__name__, "exception_message": str(e),
+                "exception_traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
+def trial(err, **r):
+    d = pathlib.Path(tempfile.mkdtemp()) / "raman-fitting__abc"; (d / "agent").mkdir(parents=True)
+    (d / "agent" / "yoyo.err").write_text(err); (d / "agent" / "yoyo.jsonl").write_text("")
+    return classify(r, d)
+done = {"agent_result": {"metadata": {"turns": 42}}}
+cases = [
+    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment",
+          "docker cp failed: write /logs/verifier/x: no space left on device")),
+    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment", "connection reset")),
+    trial("yoyo exit 0\n", **done, exception_info=info("AddTestsDirError", "Failed to add tests directory to environment.")),
+    trial("yoyo exit 0\n", **done, exception_info=info("VerifierOutputParseError", "Failed to parse rewards from text file")),
+    trial("yoyo exit 0\n", **done, exception_info=info("WeirdError", "install failed", "unrelated cause")),
+]
+print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases))
+PY
+)" 'env_error:DownloadVerifierDirError: No space left on device | env_error:DownloadVerifierDirError: Failed to download verifier directory from environment | env_error:AddTestsDirError: Failed to add tests directory to environment. | yoyo_error:unclassified VerifierOutputParseError: Failed to parse rewards from text file | yoyo_error:unclassified WeirdError: install failed'
 # The public board's listing (bench/results/arena.json) is part of the same note since 2026-12-24: without it a
 # session asked about the ranking knew only the weekly number. No file: the note is unchanged. A misshapen file
 # says so and is not silence. The tree's own record must render.
