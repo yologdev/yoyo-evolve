@@ -15,6 +15,7 @@ use yoagent::provider::{
 use yoagent::tools::SharedStateTool;
 
 pub(crate) mod final_check;
+pub(crate) mod repeat_ledger;
 pub(crate) mod review;
 pub(crate) mod transient_5xx;
 use yoagent::*;
@@ -1875,6 +1876,12 @@ impl AgentConfig {
             final_check::EXTENSION_NAME,
             final_check,
         ));
+        // #1429: a slow command's run count and total time on its repeat
+        // results. A tree extension, so sub-agent children share the ledger.
+        agent = agent.with_tree_extension(yoagent::extension::ClonedHooks::new(
+            repeat_ledger::EXTENSION_NAME,
+            repeat_ledger::RepeatLedgerHooks::new(),
+        ));
         // #1402: then a read-only reviewer that sees only the request and the files.
         // #1412: built per review, so its duration bound is in its own limits.
         let review_config = self.clone();
@@ -2531,6 +2538,62 @@ mod tests {
             bash_cwd: None,
             appended_prompt: None,
         }
+    }
+
+    /// #1429 wiring: a built agent's real `bash` result carries the repeat
+    /// line. The session ledger is seeded with one earlier 40 s run of a
+    /// command only this test uses; the mock model then runs it once more
+    /// through `configure_agent`'s real tools and extensions.
+    #[tokio::test]
+    async fn a_built_agent_appends_the_repeat_line_to_a_slow_commands_rerun() {
+        use yoagent::provider::mock::{MockResponse, MockToolCall};
+        let cmd = "echo repeat-ledger-wiring-probe";
+        let seeded = repeat_ledger::session_ledger()
+            .lock()
+            .unwrap()
+            .record_run(cmd, 40.0);
+        assert_eq!(seeded, None, "run 1 carries no line");
+        let script = vec![
+            MockResponse::ToolCalls(vec![MockToolCall {
+                name: "bash".into(),
+                arguments: serde_json::json!({ "command": cmd }),
+                provider_metadata: None,
+            }]),
+            MockResponse::Text("done".into()),
+        ];
+        let mut agent = test_agent_config("anthropic", "claude-opus-4-6").configure_agent(
+            Agent::from_provider(
+                yoagent::provider::MockProvider::new(script),
+                ModelConfig::mock(),
+            ),
+            200_000,
+            Some(200_000),
+            true,
+        );
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        agent.prompt_with_sender("run it", tx).await;
+        agent.finish().await;
+        let result = agent
+            .messages()
+            .iter()
+            .find_map(|m| match m {
+                AgentMessage::Llm(Message::ToolResult { content, .. }) => Some(
+                    content
+                        .iter()
+                        .filter_map(|c| match c {
+                            Content::Text { text } => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .expect("the bash call ran");
+        assert!(result.contains("repeat-ledger-wiring-probe"), "{result}");
+        assert!(
+            result.contains("This command has now run 2 times this session, 40 s in total"),
+            "the repeat line is missing from a built agent's bash result:\n{result}"
+        );
     }
 
     #[test]

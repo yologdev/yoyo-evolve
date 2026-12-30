@@ -732,7 +732,8 @@ impl AgentTool for StreamingBashTool {
 
         Ok(TR {
             content: vec![Content::Text { text: formatted }],
-            details: serde_json::json!({ "exit_code": exit_code, "success": pipeline_success(exit_code as i64) }),
+            // `wall_secs`: the measured clock the repeat ledger reads (#1429).
+            details: serde_json::json!({ "exit_code": exit_code, "success": pipeline_success(exit_code as i64), "wall_secs": wall }),
         })
     }
 }

@@ -139,6 +139,12 @@ async fn report(tracker: &BackgroundJobTracker, id: u32, header: Option<String>)
     let snap = tracker.snapshot(id);
     let output = tracker.get_output(id).await.unwrap_or_default();
     let mut text = header.map(|h| format!("{h}\n")).unwrap_or_default();
+    // #1429: the command and its own runtime, for the repeat ledger.
+    let command = snap.as_ref().map(|s| s.command.clone());
+    let runtime_secs = snap
+        .as_ref()
+        .and_then(|s| s.finished.then_some(s.runtime).flatten())
+        .map(|d| d.as_secs_f64());
     let (finished, code) = match &snap {
         Some(s) => {
             let runtime = if s.finished && s.runtime.is_none() {
@@ -168,7 +174,8 @@ async fn report(tracker: &BackgroundJobTracker, id: u32, header: Option<String>)
     ToolResult {
         content: vec![Content::Text { text }],
         details: serde_json::json!({
-            "job_id": id, "finished": finished, "exit_code": code, "signal": signal
+            "job_id": id, "finished": finished, "exit_code": code, "signal": signal,
+            "command": command, "runtime_secs": runtime_secs
         }),
     }
 }
