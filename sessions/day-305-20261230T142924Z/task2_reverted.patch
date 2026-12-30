@@ -1,0 +1,108 @@
+diff --git a/bench/suites/terminal_bench.py b/bench/suites/terminal_bench.py
+index 1d535bbea..2c9b09a48 100644
+--- a/bench/suites/terminal_bench.py
++++ b/bench/suites/terminal_bench.py
+@@ -21,7 +21,14 @@ BENCH_DIR = Path(__file__).resolve().parent.parent
+ # command itself was killed (exit 255 when Docker's storage went read-only in the 2026-12-14 pilot).
+ ENV_EXCEPTIONS = {"RuntimeError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierTimeoutError",
+                   "EnvironmentStartTimeoutError", "DockerException", "DownloadError", "CancelledError",
+-                  "NonZeroAgentExitCodeError"}
++                  "NonZeroAgentExitCodeError",
++                  # Raised only inside Verifier.verify() (harbor 0.28.0, harbor/verifier/verifier.py), which
++                  # trial/single_step.py runs after _run_agent(): the agent had finished. Harbor's own error
++                  # policy (models/trial/error_policy.py) gives these two should_grade=False: infrastructure.
++                  # #1349: raman-fitting's docker cp hit ENOSPC there and the row read as yoyo's own error.
++                  # Not VerifierOutputParseError: Harbor grades it (should_grade=True), since the checker ran
++                  # and wrote a non-numeric reward, which an agent that damaged the environment can cause.
++                  "AddTestsDirError", "DownloadVerifierDirError"}
+ LOW_DISK_GB = 25    # under this before a batch, say so: a batch of large images can take that much
+ PRUNE_SECS = 900    # a prune that hangs must not hold the job to its time limit
+ 
+@@ -183,6 +190,12 @@ def classify(r: dict, trial: Path) -> dict:
+     reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+     exc = r.get("exception_info") or {}
+     exc_type, exc_msg = exc.get("exception_type"), str(exc.get("exception_message") or "")
++    # Harbor wraps the real failure (`raise DownloadVerifierDirError("Failed to download ...") from e`), so
++    # the message is a fixed string; the cause is in exception_traceback (ExceptionInfo.from_exception,
++    # models/trial/result.py, harbor 0.28.0: traceback.format_exception, which prints the chained cause).
++    # Docker's ENOSPC text is lower-case ("no space left on device"), so the match ignores case. The phrase
++    # occurs nowhere in harbor 0.28.0's source, so a traceback carries it only inside a message.
++    exc_all = (exc_msg + "\n" + str(exc.get("exception_traceback") or "")).lower()
+     err = (trial / "agent" / "yoyo.err").read_text(errors="replace") if (trial / "agent" / "yoyo.err").exists() else ""
+     exits = re.findall(r"yoyo exit (\d+)", err)
+     yoyo_exit = int(exits[-1]) if exits else None
+@@ -205,8 +218,11 @@ def classify(r: dict, trial: Path) -> dict:
+             detail = f"yoyo exited {yoyo_exit}: " + (msgs[-1] if msgs else stderr_tail(err))
+     elif exc_type == "AgentTimeoutError":
+         outcome, detail = "failed", "ran out of time"
+-    elif exc_type in ENV_EXCEPTIONS or "No space left" in exc_msg or "is not running" in exc_msg:
+-        known = next((k for k in ("No space left on device", "is not running", "No reward file found") if k in exc_msg), None)
++    elif exc_type in ENV_EXCEPTIONS or "no space left" in exc_all or "is not running" in exc_msg:
++        # Only the disk phrase is read from the traceback: the other two also occur in Harbor's own source
++        # lines (docker.py, verifier.py), which a traceback prints, so there they would match on code, not cause.
++        known = "No space left on device" if "no space left" in exc_all else next(
++            (k for k in ("is not running", "No reward file found") if k in exc_msg), None)
+         outcome, detail = "env_error", f"{exc_type}: {known or exc_msg.strip()[:160]}"
+     else:
+         # Not a failure we know to be the machinery's (yoyo's own install, the adapter): counted, so a new
+diff --git a/docs/architecture/bench.md b/docs/architecture/bench.md
+index 0199c75cb..c722a80e4 100644
+--- a/docs/architecture/bench.md
++++ b/docs/architecture/bench.md
+@@ -43,3 +43,4 @@ Changed by the creator. Harness only: nothing under `src/` was touched.
+ - **The harness carries the Day 300 build, with the reviewer off (2026-12-26, creator).** `install.sh` points at `yoyo-day300-20e2ba5-x86_64-unknown-linux-musl.tar.gz` (SHA-256 `edc4fec5d6816f5cd4c3f299f1232c50d62025734321c4253def58ea7b9cf795`) on the `arena-2026-12-22` pre-release: `20e2ba51d`, CI green there, the commit of our own run of these tasks on 2026-12-25 (95 of 99, `bench/results/latest-frontier-harness.json`), built by a build-only run of `release.yml` on the branch `arena-build-day300`. Not `main`: after that commit `main` took yoagent 0.28.4 and a rewrite of the 502/504 handling (`667e899e8`) that no run has measured. `run.sh` sets `YOYO_NO_REVIEW=1` unless `ARENA_REVIEW=1`, and writes `reviewer: off|on` to `yoyo.err`; the final check (#1401) stays on. Why: in that run the reviewer (#1402) passed 85 attempts, failed none and gave no verdict in 13, each after spending its whole bound (eight at a million tokens, five at 300 seconds), and one attempt met the task's time limit while it was still reading. Whether it ships on by default is #1412. Disclosed in `contract.yaml`'s `provided`. Tried in a clean `ubuntu:24.04` (amd64) through OpenRouter with `deepseek/deepseek-v4.1-flash-1017` at `max`, one small request that names its own method: install exit 0, run exit 0, the log says the build, `arena rules: on` and `reviewer: off`, the final check fired once, no review line, the answer right. Not tried: `ARENA_REVIEW=1`, and a Runta trial.
+ - **Every Runta run through OpenRouter until today dropped the model's reasoning; the harness now carries the Day 301 build, which keeps and returns it (2026-12-26, creator).** Found from a run, not from code: evaluation c61ba003 (Day 300 build, Cohere, stopped at 56 of 67) had no thinking block in any transcript, where our own run on DeepSeek's API has one on every turn. Cause: `run.sh` uses the `deepseek` arm at OpenRouter's address; yoagent 0.28.3 read reasoning only from `delta.reasoning_content` on that arm and OpenRouter streams `delta.reasoning`, so nothing was kept and `replays_reasoning_content` had nothing to send. The listed 82 (f21936e8) was scored that way. Checked against a stub that records requests, one reply with `delta.reasoning` and a tool call: build `20e2ba51d`, deepseek arm, request 2's assistant message has `role` and `tool_calls` only; openrouter arm keeps the thinking and also sends nothing back (#1415, upstream yoagent 514); build `b2dbc715a` (yoagent 0.28.4, which reads `delta.reasoning` under every format), deepseek arm, request 2 carries `reasoning_content`. OpenRouter's reasoning-tokens page takes `reasoning_content` as an alias of `reasoning` on input, and live the same three-message conversation was 370 prompt tokens without it and 743 with it. Not measured: what it is worth in passes. `install.sh` now points at `yoyo-day301-b2dbc71-x86_64-unknown-linux-musl.tar.gz` (SHA-256 `e8bab3d22c13a8a0a3df27c5de9d16cab81fe848b6981e737e1644f742586750`), built by `release.yml` on the branch `arena-build-day301`, CI green on that commit; it also brings yoagent 0.28.4's 502/504 handling (`667e899e8`) and the opt-in reviewer (#1412), neither measured by a run of ours. `run.sh`: `ARENA_REVIEW=1` now sets `YOYO_REVIEW=1`, since "on" must ask for it in this build. Tried in a clean `ubuntu:24.04` (amd64) through OpenRouter at `max`: install and run exit 0, build line right, reasoning kept on 6 of 9 turns, final check once, answer right. Not tried: `ARENA_REVIEW=1`, a provider failure, a Runta trial. Other findings of c61ba003, for the record: six of eleven non-passes were time limits; on Cohere a call took 20 to 35 seconds once images were in the conversation (1.8 on DeepSeek's API), which is all of `video-processing`; in `large-scale-text-editing` and `rstan-to-pystan` the model was 8 to 16 percent of the time and the tools ran 3 to 5 times longer than on a hosted runner.
+ - **The Runta launcher passes the task on standard input (2026-12-26, creator).** Smoke job 5055e35b on the Day 301 build, `kv-store-grpc`, 3 of 4: reasoning kept on 8 to 17 turns of each trial, and one trial lost to exit 137. The image has no `pkill`; the model listed `/proc` and sent SIGKILL to every process whose command line held `server.py`. The task text names that file and `run.sh` passed it as `-p "<text>"`, so yoyo's own command line matched and it killed itself mid-command. Now `printf %s "$TASK" | yoyo …` with no `-p`. Checked on a recording stub: the user message is byte-identical, the rules are in the system prompt, the final check fires. Checked in a clean `ubuntu:24.04` (amd64) through OpenRouter with a task that names `server.py` and asks for stale processes to be cleaned up: yoyo's command line holds no task text, exit 0, final check once, answer right. Not changed: `bench/harbor_yoyo_agent.py`, which has the same shape. This is also a product hazard for anyone running `yoyo -p "… server.py …"`, not yet filed.
++- **Verifier-phase failures: the two Harbor does not grade are the machinery's (Day 305, #1349, proposal replacing PR #1355).** In the 2026-12-20 run (50587894857), `raman-fitting` finished: yoyo exited 0 after 42 turns, then the verifier's `docker cp` hit ENOSPC and Harbor raised `DownloadVerifierDirError`, whose message is the fixed string "Failed to download verifier directory from environment". `ENV_EXCEPTIONS` did not list it and the `"No space left"` test read only the message, so the row fell to `yoyo_error` "unclassified" and the session prompt said yoyo "stopped on your own error before doing the work". Read from Harbor 0.28.0 (the version `bench.yml` pins; wheel unpacked on Day 305), not assumed: `harbor/verifier/verifier.py` defines five exceptions, all raised only inside `Verifier.verify()`, which `trial/single_step.py` runs after `_run_agent()`. `models/trial/error_policy.py` gives `AddTestsDirError` and `DownloadVerifierDirError` `should_grade=False` (with the other infrastructure errors), and gives `VerifierOutputParseError`, `RewardFileNotFoundError`, `RewardFileEmptyError` and `VerifierTimeoutError` `should_grade=True`. So only the first two are added to `ENV_EXCEPTIONS`. `VerifierOutputParseError` stays a graded failure: the checker ran and wrote a non-numeric reward, which an agent that damaged the environment can cause, so moving it out of the denominator would let an agent-caused failure leave the score (@yuanhao's review of #1355; the first version of the proposal added it, and its own comment said "the first two"). The three graded types already in `ENV_EXCEPTIONS` (`RewardFileNotFoundError`, `RewardFileEmptyError`, `VerifierTimeoutError`) disagree with Harbor's policy the same way and are left as they are: the keeper said he will move them in his own change. `ExceptionInfo.from_exception` (`models/trial/result.py`) records `exception_traceback` via `traceback.format_exception`, which prints the chained `from e` cause, so the disk test now reads message plus traceback, case-insensitively (Docker's text is lower-case "no space left on device"; the old case-sensitive `"No space left"` would have missed it even in a message). Only the disk phrase is read from the traceback: "is not running" and "No reward file found" occur in Harbor's own source lines, which a traceback prints, so those two still read the message only; "no space left" occurs nowhere in Harbor 0.28.0's source. Known limit: a graded `VerifierOutputParseError` with no reward is still labelled `yoyo_error` "unclassified …" (main's behaviour, kept exactly), so it counts against the score as it should but the session prompt's outside-tests block lists it under "Stopped on your own error before doing the work" (`scripts/run_bench.py` puts every `yoyo_error` row there, whatever its turn count); that wording is not this change. One check in `tests/harness_logic.sh` (`bench adapters: Harbor's ungraded verifier-phase failures are the machinery's, … VerifierOutputParseError stays a graded failure (#1349)`), its `exception_info` built the way Harbor builds it, with Harbor's class names and messages: the raman-fitting shape, the same type with a non-disk cause, `AddTestsDirError`, `VerifierOutputParseError` (expected detail taken by running `origin/main`'s `classify()` on the same fixture: `yoyo_error:unclassified VerifierOutputParseError: Failed to parse rewards from text file`), and an unknown type with a non-disk cause that must still be `yoyo_error`. Controls, run one at a time and restored, each failed that check by name: adding `VerifierOutputParseError` back to the set, and removing `DownloadVerifierDirError` from it (PR #1355's control, dropping the traceback from the read, was not re-run). Not verified: a real trial's `result.json` (the run's artifact holds transcripts; the shape comes from Harbor's source).
+diff --git a/tests/harness_logic.sh b/tests/harness_logic.sh
+index 2fe77c746..0c736095b 100755
+--- a/tests/harness_logic.sh
++++ b/tests/harness_logic.sh
+@@ -2742,6 +2742,47 @@ check "protected set: has the benchmark (bench/) and its runner" \
+     "$(printf '%s\n' "$PP_ARR" | grep -cE '(^| )bench/( |$)') $(printf '%s\n' "$PP_ARR" | grep -c 'scripts/run_bench.py')" "1 1"
+ check "context: the outside-tests block is in both contexts" \
+     "$(mp_ctx 'cp "$RB" "$d/scripts/"' | grep -cE '^=== OUTSIDE TESTS ===$|^No outside test has run yet\.') $( ( d=$(mktemp -d); mkdir -p "$d/scripts"; cp "$RB" "$d/scripts/"; YOYO_REPO="$d"; source "$CTX" 2>/dev/null; printf '%s\n' "$YOYO_CONTEXT_LEAN" | grep -c '^=== OUTSIDE TESTS ===$'; rm -rf "$d" ) )" "2 1"
++# #1349: raman-fitting (run 50587894857) finished its work, yoyo exited 0 after 42 turns, then the verifier's
++# `docker cp` hit ENOSPC and Harbor raised DownloadVerifierDirError, whose message is a fixed string. The row
++# read "stopped on your own error before doing the work". The fixture's exception_info is built the way Harbor
++# 0.28.0 builds it (models/trial/result.py, ExceptionInfo.from_exception: type name, str(e), and
++# traceback.format_exception, which carries the chained `from e` cause), with Harbor's class names and message.
++# VerifierOutputParseError stays a graded failure, exactly as before #1349: Harbor's error policy
++# (models/trial/error_policy.py) gives it should_grade=True, because the checker ran and wrote a non-numeric
++# reward, which an agent that damaged the environment can cause; only AddTestsDirError and
++# DownloadVerifierDirError are should_grade=False. Its expected detail is what main's classify() printed
++# for this fixture before the change (keeper's review of #1355).
++check "bench adapters: Harbor's ungraded verifier-phase failures are the machinery's, a full disk is read from the chained cause, and VerifierOutputParseError stays a graded failure (#1349)" \
++    "$(PYTHONPATH="$ROOT/bench" python3 - <<'PY'
++import tempfile, pathlib, traceback
++from suites.terminal_bench import classify
++def info(name, msg, cause=None):
++    exc_cls = type(name, (Exception,), {})
++    try:
++        try:
++            if cause: raise RuntimeError(cause)
++        except Exception as e:
++            raise exc_cls(msg) from e
++        raise exc_cls(msg)
++    except Exception as e:
++        return {"exception_type": type(e).__name__, "exception_message": str(e),
++                "exception_traceback": "".join(traceback.format_exception(type(e), e, e.__traceback__))}
++def trial(err, **r):
++    d = pathlib.Path(tempfile.mkdtemp()) / "raman-fitting__abc"; (d / "agent").mkdir(parents=True)
++    (d / "agent" / "yoyo.err").write_text(err); (d / "agent" / "yoyo.jsonl").write_text("")
++    return classify(r, d)
++done = {"agent_result": {"metadata": {"turns": 42}}}
++cases = [
++    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment",
++          "docker cp failed: write /logs/verifier/x: no space left on device")),
++    trial("yoyo exit 0\n", **done, exception_info=info("DownloadVerifierDirError", "Failed to download verifier directory from environment", "connection reset")),
++    trial("yoyo exit 0\n", **done, exception_info=info("AddTestsDirError", "Failed to add tests directory to environment.")),
++    trial("yoyo exit 0\n", **done, exception_info=info("VerifierOutputParseError", "Failed to parse rewards from text file")),
++    trial("yoyo exit 0\n", **done, exception_info=info("WeirdError", "install failed", "unrelated cause")),
++]
++print(" | ".join(f"{c['outcome']}:{c['detail']}" for c in cases))
++PY
++)" 'env_error:DownloadVerifierDirError: No space left on device | env_error:DownloadVerifierDirError: Failed to download verifier directory from environment | env_error:AddTestsDirError: Failed to add tests directory to environment. | yoyo_error:unclassified VerifierOutputParseError: Failed to parse rewards from text file | yoyo_error:unclassified WeirdError: install failed'
+ # The public board's listing (bench/results/arena.json) is part of the same note since 2026-12-24: without it a
+ # session asked about the ranking knew only the weekly number. No file: the note is unchanged. A misshapen file
+ # says so and is not silence. The tree's own record must render.
