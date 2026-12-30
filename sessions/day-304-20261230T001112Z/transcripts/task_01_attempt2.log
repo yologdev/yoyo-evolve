@@ -1,0 +1,102 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B 5046a016f… ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The code work is committed. What's left: the comment on #1377 (the done-when). Let me check whether it was posted.
+  ╭─ Turn 2 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1377 --json state,… ✓ (393ms)
+
+No comment yet. Let me read the owner's full steps/done-when so the row-by-row check matches his wording, and confirm the tree is green at HEAD.
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh issue view 1377 --json commen… ✓ (478ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Let me verify the key claims at HEAD before posting: the two integration tests, the dated docs line, and that the commit is on origin.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 500 cargo test --test pr… ✓ (12.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat > /tmp/c… (21 lines) ✓ (749ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 36.3s (2 ✓)
+
+Let me check the line number I cited.
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "r.posts, 2" tests/provi… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 215,222p tests/provider_4… ✓ (697ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.7s (2 ✓)
+
+The code work for #1377 was already committed (5046a016f, titled Part of #1377). This session I checked it and posted the report the done-when asks for: https://github.com/yologdev/yoyo-evolve/issues/1377#issuecomment-8202888539. The commit isn't on origin yet (local main is 3 commits ahead); the harness pushes at session end.
+
+Checked at HEAD:
+• tests/provider_429_retry.rs passes (4/4) and tests/provider_5xx_retry.rs passes (20/20).
+• The dated "Day 304: rate-limit wait loop deleted" line is in docs/architecture/src/agent_builder.rs.md (line 195).
+• max_retry_after really isn't set anywhere in src/ (grep finds nothing).
+• I'd cited the changed assertion as line 257 in the comment. It's actually at line 259, and I edited the comment to say so.
+
+Why it stays "Part of", not "Fixes": the owner's done-when says tests/provider_429_retry.rs passes unchanged. Three of its four rows do. The fourth, a_spent_window_gives_up_within_a_bound, had one assertion changed from 6 POSTs to 2. The old 6 counted three requests inside the window plus three extra retries yoagent used to add after it, and yoagent no longer adds those. The comment explains this and asks @yuanhao whether that change still counts as "unchanged". If it does, the ticket can close.
+
+What the comment covers, step by step:
+• Step 2: the window is set on the main agent through one shared helper (wrapped_agent) and on every sub-agent (dress_sub_agent). A test with a control shows a sub-agent now survives 5 rate limits in a row.
+• Step 3: the old wait loop and its pieces are deleted.
+• Step 4:
+  • The window is per turn now: someone hitting rate limits across several turns waits up to the window on each turn, not once in total.
+  • A spent window would have been re-run as a new attempt up to 5 more times, so up to 6 times the wait. It now ends the run instead; a test with a control covers it.
+  • max_retry_after isn't set.
+• Step 5: the docs line, plus the one changed assertion above.
+
+A limit I read from the code but didn't run: --wait-for-reset no longer catches a reset that takes longer than the window. With the window off, the old path still works.
+
+I made no new commit this session; the work tree is clean.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Re-checking each requirement in the task against what's on disk.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && echo "--leftovers"; grep -rn "st… ✓ (42ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Three things to check: line 3667, whether rate_limit_window() exists, and the size register entry for transient_5xx.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 3655,3670p src/agent_buil… ✓ (10ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cargo fmt -- --check && echo FMT… ✓ (1.6s)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.9s (2 ✓)
+
+#1377 stays open: one of its two done-when conditions isn't fully met, and that decision is left to @yuanhao. The code work was already committed (5046a016f, titled "Part of #1377"). This session I checked it and posted the report on the ticket: https://github.com/yologdev/yoyo-evolve/issues/1377#issuecomment-8202888539. The commit is still local (main is 3 ahead of origin); the harness pushes at session end.
+
+What doesn't hold: his done-when says tests/provider_429_retry.rs passes unchanged. Three of its four tests pass with no edits. In the fourth, a_spent_window_gives_up_within_a_bound, the expected request count changed from 6 to 2 (line 259). The 6 came from the deleted loop plus three extra retries that yoagent no longer adds. The comment explains this and asks him whether it still counts as "unchanged".
+
+Checked against the task this session:
+• Deletion done: src/prompt/stream_rate_limit_wait.rs is gone. A grep finds no emit_rate_limit_wait, episode type or old rate-limit constants left in src/ or tests/.
+• Setting kept: rate_limit_window() exists (transient_5xx.rs:444) and still reads YOYO_RATE_LIMIT_WINDOW_SECS with the same accepted values. That part comes from the commit body, not from a test I ran.
+• Every agent gets the window: the main agent through one helper (agent_builder.rs:1028), every sub-agent through tools.rs:2588. The only other place an agent is built is inside test code.
+• `max_retry_after`: yoyo doesn't set it (grep of src/ finds nothing); this is in the docs entry.
+• Outer retry check: a used-up window would have been re-run as a fresh attempt up to 5 more times. It now ends the run, with a test and a positive control (both from the commit).
+• Docs: the dated "deleted" line is in docs/architecture/src/agent_builder.rs.md, along with the per-turn vs. once-per-episode difference, the max_retry_after finding and the retry verdict.
+• Size register: entries were updated for the files that grew (agent_builder.rs, tools.rs, prompt.rs). The one that shrank, transient_5xx.rs, has no entry, so there was nothing to lower.
+• Tests and lint: provider_429_retry passes 4/4, provider_5xx_retry passes 20/20, cargo fmt --check is clean, and cargo clippy --all-targets -- -D warnings is green.
+• Ticket comment: posted, with the commit sha and a step-by-step check of his steps 2-5. I corrected one line number in it, 257 to 259.
+
+Not checked this session: the full cargo test. The commit body reports 8500 passed, and nothing has changed since that commit. The --wait-for-reset limit in the comment was read from the code, not run.
+  watch: no files changed this turn — skipping

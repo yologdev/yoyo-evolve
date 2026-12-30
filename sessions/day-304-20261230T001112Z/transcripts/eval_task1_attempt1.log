@@ -1,0 +1,45 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn "stream_rate_limit_wait\|… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; awk 'NR<3667 && /#\[cfg\(test\)\]|… ✓ (30ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p sessi… (9 lines) ✓ (8ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 21.6s (3 ✓)
+
+My verdict is PASS, written to session_plan/eval_task_1.md. I judged the diff and grep results only; I didn't run a rate-limited request myself.
+
+One done-when item wasn't met: tests/provider_429_retry.rs did not pass unchanged. Its spent-window test now expects 2 requests instead of 6, because yoagent ends the turn when the server's Retry-After is longer than the time left in the window. The old loop shortened that wait and then added 3 counted retries. The commit says "Part of #1377", not "Fixes", and explains why. The task allowed that route, so I didn't fail it.
+
+• The old wait loop is gone. Nothing named stream_rate_limit_wait, emit_rate_limit_wait or rate_limit_window_from_env is left in src/. The module file, its mod line and both activate() calls are deleted.
+• The window reaches every agent.
+  • Main agents: they all go through one new helper, wrapped_agent. The only other Agent::from_provider in agent_builder.rs (line 3667) is test-only code.
+  • Sub-agents: they get the window in dress_sub_agent.
+  • Setting: YOYO_RATE_LIMIT_WINDOW_SECS keeps its 300 s default, and 0 still turns the window off.
+• No re-runs. When yoagent gives up with the window spent, yoyo now treats it as a fatal error rather than re-running the prompt with a fresh window. A new test covers both give-up messages.
+• Nothing added is left unused. Each new function and wrapper is called somewhere in this diff, and build and clippy pass.
+• Docs are updated. The three per-file notes have dated Day 304 entries, the user docs for the variable and the stream-json output are updated, and the size register has reason lines.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (7 lines) ✓ (15ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I rechecked the verdict file against the request's format rules and fixed one problem. The Reason line was three to four sentences, and the request asks for 1–2, so I cut it to two. The verdict is still PASS, in session_plan/eval_task_1.md.
+
+Format rules, checked against the request:
+• The file has the verdict line, the Reason line and the four Checked: lines, each as name: VERDICT: reason with a real reason.
+• It has no code fences and no leftover angle-bracket placeholders (a grep found none of either).
+• N/A isn't used, and every Checked line is PASS, which matches the overall PASS.
+• I changed no code. The only file I wrote is the verdict file.
+
+What I checked for the verdict:
+• Done by reading the diff and grepping: whether the diff does what the task asked, whether every new function has a caller, and whether the docs were updated.
+• My own extra checks: a grep shows none of the deleted names are still used in src/. The one other Agent::from_provider in agent_builder.rs is test-only. The latest commit says "Part of #1377". The binary starts.
+• Not checked: I didn't run the rate-limit feature itself, such as a run against a stub server that returns 429s. For that I relied on the harness's passing tests and on the measurements the implementer recorded. I also didn't re-run the full test suite, because the request said not to.
+
+My own judgement call: the request said tests/provider_429_retry.rs must pass unchanged, and one of its assertions changed (6 requests to 2). I didn't fail the task for that, because the task's own instructions say to commit as "Part of #1377" in exactly this case, and the commit does.
+  watch: no files changed this turn — skipping
