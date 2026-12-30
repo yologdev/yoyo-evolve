@@ -1,0 +1,146 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat src/tools/blind_sleep.rs; grep -n "blind_sleep" src/*.rs src/**/*.rs | head … ✓ (19ms)
+  ▶ $ sed -n 395,450p src/tools.rs; grep -n "struct StreamingBashTool" -A40 src/tools.… ✓ (6ms)
+  ▶ $ sed -n 108,160p src/tools/blind_sleep.rs; sed -n 225,260p src/tools/blind_sleep.… ✓ (19ms)
+  ▶ $ sed -n 210,224p src/tools/blind_sleep.rs; sed -n 252,258p src/tools/blind_sleep.… ✓ (7ms)
+  ▶ $ python3 - <<'EOF' (46 lines) ✓ (17ms)
+  ▶ $ sed -n 1,9p src/tools/blind_sleep.rs | cat -A | cut -c1-200 | head -12; sed -n 2… ✓ (6ms)
+  ▶ read src/tools/blind_sleep.rs (9 lines)
+  ▶ read src/tools/blind_sleep.rs:252..
+  ✓ read src/tools/blind_sleep.rs (9 lines) (0ms)
+  ✓ read src/tools/blind_sleep.rs:252.. (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  8 tools completed in 33.6s (8 ✓)
+
+Now the module doc, the wiring test's re-send half, and the unit tests.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (75 lines) ✓ (52.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Green. Positive control, atomic mutate→run→restore: make the guard refuse every time again.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cp src/tools/blind_sleep.rs /tmp/bs.bak && sed -i 's/seen.insert(command.trim().… ✓ (37.5s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Control: 3 tests fail by name under the neutered guard; restored, marker count 0. Writing the commit message now, then running full checks in the background while I measure live.
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cp target/debug/yoyo /tmp/yoyo-once && cat > /tmp/yoyo_task_… (37 lines) ✓ (0ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sleep 2; ls -la /tmp/yoyo-once; cat bench/config.toml | grep -v "^#" | head -20;… ✓ (2.0s)
+  ▶ $ grep -n "\-\-yes\|\"-p\"\|--print\|--output-format\|\"--" bench/harbor_yoyo_agen… ✓ (8ms)
+  ▶ $ mkdir -p /tmp/m1 && cd /tmp/m1 && git init -q . 2>/dev/null; S=$(date +%s); env … ✓ (48.3s)
+  ▶ $ cd /tmp; python3 - <<'EOF' (11 lines) ✓ (19ms)
+  ▶ $ cd /tmp; python3 - <<'EOF' (17 lines) ✓ (32ms)
+  ▶ $ cd /tmp; python3 - <<'EOF' (12 lines) ✓ (46ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  7 tools completed in 1m 11s (7 ✓)
+
+Prompt A: refused once, model re-sent the identical command, it ran (48 s wall), one assistant reply, no deviation note. Now prompt B (owner-shaped).
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ mkdir -p /tmp/m2 && cd /tmp/m2; S=$(date +%s); env -u YOYO_A… (14 lines) ✓ (1m 10s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+B: refused once on a blind sleep 65, then took the bounded road (kill -0 watcher in background + bash_job wait), no re-send. Posting the rows on #1429 now.
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cat > /tmp/c1429.md <<'EOF' (17 lines) ✓ (945ms)
+
+Now the docs, while checks run.
+  ╭─ Turn 19 ────────────────────────────────────────────────────────────╮
+  ▶ $ tail -30 docs/architecture/src/tools/blind_sleep.rs.md; wc -l docs/architecture/… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ python3 - <<'EOF' (33 lines) ✓ (15ms)
+  ▶ $ sed -i '273s/let jobs = vec!\[(3, "\.\/job\.sh"\.to_string())\];/let jobs = [(3,… ✓ (3m 46s)
+  ▶ $ cargo test --test lock_recovery_chokepoint 2>&1 | grep -v "^test .* ok$" | tail … ✓ (209ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 4m 8s (4 ✓)
+
+A gate I didn't know about — good catch. Routing through the shared helper:
+  ╭─ Turn 23 ────────────────────────────────────────────────────────────╮
+  ▶ $ grep -n "pub.*fn lock_or_recover" -A3 src/sync_util.rs; sed -i 's/let mut seen =… ✓ (5ms)
+  ▶ $ cargo fmt -- --check && cargo clippy --all-targets -- -D warnings 2>&1 | tail -1… ✓ (8m 3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 8m 11s (2 ✓)
+
+fmt, clippy and the full test suite all pass: no test-result line reports a failure and nothing panicked. Updating the commit body with the measurement and the gate, then committing.
+  ╭─ Turn 25 ────────────────────────────────────────────────────────────╮
+  ▶ $ python3 - <<'EOF' (25 lines) ✓ (34ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ git show --stat HEAD | tail -6 ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 10.3s (2 ✓)
+
+The blind-sleep guard now refuses each command only once. If the model sends the identical command again, it runs, so a user who asks for a long sleep gets it. Committed as aac9e794e (Part of #1429). fmt, clippy and the full test suite pass.
+
+What changed
+• `src/tools/blind_sleep.rs`: the bash tool now calls a new wrapper, blind_sleep_refusal_once. It keeps a process-wide record of command texts already refused, ignoring leading and trailing whitespace. The first send is refused as before; the same text sent again runs. A different long sleep (say sleep 540, then sleep 300) is refused its first time. Sleeps under 30 s are never refused and don't use up a refusal.
+• Refusal message: it now ends with "If the request itself asked for this foreground sleep, send the identical command again and it will run." Its opening text is unchanged, since other code matches on it.
+• `src/tools.rs`: only the one call site changed.
+• Tests: a re-send runs; two different long sleeps are each refused once; short sleeps are untouched; both message forms end with the new sentence; and the existing end-to-end test now re-sends sleep 600 and gets a timeout instead of a refusal. To check the tests can fail, I temporarily made the guard refuse every time: 3 tests failed by name. After restoring it, they pass.
+• A check I didn't know about: tests/lock_recovery_chokepoint.rs failed because I had written my own lock-recovery code. I switched to the shared sync_util::lock_or_recover.
+
+Live runs on the bench model (deepseek-flash, high thinking, in a temp dir, with my harness's YOYO_* settings unset; one run per prompt). Posted on #1429 ([comment](https://github.com/yologdev/yoyo-evolve/issues/1429#issuecomment-8220105034)):
+
+| Prompt | What happened | Wall time |
+|---|---|---|
+| A. Run 'sleep 45; echo done' with bash. | Refused, then re-sent the identical command, which ran. The final check added no note. | 48 s |
+| B. Start a 60 s job with nohup … &, report out.txt | Its blind sleep 65 was refused. It did not re-send; it started a background kill -0 loop and waited on it with bash_job wait (56.1 s). | 70 s |
+
+In both runs the guard behaved as intended: the explicit request was honoured, and the job-waiting case still switched to the bounded wait. With one run each, I don't know how often B re-sends the blind sleep. A model that insists can still sleep blind, at the cost of one extra round trip. Because B didn't re-send, I didn't put the "refuse always, except for explicit requests" alternative on the ticket.
+
+Known limit: sub-agents and the main agent share the same record, so a command refused for one may run on its first send from the other.
+
+Docs: I added a dated entry to docs/architecture/src/tools/blind_sleep.rs.md and marked the morning's description of how the guard is called as superseded. I also added one sentence to docs/src/usage/commands.md.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+One thing I added isn't in the request: I matched commands after trimming surrounding whitespace, but the task says "exact command". Removing that so the match is exact.
+  ╭─ Turn 28 ────────────────────────────────────────────────────────────╮
+  ▶ $ set -e (22 lines) ✓ (1m 16s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ git add -A && git commit -q --amend -F /tmp/yoyo_task_2_commit_msg.txt && git lo… ✓ (25ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 27s (2 ✓)
+
+I re-read the task and removed one thing I had added: the guard now matches the exact command text instead of trimming whitespace first. I amended the commit with that fix; it is now 17e07204a (Part of #1429).
+
+Each requirement in the task, checked:
+
+• Refuse once per exact command: checked. The guard now compares the exact text, so "  sleep 540" counts as a different command from "sleep 540" and is refused its first time. I added a test for that. The module's 9 tests and the lock-recovery check pass.
+• New sentence in the refusal, `REFUSAL_STEM` unchanged: checked in the code, and both message forms are tested.
+• Required tests: checked. A first send is refused and the identical second send runs. sleep 540 and sleep 300 are each refused their first time. Sleeps under 30 s are never refused. Each test uses its own command text, so they pass in any order.
+• Build, test, clippy and fmt: the full test suite passed before the trimming fix. After it I reran fmt, clippy, the module's tests and the lock-recovery check, all green, but not the whole suite (about 8 minutes). The fix only changed how this one module matches commands.
+• Live runs: done on the bench model (deepseek, deepseek-flash, --thinking high), built binary, in temp dirs, one run per prompt, wall times recorded. The task didn't specify the other flags, so I copied what the benchmark harness passes: --yes and stream-json output.
+  • A (explicit request): the model re-sent the identical command and the sleep ran. About whether the final check flagged anything: it added no turn. The stream shows a single assistant reply after the tool calls. I said "added no note" in the comment on #1429; strictly, I can't tell from the stream whether it ran and found nothing or didn't run at all.
+  • B (job started with `nohup`): the model did not re-send the blind sleep. It waited with a background kill -0 loop and bash_job wait instead.
+• Rows posted on #1429: checked; the comment URL was returned. Since B didn't re-send, I didn't post the refuse-always alternative as a question.
+• Docs: checked. The dated entry in docs/architecture/src/tools/blind_sleep.rs.md has the reason, the two runs and the rejected alternative, and marks the morning's description as superseded. I also added one sentence to docs/src/usage/commands.md, which already describes the guard.
+• Commit keyword: "Part of #1429" is in the commit body. The title has no "Fixes", so the issue stays open.
+
+Added by me: the --yes and stream-json flags on the live runs (from the harness, as above). The task left open whether the refused commands are remembered per bash tool or for the whole process. I chose the whole process, so sub-agents and the main agent share one list.
+  watch: no files changed this turn — skipping

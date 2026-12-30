@@ -1,0 +1,38 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md. I judged from the diff plus the build and test results the harness supplied. I didn't run the binary or repeat the live check, so the live results quoted below come from the diff's own docs entry, not from me.
+
+• What the task asked: sleep and : are now on the read-only allowlist (true already was). the_self_test_specimen_verdict now asserts that echo hi; sleep 2 is not work. The ones that should still count as work (sleep 2; rm f, sleep 2 > f, true && touch f) still do. The stdout-contract test command changed from sleep 0 to touch f.
+• One addition the task didn't name: a new function, bash_parse::extract_allowlist_commands, that only the read-only check uses. It makes time (echo hi; sleep 2) count as read-only. The live runs showed the model ran the specimen in that form in 4 of 5 tries, so without it the checklist would still print. The commands inside the parentheses are still checked one by one, and tests show the risky cases are still refused: time (sleep 1) > f, time (echo hi; rm f) and sleep $(rm f).
+• Forgotten touchpoints: none. The new function is called in the same diff, and both new test lists are used by their test.
+• Docs: updated in the same diff. That covers the three docs/architecture entries and the /read allowlist and final-check pages under docs/src/usage/.
+• User-facing change: /read and /plan now run sleep and :. The issue chose that as its default, and a long sleep is still stopped by the bash timeout and the blind-sleep guard.
+
+One live run in the docs entry still printed a checklist. That run timed itself with awk, which isn't on the allowlist, so it correctly counts as work and doesn't count against the fix.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 3 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && time timeout 300 cargo test --bi… ✓ (153ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+The Reason line I wrote ran to three sentences, which breaks the requested 1-2. Shortening it:
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (16ms)
+
+Verdict: PASS. It's in session_plan/eval_task_1.md. On this second pass I fixed one problem: the Reason line was three sentences and the format allows 1-2, so I cut it to two.
+
+What I checked, against the evaluator instructions:
+• File and format: checked against the instructions. It has one verdict line, a Reason line of two sentences, and the four Checked: lines. Each says PASS with a reason, and there are no code fences and no leftover angle-bracket placeholders.
+• Does the diff do what the task asked: checked against the task text. sleep and : are on the read-only allowlist (true already was), and the required test rows are there, including the ones that must still be refused. The specimen test now asserts the specimen is not work, and the stdout test runs touch f instead of sleep 0.
+• Forgotten touchpoints: checked by reading the diff. The new extract_allowlist_commands is called from refusal_at, and the two new test lists are both used.
+• Docs: checked. The docs/architecture entries and both usage pages were updated.
+• Try the feature yourself: only partly done. I reran the three new tests; all three pass. I did not run the live model check, because it needs a call to the model provider. Its results come from the diff's own docs entry, which reports no checklist on the issue's exact prompt.
+• Don't modify code: checked. I only wrote the verdict file.
+  watch: no files changed this turn — skipping
