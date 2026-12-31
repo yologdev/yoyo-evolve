@@ -1,0 +1,50 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format='%s%n%b' | h… ✓ (41ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.2s (2 ✓)
+
+Verdict: PASS. The verdict is in session_plan/eval_task_1.md. I judged the diff, the commit message and one grep, and did not re-run the tests, since the harness already shows build and tests passing.
+
+• The fix works as asked: a new has_expansion in src/bash_parse.rs checks the parsed command tree for $x, ${x}, $(…), backticks and $((…)), and ignores a single-quoted '$x'. In work_units, a step with an expansion is no longer its own work unit and its line is marked. A marked line counts only when its exact text is sent again, and it is left out of the "differ only in numbers" grouping too.
+• The tests cover the task's rows:
+  • The two curl loops at 17 s each, plus a numeric for loop pair: no repeat line.
+  • A table of which words count as expansions.
+  • The near-miss: the identical ./eval.sh "$OUT" sent twice still gets the line.
+• The existing cases are unchanged: the owner pair still forms one ./eval.sh unit, because its $? sits in a read-only echo step, which is skipped before the expansion check. The --seeds 200 / --seeds 100 grouping, thresholds and the line's wording are unchanged.
+• Nothing is left unused: the new function and the new Steps struct are both read in this diff. No work_units caller exists outside repeat_ledger.rs, and grep -rn NEUTERED src/ is empty.
+• The docs are updated:
+  • The repeat-ledger entry now has the Day-306 14-run measurement, the fixed "measured below" pointer, and the fix in Limits/history.
+  • bash_parse.rs.md has an entry for has_expansion.
+• Commit: the body says "Part of #1429", not "Fixes".
+• No settings or flags change: defaults, CLI flags, the setup wizard and startup are untouched.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (9 lines) ✓ (21ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+I re-checked the verdict file against the request's format rules. One rule had failed, and it is now fixed: the Reason was three sentences and the request allows one or two. It is now one sentence.
+
+The verdict is unchanged: PASS, in session_plan/eval_task_1.md.
+
+Checked against the request:
+• Where it goes: the file is at session_plan/eval_task_1.md.
+• No code fences: a count of the fence marker in the file gives 0. (That count is why the last command exited with code 1, which is not a failure.)
+• Exactly one verdict: the file has one Verdict: line, followed by the Reason: line.
+• All four `Checked:` lines are present:
+  • intent_alignment and forgotten_touchpoints are PASS, since N/A is not allowed for those two.
+  • doc_sync is PASS.
+  • product_surface is N/A, which is allowed for that item; the diff touches no defaults, flags, wizard or startup behavior.
+• No placeholders: each line has one verdict word, a colon and a specific reason of more than ten characters.
+• No code changes: I only wrote the verdict file.
+
+How I judged it: I read the diff, the commit message and one grep. I did not re-run the build or tests, because the request says the harness already ran them and both passed.
+
+Not checked: I did not run the binary to watch the repeat line in a live session. For a change to an internal counting rule, the request's own tests are the measure, and the harness already shows them passing.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
