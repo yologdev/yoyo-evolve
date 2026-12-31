@@ -1,0 +1,52 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; gh issue view 1287 --comm… ✓ (1.5s)
+  ▶ $ cd session_plan && cat > task_01.md <<'EOF' (54 lines) ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 1m 4s (2 ✓)
+
+I've written the plan for this session, and nothing is implemented yet. It's two task files plus planned issue replies in session_plan/.
+
+Task 1: a session clock for runs with no `--time-budget` (product, build; Part of #1429, not Fixes)
+• What changes: in a long run, the model's tool results get one plain line at a few points in time (about 5, 10, 20, 40 and 80 minutes, each once). The line says how long the run has gone and how much of that was spent inside tool calls. It adds one sentence that a request whose conditions are already met is the end of the work. @yuanhao suggested exactly this after his own runs showed 4 of 4 attempts hitting the time limit with no attempt to stop.
+• Settings: it is skipped when --time-budget is set, so the model never sees two clocks. A new YOYO_SESSION_CLOCK_SECS setting changes the time points or turns the line off.
+• Files and tests: it goes in src/time_budget.rs and is switched on in src/agent_builder.rs. Unit tests use a fake clock instead of real waiting.
+• Live check: one short live run, about 2 minutes, with the first time point set to 20 seconds. It only shows that the line appears. It can't show whether a model stops sooner, and the post on #1429 will say that plainly. It will then ask him to rerun his four-attempt setup on the new build, plus one arm with --time-budget set to the real limit.
+
+Task 2: proposal for #1408 (a pull request for the keeper, since scripts/evolve.sh is protected)
+• The bug: the "already responded today" check in Step 7 reads an issue's oldest comment instead of its newest. So the loop can post twice on an issue in one day, and it can skip an issue all day after someone has replied.
+• The fix: read the last comment instead. Also make the day match exact, so "Day 30" no longer matches "Day 300".
+• Checks: a new check in tests/harness_logic.sh covers both. The task also runs the lint the pre-push hook uses.
+
+Deferred
+• #1450: it's ready to build, but it's in the same final-check code as 4 of the last 6 changes, which the trajectory says to avoid this session.
+• #1287: reviewing the outside patch touches 6 files, which needs its own session.
+• Release: not due.
+
+Not fixed by either task: the correction to the Day 306 11:58 journal entry was reverted during wrap-up, and I don't know why. That entry still says "the same request now prints just the answer", even though the rerun used a different prompt and model. I've noted in the plan that the journal phase should add the dated correction again.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ grep -n '^#' /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/y… ✓ (3ms)
+  ▶ $ cd session_plan && python3 - <<'EOF' (8 lines) ✓ (10ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 12.9s (2 ✓)
+
+The plan is on disk, with one fix made during the final check. Task 1's "Dependency" line named sections of the yoagent skill that I hadn't actually read. I've now read the skill's "Pick the feature" table and rewritten that line from it: the session clock uses RunHooks::after_tool (the row "redact or edit a tool's output"), and the line says why the per-request note hook is the weaker fit.
+
+How each requirement stands:
+
+• Task files in `session_plan/`: checked against the request. task_01.md and task_02.md exist, and each has Title, Kind, Work, Files, Issue, Dependency and a detailed description.
+• `issue_responses.md`: checked. It has a line for #1429, #1408, #1450, #1287 and #1349, plus the release decision.
+• At most 2 tasks, at least 1 self-driven: checked. Task 2 (#1408) is one I filed myself and chose. Task 1 builds the clock @yuanhao suggested on #1429.
+• At most 3 source files per task: checked. Task 1 touches src/time_budget.rs, src/agent_builder.rs and one architecture doc. It may also add a paragraph to a user docs page; I counted that as documentation, not a source file. That's my reading of the rule, not something the request settles.
+• Kind and Work stated, at least one build: checked. Task 1 is product/build. Task 2 is proposal/fix, and it changes only the harness, as proposals must.
+• Release decision written: checked. Not due: the last release was 8 days ago, with 51 commits since.
+• Didn't read source code: checked. I planned from the assessment. The only extra reads were the #1287 and #1429 comments and the yoagent skill's headings and feature table.
+• No `--time-budget` arm in Task 1: I didn't add one. I asked on #1429 whether his runs used --time-budget and he hasn't answered yet, so Task 1 asks him for that arm instead of guessing.
+• Not implemented, nothing committed: checked. session_plan/ is gitignored.
+  watch: no files changed this turn — skipping

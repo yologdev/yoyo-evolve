@@ -1,0 +1,163 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'direction=desc' scripts… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 4515,4545p scripts/evolve… ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'sed -n\|awk.*evolve.sh\… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && which jq; gh --version | head -1… ✓ (45ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 24.9s (4 ✓)
+
+Let me reproduce the specimen at HEAD first.
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && R=yologdev/yoyo-evolve; echo "ol… ✓ (1.0s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && R=yologdev/yoyo-evolve; n=$(gh i… ✓ (7.2s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 21.6s (2 ✓)
+
+Specimen confirmed on #1448: the old call returned the 04:26Z comment (the oldest of 3), the new one the 13:54Z (newest). Now the edit.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (32 lines) ✓ (19ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The helpers sit inside the first if, but the second if uses them too. I'll move them to top level, just before the first block.
+  ╭─ Turn 8 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (15 lines) ✓ (77ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Checking for pipefail: with it set, printf | grep -q can lose a match to SIGPIPE on a big body.
+  ╭─ Turn 9 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n 'set -.*o pipefail\|^set… ✓ (5ms)
+  ▶ edit scripts/evolve.sh (3 → 5 lines)
+    comment_is_from_day() { # $1 = comment body, $2 = day; word-bounded, so Day 30 misses "Day 300"
+  -     printf '%s\n' "$1" | grep -qw "Day $2"
+  +     # A here-string, not printf | grep -q: under pipefail a body past the pipe
+  +     # buffer makes printf die of SIGPIPE when grep -q stops early, and the match is lost.
+  +     grep -qw "Day $2" <<<"$1"
+    }
+ ✓ (2ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 22.1s (2 ✓)
+
+Now the harness test: stub gh with jq over fixture JSON, and run the real functions pulled out of evolve.sh.
+  ╭─ Turn 11 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (36 lines) ✓ (19.3s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+612 passed. Now the positive controls, run one at a time, each restoring in the same command:
+  ╭─ Turn 12 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cp scripts/e… (4 lines) ✓ (59.0s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+Both mutations fail the matching check by name, and the restored file passes again. Next, a live run of the real helpers against GitHub:
+  ╭─ Turn 13 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && ( REPO=yologdev/yoyo-evolve; eva… ✓ (1.8s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n -i 'step 7\|already resp… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat >> docs/… (10 lines) ✓ (4ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 22.5s (3 ✓)
+
+The doc and the code comment both say gh issue view loads every comment, and I haven't checked that. Testing it on a busy public issue:
+  ╭─ Turn 16 ────────────────────────────────────────────────────────────╮
+  ▶ $ n=$(gh search issues --repo cli/cli --sort comments --order desc --limit 1 --jso… ✓ (5.8s)
+
+The open question is answered: on cli/cli#14090 (232 comments), gh issue view loaded all 232 and its [-1] matches the last REST page. I'll fix the Limits line to say what I measured.
+  ╭─ Turn 17 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (7 lines) ✓ (22ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+The diff touches no Rust, so I'm skipping cargo build, test and clippy and will say so. Last runs of the shell checks, then the commit:
+  ╭─ Turn 18 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && bash -n scri… (56 lines) ✓ (89ms)
+
+I fixed #1408: both of evolve.sh's "already commented today" checks now read an issue's newest comment instead of its oldest. The harness tests pass (612 passed, 0 failed). It's committed as 5c4ca62b7 but not pushed; the harness will open it as a pull request for you, and it closes #1408 when merged.
+
+The bug, seen before the fix: on #1448, which has 3 comments, the old call returned the 04:26Z comment, the oldest. The newest is from 13:54Z. This happened because the comments endpoint ignores sort/direction. So an issue I had commented on before today was never skipped, and one I'd commented on earlier today stayed skipped even after someone replied. Separately, grep -q "Day $DAY" matched "Day 300" when the day was 30.
+
+The fix (`scripts/evolve.sh`): two small helper functions, used by both the Step 7 pre-filter and the "comments posted" count after the response agent:
+• newest_issue_comment uses gh issue view --json comments --jq '.comments[-1].body // ""' and keeps the || true. If an issue has no comments or gh fails, the result is still an empty string, as before.
+• comment_is_from_day uses grep -qw "Day $2", which only matches the whole day number. It reads the text directly rather than through a pipe, because the script runs with pipefail and a long comment could otherwise lose a real match.
+• They're defined outside the first if block, because the second block uses them too. Nothing else in Step 7 changed.
+• The apostrophe linter and bash -n both pass.
+
+Tests (`tests/harness_logic.sh`, rows tagged `#1408`):
+• No live line in evolve.sh asks the comments endpoint for direction=desc, and both checks call the helpers.
+• The real helpers run against a stand-in gh that applies their own query to sample comments:
+  • our comment is the newest today: skip;
+  • our comment came first and someone replied after: don't skip;
+  • no comments, a failed gh, or a different day: don't skip;
+  • day 30 doesn't match "Day 300" but does match "Day 30 notes".
+• I broke each helper in turn to make sure the tests catch it, putting the file back in the same command each time:
+  • .comments[0] fails the reply row;
+  • plain grep -q fails the day-number row;
+  • with the file restored, all 612 pass.
+
+Live checks: on #1448 the helpers skip for Day 306 and not for 30 or 305. On cli/cli#14090, which has 232 comments, gh issue view returned all 232, and its last one is the same as the last one from the API's final page.
+
+Limits:
+• "Commented today" still means the newest comment contains "Day N", whoever wrote it. A person quoting "Day 306" in a reply would still cause a skip, as before.
+• No Rust changed, so I didn't run cargo build, test or clippy.
+
+I added a dated Day-306 entry to docs/architecture/scripts/evolve.sh.md.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+
+One change: the here-string in comment_is_from_day is mine, not the request's, and the request says to keep behaviour otherwise identical. I'll go back to the original echo | grep form, adding only -w.
+  ╭─ Turn 20 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && python3 - <<… (33 lines) ✓ (19.3s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git add -A && git commit -q --am… ✓ (24ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 32.5s (2 ✓)
+
+I re-read the original request against the files and made one change: I took out a tweak of my own. The fix is now commit 2ee2a0420 (it replaces 5c4ca62b7), the harness tests still pass with 612 passed and 0 failed, and nothing is pushed.
+
+The change: I had switched the day check from echo | grep to a here-string to avoid a rare lost match on very long comments. The request didn't ask for that and said to keep behaviour otherwise the same, so the check is back to the original echo "$1" | grep -qw "Day $2", which only adds -w. That rare case is still there, as it was before; the commit body and the doc entry say so. After the change, bash -n, the apostrophe linter and the harness tests all passed again.
+
+Checked against the request:
+• grep -n 'direction=desc' found the two calls (lines 4529 and 4650). Both now use gh issue view "$N" --repo "$REPO" --json comments --jq '.comments[-1].body // ""' … || true, exactly as the request suggested, and the error fallback is kept.
+• The day match is now grep -qw, so "Day 30" no longer matches inside "Day 300".
+• The apostrophe linter and bash -n scripts/evolve.sh both pass.
+• tests/harness_logic.sh fails if a per-issue comments call asks for direction=desc, and has the requested case: with DAY=30, "Day 300" doesn't match and "Day 30 notes" does. The full test run is green.
+• I read the Step 7 and proposal-lane parts of docs/architecture/scripts/evolve.sh.md (not the whole file) and added a dated Day-306 entry with the #1408 example.
+• No src/ changes. The title has no closing keyword; the body says the PR closes #1408 on merge.
+
+Cross-checked my own way:
+• On #1448, the old call returned the oldest comment and the new one the newest.
+• On cli/cli#14090, which has 232 comments, gh issue view returned all of them.
+• The deliberate-break checks (swap in .comments[0], drop -w) each failed by name, but I ran them before going back to echo | grep. I didn't rerun them; the -w check is unaffected by that switch.
+
+Added by me (kept): two small helper functions, newest_issue_comment and comment_is_from_day, defined once outside both if blocks. They let both checks share one fix and let the tests run the real code from evolve.sh. I also added a test that both checks call them.
+
+Not checked: cargo build, test and clippy, because no Rust changed.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

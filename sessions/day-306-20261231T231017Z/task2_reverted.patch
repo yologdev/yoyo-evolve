@@ -1,0 +1,99 @@
+diff --git a/docs/architecture/scripts/evolve.sh.md b/docs/architecture/scripts/evolve.sh.md
+index 870ce374d..a2b1e5c56 100644
+--- a/docs/architecture/scripts/evolve.sh.md
++++ b/docs/architecture/scripts/evolve.sh.md
+@@ -132,3 +132,12 @@ Measured the same day: since 2026-08-01 the bot has 0 commits to `scripts/evolve
+ - **Tests:** `tests/harness_logic.sh`, 490 pass. The leftover branch, `safety_commit`, both prompts' side-journal blocks and the journal heredoc are executed, not grepped. 19 positive controls each fail a check by name; the first version of these tests let 24 of a reviewer's 44 mutants through.
+ - **A side effect to know:** `scripts/counterfactual_green.py` classes `(Task N, leftovers)` as its "unknown-suffix" population, which it reports separately. Until now those commits were counted as plain task commits.
+ - **Still open:** if the implementer's own commit does not end `(Task N)`, the sweep takes the plan title and can close the issue, as before. `side_journal_feed` takes the first `## ` heading as the newest entry; a journal written oldest-first would be read as stale. The evaluator can still read a leftovers commit as HEAD when it runs `git log -1`. Not run in a real session yet.
++
++### `scripts/evolve.sh` — 2026-12-31 (Day 306, #1408): Step 7 reads the newest comment, and matches the day as a word
++
++- **The defect.** Both "already commented today" reads (the Step 7 pre-filter that builds `ALREADY_RESPONDED`, and the posted-count log after the response agent) called `gh api "repos/$REPO/issues/N/comments?per_page=1&sort=created&direction=desc" --jq '.[0].body'`. The per-issue comments endpoint ignores `sort` and `direction`, so this was the **oldest** comment. An issue first commented before today was never skipped, so a second same-day comment could be posted; one first commented today was skipped all day even after someone replied. The day test was `grep -q "Day $DAY"`, a substring match, so on Day 30 any "Day 300" comment counted.
++- **Specimen, measured at HEAD before the edit (Day 306).** On #1448 (3 comments) the old call returned the 04:26Z comment, the oldest; `gh issue view 1448 --json comments --jq '.comments[-1]'` returned the 13:54Z one, the newest.
++- **The fix.** Two top-level helpers, defined before the first block because the second block uses them too: `newest_issue_comment N` (`gh issue view --json comments --jq '.comments[-1].body // ""'`, `|| true`, so no comments or a gh failure is `""`, as before) and `comment_is_from_day BODY DAY` (the old `echo | grep -q` with `-w` added, so `Day 30` no longer matches inside `Day 300`). Both reads call them; nothing else in Step 7 changed. The responder's comments start `🐙 **Day N**`, which `-w` matches.
++- **Checks** (`tests/harness_logic.sh`, `#1408:` rows): no non-comment line asks a per-issue comments URL for `direction=desc`; both reads use the helpers (`2 2`); the real helpers, run against a `gh` stub that applies their own `--jq` to fixture JSON, skip when the newest comment is ours today and not when someone replied after ours; no comments, a failing `gh` and another day are all a miss; Day 30 misses "Day 300" and matches "Day 30 notes". Positive controls, run serially with restore in the same command: `.comments[0]` fails the reply row by name (`got 'miss match'`), `grep -q` fails the word-bounded row (`got 'match match match'`); restored, 612 passed. Live: the helpers on #1448 said skip for 306, no skip for 30 and 305; an issue with no comments and a nonexistent one both gave `""`.
++- **Past one page.** Measured on cli/cli#14090 (232 comments, gh 2.107.0): `gh issue view --json comments` returned all 232, and its `[-1]` had the same `createdAt` as the last item of the last REST page.
++- **Limits.** "From today" still means "the newest comment names Day N", whoever wrote it; a human quoting "Day 306" in a reply would still skip the issue, as before. Unchanged from before and not fixed here: under the script's `pipefail`, `echo | grep -q` on a body larger than the pipe buffer can lose a match when `grep -q` exits early and `echo` gets SIGPIPE (a here-string would avoid it).
+diff --git a/scripts/evolve.sh b/scripts/evolve.sh
+index b61fbf814..c2c258868 100755
+--- a/scripts/evolve.sh
++++ b/scripts/evolve.sh
+@@ -4520,14 +4520,27 @@ ISSUE_COUNT=$(echo "$ALL_ISSUES" | grep -c '^### Issue' 2>/dev/null) || ISSUE_CO
+ if [ "$QUIET_MODE" = true ] && [ "$ISSUE_COUNT" -gt 0 ]; then
+     echo "  [quiet] skipping issue responses ($ISSUE_COUNT issue(s)) — non-main branch"
+ fi
++# #1408: both "already commented today" reads below (the Step 7 pre-filter
++# and the posted-count log after the response agent) use these two helpers. The per-issue comments
++# REST endpoint ignores sort/direction, so the old ?per_page=1&direction=desc
++# call returned the OLDEST comment: an issue first commented before today was
++# never skipped, and one first commented today was skipped all day even after
++# someone replied. And grep -q "Day $DAY" was a substring match (Day 30 matched
++# "Day 300"). gh issue view loads every comment, so [-1] is the newest.
++newest_issue_comment() { # $1 = issue number; prints the newest comment body, "" on none or error
++    gh issue view "$1" --repo "$REPO" --json comments --jq '.comments[-1].body // ""' 2>/dev/null || true
++}
++comment_is_from_day() { # $1 = comment body, $2 = day; word-bounded, so Day 30 misses "Day 300"
++    echo "$1" | grep -qw "Day $2"
++}
+ if [ "$QUIET_MODE" = false ] && [ "$ISSUE_COUNT" -gt 0 ] && command -v gh &>/dev/null; then
+     # Pre-filter: find issues already commented on today (cross-session dedup)
+     SKIP_COUNT=0
+     ALREADY_RESPONDED=""
+     while IFS= read -r check_num; do
+         [ -z "$check_num" ] && continue
+-        LAST_COMMENT=$(gh api "repos/$REPO/issues/$check_num/comments?per_page=1&sort=created&direction=desc" --jq '.[0].body' 2>/dev/null || true)
+-        if echo "$LAST_COMMENT" | grep -q "Day $DAY"; then
++        LAST_COMMENT=$(newest_issue_comment "$check_num")
++        if comment_is_from_day "$LAST_COMMENT" "$DAY"; then
+             SKIP_COUNT=$((SKIP_COUNT + 1))
+             ALREADY_RESPONDED="${ALREADY_RESPONDED} #${check_num}"
+         fi
+@@ -4647,8 +4660,8 @@ RESPONDEOF
+         COMMENTS_POSTED=0
+         while IFS= read -r check_issue_num; do
+             [ -z "$check_issue_num" ] && continue
+-            LAST_COMMENT=$(gh api "repos/$REPO/issues/$check_issue_num/comments?per_page=1&sort=created&direction=desc" --jq '.[0].body' 2>/dev/null || true)
+-            if echo "$LAST_COMMENT" | grep -q "Day $DAY"; then
++            LAST_COMMENT=$(newest_issue_comment "$check_issue_num")
++            if comment_is_from_day "$LAST_COMMENT" "$DAY"; then
+                 COMMENTS_POSTED=$((COMMENTS_POSTED + 1))
+             fi
+         done < <(echo "$ALL_ISSUES" | grep -oE '### Issue #[0-9]+' | grep -oE '[0-9]+')
+diff --git a/tests/harness_logic.sh b/tests/harness_logic.sh
+index 2fe77c746..dc5df82fa 100755
+--- a/tests/harness_logic.sh
++++ b/tests/harness_logic.sh
+@@ -3009,5 +3009,32 @@ for s in social dream skill_evolve daily_diary; do
+         "$(yes_calls "$ROOT/scripts/$s.sh")" "1 1"
+ done
+ 
++# #1408: Step 7's "already responded today" reads took the OLDEST comment (the
++# per-issue comments endpoint ignores sort/direction) and matched "Day $DAY" as a
++# substring (Day 30 hit "Day 300"). Both reads now go through two helpers; run the
++# real helpers from evolve.sh against a gh stub that applies their own --jq to a
++# fixture, so a jq that picks the wrong end fails here.
++check "#1408: no gh call in evolve.sh asks the per-issue comments endpoint for direction=desc" \
++    "$(grep -v '^ *#' "$SCRIPT" | grep -cE 'issues/[^ ]*/comments\?[^ ]*direction=desc')" "0"
++check "#1408: both already-commented reads use the shared helpers" \
++    "$(grep -cE '=\$\(newest_issue_comment "\$check(_issue)?_num"\)$' "$SCRIPT") $(grep -cE 'if comment_is_from_day "\$LAST_COMMENT" "\$DAY"; then$' "$SCRIPT")" "2 2"
++rc_case() { # $1 = comments JSON (or FAIL), $2 = day; prints match/miss
++    ( REPO=o/r
++      eval "$(awk '/^newest_issue_comment\(\) \{/,/^}/' "$SCRIPT")"
++      eval "$(awk '/^comment_is_from_day\(\) \{/,/^}/' "$SCRIPT")"
++      gh() { [ "$RC_JSON" = FAIL ] && return 1
++             local q=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && q="$2"; shift; done
++             printf '%s' "$RC_JSON" | jq -r "$q"; }
++      RC_JSON="$1"
++      c=$(newest_issue_comment 1408)
++      if comment_is_from_day "$c" "$2"; then echo match; else echo miss; fi ) 2>&1
++}
++check "#1408: newest comment is ours today → skip; oldest ours but someone replied after → do not skip" \
++    "$(rc_case '{"comments":[{"body":"old"},{"body":"🐙 **Day 306**\n\nfixed"}]}' 306) $(rc_case '{"comments":[{"body":"🐙 **Day 306**\n\nfixed"},{"body":"thanks, but it still fails"}]}' 306)" "match miss"
++check "#1408: no comments, a failing gh, and a comment from another day are all a miss" \
++    "$(rc_case '{"comments":[]}' 306) $(rc_case FAIL 306) $(rc_case '{"comments":[{"body":"🐙 **Day 305**"}]}' 306)" "miss miss miss"
++check "#1408: the day match is word-bounded (Day 30 misses Day 300; Day 30 text matches)" \
++    "$(rc_case '{"comments":[{"body":"🐙 **Day 300**"}]}' 30) $(rc_case '{"comments":[{"body":"Day 30 notes"}]}' 30) $(rc_case '{"comments":[{"body":"🐙 **Day 30**"}]}' 30)" "miss match match"
++
+ printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+ [ "$FAIL" -eq 0 ]
