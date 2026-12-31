@@ -90,13 +90,25 @@ const PREFIX_WORDS: &[&str] = &["time", "nohup"];
 /// step rarely re-sends the same line: Day 305's live runs wrapped
 /// `./eval.sh` in `time ... && cat result.txt` first and
 /// `cp ... && ./eval.sh > out; diff ...` second.
-pub(crate) fn work_units(command: &str) -> Vec<String> {
+///
+/// A working step whose words hold a shell expansion (`$q`, `${x}`, `$(…)`,
+/// backticks, `$((…))`) is not a unit, and `expanded` is set: its text is the
+/// same whatever the expansion yields, so two loops over different lists read
+/// as one step (Day 306's own `for q in …; do curl "…?q=$q"; done`). Such a
+/// line is counted under its exact key only, where the identical text re-sent
+/// is the identical work.
+pub(crate) fn work_units(command: &str) -> Steps {
+    let mut steps = Steps::default();
     let Ok(units) = crate::bash_parse::extract_simple_commands(command) else {
-        return Vec::new();
+        return steps;
     };
-    let mut out: Vec<String> = Vec::new();
+    let out = &mut steps.units;
     for unit in units {
         if crate::tool_wrappers::read_guard_refusal(&unit).is_none() {
+            continue;
+        }
+        if crate::bash_parse::has_expansion(&unit) {
+            steps.expanded = true;
             continue;
         }
         let mut words: Vec<&str> = unit.split_whitespace().collect();
@@ -108,7 +120,16 @@ pub(crate) fn work_units(command: &str) -> Vec<String> {
             out.push(key);
         }
     }
-    out
+    steps
+}
+
+/// What [`work_units`] read from one command line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Steps {
+    /// The step keys, once each, in line order.
+    pub(crate) units: Vec<String>,
+    /// A working step held a shell expansion and was left out.
+    pub(crate) expanded: bool,
 }
 
 /// `unit`, cut to [`UNIT_SHOWN_CHARS`] on a char boundary.
@@ -190,10 +211,14 @@ fn bump(map: &mut HashMap<String, Tally>, key: String, runs: u32, secs: f64) {
 impl Ledger {
     fn add(&mut self, key: &str, runs: u32, secs: f64) {
         bump(&mut self.lines, key.to_string(), runs, secs);
-        bump(&mut self.line_variants, variant_key(key), runs, secs);
-        let units = work_units(key);
+        let steps = work_units(key);
+        // `for s in 1 2 3` and `for s in 4 5 6` differ only in numbers but
+        // not in work when a step expands them: exact key only.
+        if !steps.expanded {
+            bump(&mut self.line_variants, variant_key(key), runs, secs);
+        }
         let mut variants: Vec<String> = Vec::new();
-        for unit in units {
+        for unit in steps.units {
             let v = variant_key(&unit);
             if !variants.contains(&v) {
                 bump(&mut self.unit_variants, v.clone(), runs, secs);
@@ -223,7 +248,7 @@ impl Ledger {
             return None;
         }
         let floor = group.runs.max(line.runs);
-        let units = work_units(key);
+        let units = work_units(key).units;
         // The unit with the most runs speaks; ties go to the first in the line.
         let mut best: Option<(Tally, Scope, &str)> = None;
         for unit in &units {
@@ -485,16 +510,16 @@ mod tests {
     #[test]
     fn work_units_are_the_steps_that_do_work_without_time_or_redirections() {
         assert_eq!(
-            work_units("cd /w && time ./eval.sh && echo done && cat result.txt"),
+            work_units("cd /w && time ./eval.sh && echo done && cat result.txt").units,
             vec!["./eval.sh"]
         );
         assert_eq!(
-            work_units("cp r.txt /tmp/r1 && ./eval.sh > /tmp/o 2>&1; diff -u /tmp/r1 r.txt"),
+            work_units("cp r.txt /tmp/r1 && ./eval.sh > /tmp/o 2>&1; diff -u /tmp/r1 r.txt").units,
             vec!["cp r.txt /tmp/r1", "./eval.sh"]
         );
-        assert_eq!(work_units("ls -la && cat x"), Vec::<String>::new());
+        assert_eq!(work_units("ls -la && cat x"), Steps::default());
         assert_eq!(
-            work_units("./a.sh; ./a.sh"),
+            work_units("./a.sh; ./a.sh").units,
             vec!["./a.sh"],
             "once per line"
         );
@@ -518,6 +543,54 @@ mod tests {
             "whole payload"
         );
         assert!(note.starts_with("`./eval.sh` has now run 2 times this session, 1 min 20 s in total, counting each command line it was part of"), "{note}");
+    }
+
+    /// Day 306's own assessment session (paths shortened): two loops that
+    /// differ only in the `for` list fetched different pages, but the curl
+    /// step's text is the same because `$q` is unexpanded in it.
+    #[test]
+    fn a_step_holding_an_expansion_is_not_the_same_command_twice() {
+        let mut l = Ledger::default();
+        let step = "curl -sS --max-time 15 \"$B/api/wiki/search?q=$q&scope=agent:$A\"";
+        let first = format!("for q in a b c d; do {step}; done");
+        let second = format!("for q in e f g h; do {step}; done");
+        assert_eq!(l.record_run(&first, 17.0), None);
+        assert_eq!(l.record_run(&second, 17.0), None, "different fetches");
+        // A numeric loop list is not a number variant of the same work either.
+        let mut l = Ledger::default();
+        let num = |list: &str| format!("for s in {list}; do ./train.sh --seed $s; done");
+        assert_eq!(l.record_run(&num("1 2 3"), 20.0), None);
+        assert_eq!(l.record_run(&num("4 5 6"), 20.0), None, "other seeds");
+    }
+
+    #[test]
+    fn which_words_are_expansions() {
+        for (step, expanded) in [
+            ("./eval.sh \"$OUT\"", true),
+            ("./eval.sh ${OUT}", true),
+            ("./eval.sh $(cat seeds)", true),
+            ("./eval.sh `cat seeds`", true),
+            ("./eval.sh --n $((N+1))", true),
+            ("./eval.sh '$OUT'", false),
+            ("./eval.sh --out out.txt", false),
+        ] {
+            let steps = work_units(step);
+            assert_eq!(steps.units.is_empty(), expanded, "{step}: {steps:?}");
+            assert_eq!(steps.expanded, expanded, "{step}: {steps:?}");
+        }
+    }
+
+    /// The near-miss: the identical line sent twice is the identical work
+    /// (same text, same shell variables in one session), so its whole-line
+    /// key still counts it even though its step is not a unit.
+    #[test]
+    fn the_identical_line_with_an_expansion_still_counts_under_its_line_key() {
+        let mut l = Ledger::default();
+        assert_eq!(l.record_run("./eval.sh \"$OUT\"", 20.0), None);
+        assert_eq!(
+            l.record_run("./eval.sh   \"$OUT\"", 20.0),
+            Some(repeat_note(2, 40.0, Scope::Line, ""))
+        );
     }
 
     #[test]

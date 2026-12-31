@@ -35,6 +35,26 @@ pub fn extract_simple_commands(cmd: &str) -> Result<Vec<String>, ParseIssue> {
     collect_nodes(cmd, &["command"])
 }
 
+/// Does `cmd` hold a parameter expansion, command substitution or arithmetic
+/// expansion (`$x`, `${x}`, `$(…)`, backticks, `$((…))`)? Read on the tree,
+/// so a single-quoted `'$x'` is not one. A command with no clean tree counts
+/// as expanded: the caller (the repeat ledger, #1429) reads "yes" as "do not
+/// call two of these the same command", the quiet direction.
+pub(crate) fn has_expansion(cmd: &str) -> bool {
+    let mut found = false;
+    let walked = walk_nodes(
+        cmd,
+        &[
+            "simple_expansion",
+            "expansion",
+            "command_substitution",
+            "arithmetic_expansion",
+        ],
+        &mut |_, _| found = true,
+    );
+    found || walked.is_err()
+}
+
 /// [`extract_simple_commands`] for the /read allowlist (#1444): tree-sitter-bash
 /// reads `time (a; b)` (bash's `time` keyword before a subshell) as a command
 /// `time` whose argument is a `subshell` node, so the command's own text would
