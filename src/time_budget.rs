@@ -283,6 +283,204 @@ impl RunHooks for TimeBudgetHooks {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Session clock: the no-budget case (#1429, Day 306)
+// ---------------------------------------------------------------------------
+
+/// The env var that overrides the session-clock thresholds: comma-separated
+/// seconds (`20` or `300,600`), or `0` / `off` to turn the clock off.
+pub(crate) const CLOCK_ENV: &str = "YOYO_SESSION_CLOCK_SECS";
+
+/// Default thresholds, in seconds since the run started: 5, 10, 20, 40 and
+/// 80 minutes. Sparse on purpose: each line changes a tool result (cache
+/// cost) and is one more thing for the model to read, so it speaks rarely.
+const CLOCK_DEFAULT_SECS: [u64; 5] = [300, 600, 1200, 2400, 4800];
+
+/// The thresholds `raw` (the env var's value, if set) asks for: the
+/// defaults when unset, empty (the clock is off) for `0` or `off`, sorted
+/// and deduplicated otherwise. An unreadable value is an `Err` naming it.
+pub(crate) fn parse_clock_thresholds(raw: Option<&str>) -> Result<Vec<Duration>, String> {
+    let Some(raw) = raw.map(str::trim) else {
+        return Ok(CLOCK_DEFAULT_SECS.map(Duration::from_secs).to_vec());
+    };
+    if raw.eq_ignore_ascii_case("off") || raw == "0" {
+        return Ok(Vec::new());
+    }
+    let mut secs = Vec::new();
+    for part in raw.split(',') {
+        match part.trim().parse::<u64>() {
+            Ok(n) if n > 0 => secs.push(n),
+            _ => {
+                return Err(format!(
+                    "{CLOCK_ENV}={raw:?}: expected whole seconds above 0, comma-separated, \
+or `off`; using the default thresholds (5, 10, 20, 40, 80 min)"
+                ))
+            }
+        }
+    }
+    secs.sort_unstable();
+    secs.dedup();
+    Ok(secs.into_iter().map(Duration::from_secs).collect())
+}
+
+/// The thresholds from the environment, read once per process; an
+/// unreadable value is reported once on stderr and the defaults are used.
+fn clock_thresholds_from_env() -> Vec<Duration> {
+    static CACHED: OnceLock<Vec<Duration>> = OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            let raw = std::env::var(CLOCK_ENV).ok();
+            parse_clock_thresholds(raw.as_deref()).unwrap_or_else(|e| {
+                eprintln!("yoyo: {e}");
+                CLOCK_DEFAULT_SECS.map(Duration::from_secs).to_vec()
+            })
+        })
+        .clone()
+}
+
+/// The line appended to a tool result at a crossing.
+pub(crate) fn clock_line(elapsed: Duration, in_tools: Duration) -> String {
+    format!(
+        "[session clock] This run has been going {}, {} of it inside tool calls. \
+When everything the request asked for is already in place, the work is done.",
+        human(elapsed),
+        human(in_tools.min(elapsed))
+    )
+}
+
+/// The line due at `elapsed`, given how many thresholds were already
+/// announced; `None` when no new threshold has been crossed. A jump past
+/// several thresholds announces once, at the latest.
+pub(crate) fn clock_notice_for(
+    elapsed: Duration,
+    in_tools: Duration,
+    thresholds: &[Duration],
+    already_sent: usize,
+) -> Option<String> {
+    let n = thresholds.iter().filter(|&&t| elapsed >= t).count();
+    (n > already_sent).then(|| clock_line(elapsed, in_tools))
+}
+
+/// The session clock as an extension: [`Extension::start_run`] gives each
+/// run (one `-p` prompt, one REPL turn) a fresh clock, so a REPL that sat
+/// idle for an hour does not open its next turn with "80 min".
+#[derive(Clone)]
+pub(crate) struct SessionClock {
+    thresholds: Vec<Duration>,
+}
+
+impl SessionClock {
+    /// The extension's name in yoagent's diagnostics.
+    pub(crate) const NAME: &'static str = "session-clock";
+
+    /// The clock, or `None` when a budget is set (its own notices already
+    /// tell the time: never two clocks) or when the thresholds are empty.
+    pub(crate) fn unless_budget(
+        budget: Option<Duration>,
+        thresholds: Vec<Duration>,
+    ) -> Option<Self> {
+        (budget.is_none() && !thresholds.is_empty()).then_some(Self { thresholds })
+    }
+
+    /// [`Self::unless_budget`] for the configured flag and the env var.
+    pub(crate) fn from_env() -> Option<Self> {
+        Self::unless_budget(configured(), clock_thresholds_from_env())
+    }
+
+    fn hooks_at(&self, start: Instant) -> SessionClockHooks {
+        SessionClockHooks {
+            thresholds: Arc::new(self.thresholds.clone()),
+            start,
+            state: Arc::new(std::sync::Mutex::new(ClockState::default())),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl yoagent::extension::Extension for SessionClock {
+    fn name(&self) -> &str {
+        Self::NAME
+    }
+
+    async fn start_run(
+        &self,
+        _run: &yoagent::extension::RunContext<'_>,
+    ) -> Result<Box<dyn RunHooks>, ExtensionError> {
+        Ok(Box::new(self.hooks_at(Instant::now())))
+    }
+}
+
+/// Tool-time accounting: wall time during which at least one tool call was
+/// running, so parallel calls are not counted twice and the sum can never
+/// exceed the run's elapsed time.
+#[derive(Default)]
+struct ClockState {
+    running: usize,
+    busy_since: Option<Instant>,
+    busy: Duration,
+    sent: usize,
+}
+
+#[derive(Clone)]
+struct SessionClockHooks {
+    thresholds: Arc<Vec<Duration>>,
+    start: Instant,
+    state: Arc<std::sync::Mutex<ClockState>>,
+}
+
+impl SessionClockHooks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ClockState> {
+        crate::sync_util::lock_or_recover(&self.state)
+    }
+
+    fn tool_started(&self, now: Instant) {
+        let mut s = self.lock();
+        if s.running == 0 {
+            s.busy_since = Some(now);
+        }
+        s.running += 1;
+    }
+
+    /// Closes one call at `now` and claims the line due then, if any.
+    fn tool_ended(&self, now: Instant) -> Option<String> {
+        let mut s = self.lock();
+        // The call's own time counts: it is still running until this point.
+        let in_tools = s.busy + s.busy_since.map_or(Duration::ZERO, |b| now - b);
+        if s.running > 0 {
+            s.running -= 1;
+            if s.running == 0 {
+                s.busy = in_tools;
+                s.busy_since = None;
+            }
+        }
+        let elapsed = now.saturating_duration_since(self.start);
+        let note = clock_notice_for(elapsed, in_tools, &self.thresholds, s.sent)?;
+        s.sent = self.thresholds.iter().filter(|&&t| elapsed >= t).count();
+        Some(note)
+    }
+}
+
+#[async_trait::async_trait]
+impl RunHooks for SessionClockHooks {
+    async fn before_tool(&self, _call: &ToolCallRequest<'_>) -> yoagent::types::ToolDecision {
+        self.tool_started(Instant::now());
+        yoagent::types::ToolDecision::Allow
+    }
+
+    async fn after_tool(
+        &self,
+        _call: &ToolCallRequest<'_>,
+        output: &mut ToolOutput,
+    ) -> Result<(), ExtensionError> {
+        if let Some(note) = self.tool_ended(Instant::now()) {
+            output.result.content.push(Content::Text {
+                text: format!("\n\n{note}"),
+            });
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,5 +621,136 @@ mod tests {
         let clone = h.clone();
         assert!(h.take_due_notice().unwrap().contains("Half"));
         assert_eq!(clone.take_due_notice(), None, "the clone shares the count");
+    }
+
+    // --- session clock (#1429, Day 306) ---
+
+    fn mins(n: u64) -> Duration {
+        secs(n * 60)
+    }
+
+    fn defaults() -> Vec<Duration> {
+        parse_clock_thresholds(None).unwrap()
+    }
+
+    #[test]
+    fn clock_thresholds_parse_default_off_list_and_garbage() {
+        assert_eq!(
+            defaults(),
+            vec![mins(5), mins(10), mins(20), mins(40), mins(80)]
+        );
+        assert_eq!(parse_clock_thresholds(Some("off")).unwrap(), vec![]);
+        assert_eq!(parse_clock_thresholds(Some(" OFF ")).unwrap(), vec![]);
+        assert_eq!(parse_clock_thresholds(Some("0")).unwrap(), vec![]);
+        assert_eq!(
+            parse_clock_thresholds(Some("600, 20,600")).unwrap(),
+            vec![secs(20), secs(600)]
+        );
+        for bad in ["", "5m", "20,x", "-3", "20,0"] {
+            let e = parse_clock_thresholds(Some(bad)).unwrap_err();
+            assert!(e.contains(CLOCK_ENV), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn no_clock_line_before_the_first_threshold() {
+        assert_eq!(clock_notice_for(secs(0), secs(0), &defaults(), 0), None);
+        assert_eq!(clock_notice_for(secs(299), secs(200), &defaults(), 0), None);
+    }
+
+    #[test]
+    fn the_clock_line_reads_the_time_and_the_end_of_work_sentence() {
+        assert_eq!(
+            clock_line(mins(10), secs(520)),
+            "[session clock] This run has been going 10m, 8m 40s of it inside tool calls. \
+When everything the request asked for is already in place, the work is done."
+        );
+        // Tool time is never shown above elapsed.
+        assert!(clock_line(mins(5), mins(9)).contains("going 5m, 5m of it"));
+    }
+
+    #[test]
+    fn a_disabled_or_budgeted_clock_is_not_installed() {
+        let off = parse_clock_thresholds(Some("off")).unwrap();
+        assert!(SessionClock::unless_budget(None, off).is_none());
+        assert!(SessionClock::unless_budget(Some(mins(30)), defaults()).is_none());
+        assert!(SessionClock::unless_budget(None, defaults()).is_some());
+    }
+
+    fn text_of(out: &ToolOutput) -> String {
+        out.result
+            .content
+            .iter()
+            .filter_map(|c| match c {
+                Content::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn tool_result(hooks: &SessionClockHooks, text: &str) -> String {
+        let args = serde_json::json!({"command": "true"});
+        let req = ToolCallRequest::new("c", "bash", &args);
+        let mut out = ToolOutput::new(
+            yoagent::types::ToolResult {
+                content: vec![Content::Text { text: text.into() }],
+                details: serde_json::Value::Null,
+            },
+            false,
+        );
+        hooks.after_tool(&req, &mut out).await.expect("advisory");
+        text_of(&out)
+    }
+
+    #[tokio::test]
+    async fn the_hook_appends_one_line_per_threshold_to_the_tool_result() {
+        let clock = SessionClock::unless_budget(None, defaults()).unwrap();
+        let t0 = Instant::now();
+
+        // Before 5 min: untouched.
+        let h = clock.hooks_at(t0 - mins(4));
+        assert_eq!(tool_result(&h, "ok").await, "ok");
+
+        // Run started 6 min ago; the hook sees the crossing once.
+        let h = clock.hooks_at(t0 - mins(6));
+        let first = tool_result(&h, "ok").await;
+        assert!(
+            first.starts_with("ok\n\n[session clock] This run has been going 6m"),
+            "{first}"
+        );
+        assert_eq!(tool_result(&h, "ok").await, "ok", "5 min never twice");
+        assert_eq!(tool_result(&h.clone(), "ok").await, "ok", "clones share it");
+    }
+
+    #[test]
+    fn one_long_call_across_two_thresholds_prints_one_line_with_its_time() {
+        let clock = SessionClock::unless_budget(None, defaults()).unwrap();
+        let start = Instant::now();
+        let h = clock.hooks_at(start);
+        // A call from 1 min to 11 min crosses 5 and 10 min: one line.
+        h.tool_started(start + mins(1));
+        let line = h.tool_ended(start + mins(11)).expect("crossed");
+        assert!(
+            line.contains("going 11m, 10m of it inside tool calls"),
+            "{line}"
+        );
+        h.tool_started(start + mins(12));
+        assert_eq!(h.tool_ended(start + mins(13)), None, "10 min already said");
+        // Then at 20 min: the next line, with the tool sum still <= elapsed.
+        h.tool_started(start + mins(19));
+        let line = h.tool_ended(start + mins(21)).expect("20 min");
+        assert!(line.contains("going 21m, 13m of it"), "{line}");
+    }
+
+    #[test]
+    fn parallel_calls_count_their_overlap_once() {
+        let clock = SessionClock::unless_budget(None, vec![secs(60)]).unwrap();
+        let start = Instant::now();
+        let h = clock.hooks_at(start);
+        h.tool_started(start);
+        h.tool_started(start + secs(10));
+        assert_eq!(h.tool_ended(start + secs(30)), None);
+        let line = h.tool_ended(start + secs(70)).expect("crossed 60s");
+        assert!(line.contains("going 1m 10s, 1m 10s of it"), "{line}");
     }
 }

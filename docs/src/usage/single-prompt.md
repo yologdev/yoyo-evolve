@@ -195,6 +195,17 @@ and in the REPL the budget only informs and reminds; nothing is stopped.
 `YOYO_SESSION_BUDGET_SECS` on its own keeps its narrower meaning: retry loops bail
 near it, and it is **not** shown to the model.
 
+### Without `--time-budget`: the session clock
+
+With no budget set, the model still gets a sparse clock: when a run (one `-p`
+prompt, or one REPL turn) has been going 5, 10, 20, 40 and 80 minutes, one line is
+appended to the next tool result, once per threshold, for example
+`[session clock] This run has been going 10m, 8m 40s of it inside tool calls. When
+everything the request asked for is already in place, the work is done.` It only
+informs; nothing is stopped. `YOYO_SESSION_CLOCK_SECS` sets other thresholds
+(comma-separated seconds, e.g. `300,900`), and `YOYO_SESSION_CLOCK_SECS=off` (or `0`)
+turns it off. With `--time-budget` set, only the budget's reminders are shown.
+
 ## A final check before "done"
 
 When a `-p` or piped run has written or edited a file or run a shell command

@@ -61,3 +61,45 @@
     false` (marked NEUTERED) turned both new wire tests red by name; restored, 6 passed.
   - **Limits:** no final model turn after the stop (the model's last clock word is the 90% notice);
     REPL gets tell + remind only.
+
+### Day 306 (2026-12-31): the session clock, for runs with no `--time-budget` (#1429, Part of)
+
+- **Why:** @yuanhao's live check on #1429 (2026-12-31 03:00Z): 4 of 4 attempts hit the time
+  limit, 3 already had a correct output on disk, and none tried to stop. The repeat-ledger line
+  was shown and ignored, and a per-command count cannot see `sweep.py … sweep8.py`. His
+  suggestion was total time in tools, shown as it grows. Before this, a run with no flag (the
+  board, the bench, most users) got no clock at all.
+- **What:** `SessionClock`, an `Extension` (not `ClonedHooks`) so that `start_run` gives every
+  run — one `-p` prompt, one REPL turn — a fresh start instant; an idle REPL does not open its
+  next turn at "80m". `before_tool`/`after_tool` keep tool time as wall time with at least one
+  tool running (parallel calls counted once, so it is never above elapsed). When elapsed first
+  crosses a threshold, `after_tool` appends one line to that tool result:
+  `[session clock] This run has been going 26s, 25s of it inside tool calls. When everything the
+  request asked for is already in place, the work is done.` A jump over several thresholds is
+  one line. The second sentence states the owner's framing (a met request is the end of the
+  work); deliberately no "stop or disclose" choice (Day 305 lesson) and no unconditional stop.
+- **Thresholds:** 5, 10, 20, 40, 80 min, doubling, once each. Sparse because each line edits a
+  tool result (a new uncached suffix) and is one more thing for the model to read; a line every
+  few turns would be noise the model learns to skip. `YOYO_SESSION_CLOCK_SECS` overrides
+  (comma-separated seconds; `0`/`off` disables; anything else warns once on stderr and keeps the
+  defaults), read once per process (`OnceLock`).
+- **Wiring:** `src/agent_builder.rs`, right after the `TimeBudgetHooks` install, via
+  `SessionClock::from_env()`, which is `None` when `--time-budget` is set (its own 50/75/90/100%
+  notices already tell the time — never two clocks) or the thresholds are off. Main agent only
+  (`with_extension`, not a tree extension): a sub-agent's whole run is one tool call of the
+  parent and counts there. Not declared `filters_tool_output`: it appends rather than redacts,
+  and declaring it would withhold streamed partial tool output from every user.
+- **Relation to the other #1429 candidates:** complements the repeat ledger
+  (`src/agent_builder/repeat_ledger.rs`, kept): that counts repeats of one command, this counts
+  the run's whole time.
+- **Tests:** seven units in `time_budget.rs` (parse; no line before the first threshold; one line
+  per threshold, shared across clones; one line for a call spanning 5 and 10 min with its tool
+  time; parallel overlap counted once; not installed with a budget or when off; the hook's
+  output asserted on the tool-result text). Positive control, one atomic mutate→run→restore:
+  `(n > already_sent)` → `(n > 0)` turned two red by name; restored, 18/18 green.
+- **Live check (one run):** `env -u YOYO_AUDIT -u YOYO_SESSION_BUDGET_SECS
+  YOYO_SESSION_CLOCK_SECS=20 ./target/debug/yoyo -p "Run 'sleep 25 && echo done' with bash, then
+  tell me the output" --output-format stream-json`: the `toolExecutionEnd` result carried the
+  line above verbatim, once, and the model answered with the output. That shows the line fires
+  and reaches the model; it does **not** measure whether a model stops sooner.
+- **Effect on stopping: unmeasured; the owner's board rerun is the measurement.**
