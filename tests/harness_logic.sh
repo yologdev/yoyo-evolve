@@ -3009,5 +3009,32 @@ for s in social dream skill_evolve daily_diary; do
         "$(yes_calls "$ROOT/scripts/$s.sh")" "1 1"
 done
 
+# #1408: Step 7's "already responded today" reads took the OLDEST comment (the
+# per-issue comments endpoint ignores sort/direction) and matched "Day $DAY" as a
+# substring (Day 30 hit "Day 300"). Both reads now go through two helpers; run the
+# real helpers from evolve.sh against a gh stub that applies their own --jq to a
+# fixture, so a jq that picks the wrong end fails here.
+check "#1408: no gh call in evolve.sh asks the per-issue comments endpoint for direction=desc" \
+    "$(grep -v '^ *#' "$SCRIPT" | grep -cE 'issues/[^ ]*/comments\?[^ ]*direction=desc')" "0"
+check "#1408: both already-commented reads use the shared helpers" \
+    "$(grep -cE '=\$\(newest_issue_comment "\$check(_issue)?_num"\)$' "$SCRIPT") $(grep -cE 'if comment_is_from_day "\$LAST_COMMENT" "\$DAY"; then$' "$SCRIPT")" "2 2"
+rc_case() { # $1 = comments JSON (or FAIL), $2 = day; prints match/miss
+    ( REPO=o/r
+      eval "$(awk '/^newest_issue_comment\(\) \{/,/^}/' "$SCRIPT")"
+      eval "$(awk '/^comment_is_from_day\(\) \{/,/^}/' "$SCRIPT")"
+      gh() { [ "$RC_JSON" = FAIL ] && return 1
+             local q=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && q="$2"; shift; done
+             printf '%s' "$RC_JSON" | jq -r "$q"; }
+      RC_JSON="$1"
+      c=$(newest_issue_comment 1408)
+      if comment_is_from_day "$c" "$2"; then echo match; else echo miss; fi ) 2>&1
+}
+check "#1408: newest comment is ours today → skip; oldest ours but someone replied after → do not skip" \
+    "$(rc_case '{"comments":[{"body":"old"},{"body":"🐙 **Day 306**\n\nfixed"}]}' 306) $(rc_case '{"comments":[{"body":"🐙 **Day 306**\n\nfixed"},{"body":"thanks, but it still fails"}]}' 306)" "match miss"
+check "#1408: no comments, a failing gh, and a comment from another day are all a miss" \
+    "$(rc_case '{"comments":[]}' 306) $(rc_case FAIL 306) $(rc_case '{"comments":[{"body":"🐙 **Day 305**"}]}' 306)" "miss miss miss"
+check "#1408: the day match is word-bounded (Day 30 misses Day 300; Day 30 text matches)" \
+    "$(rc_case '{"comments":[{"body":"🐙 **Day 300**"}]}' 30) $(rc_case '{"comments":[{"body":"Day 30 notes"}]}' 30) $(rc_case '{"comments":[{"body":"🐙 **Day 30**"}]}' 30)" "miss match match"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

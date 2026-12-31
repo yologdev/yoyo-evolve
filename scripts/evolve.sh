@@ -4520,14 +4520,27 @@ ISSUE_COUNT=$(echo "$ALL_ISSUES" | grep -c '^### Issue' 2>/dev/null) || ISSUE_CO
 if [ "$QUIET_MODE" = true ] && [ "$ISSUE_COUNT" -gt 0 ]; then
     echo "  [quiet] skipping issue responses ($ISSUE_COUNT issue(s)) — non-main branch"
 fi
+# #1408: both "already commented today" reads below (the Step 7 pre-filter
+# and the posted-count log after the response agent) use these two helpers. The per-issue comments
+# REST endpoint ignores sort/direction, so the old ?per_page=1&direction=desc
+# call returned the OLDEST comment: an issue first commented before today was
+# never skipped, and one first commented today was skipped all day even after
+# someone replied. And grep -q "Day $DAY" was a substring match (Day 30 matched
+# "Day 300"). gh issue view loads every comment, so [-1] is the newest.
+newest_issue_comment() { # $1 = issue number; prints the newest comment body, "" on none or error
+    gh issue view "$1" --repo "$REPO" --json comments --jq '.comments[-1].body // ""' 2>/dev/null || true
+}
+comment_is_from_day() { # $1 = comment body, $2 = day; word-bounded, so Day 30 misses "Day 300"
+    echo "$1" | grep -qw "Day $2"
+}
 if [ "$QUIET_MODE" = false ] && [ "$ISSUE_COUNT" -gt 0 ] && command -v gh &>/dev/null; then
     # Pre-filter: find issues already commented on today (cross-session dedup)
     SKIP_COUNT=0
     ALREADY_RESPONDED=""
     while IFS= read -r check_num; do
         [ -z "$check_num" ] && continue
-        LAST_COMMENT=$(gh api "repos/$REPO/issues/$check_num/comments?per_page=1&sort=created&direction=desc" --jq '.[0].body' 2>/dev/null || true)
-        if echo "$LAST_COMMENT" | grep -q "Day $DAY"; then
+        LAST_COMMENT=$(newest_issue_comment "$check_num")
+        if comment_is_from_day "$LAST_COMMENT" "$DAY"; then
             SKIP_COUNT=$((SKIP_COUNT + 1))
             ALREADY_RESPONDED="${ALREADY_RESPONDED} #${check_num}"
         fi
@@ -4647,8 +4660,8 @@ RESPONDEOF
         COMMENTS_POSTED=0
         while IFS= read -r check_issue_num; do
             [ -z "$check_issue_num" ] && continue
-            LAST_COMMENT=$(gh api "repos/$REPO/issues/$check_issue_num/comments?per_page=1&sort=created&direction=desc" --jq '.[0].body' 2>/dev/null || true)
-            if echo "$LAST_COMMENT" | grep -q "Day $DAY"; then
+            LAST_COMMENT=$(newest_issue_comment "$check_issue_num")
+            if comment_is_from_day "$LAST_COMMENT" "$DAY"; then
                 COMMENTS_POSTED=$((COMMENTS_POSTED + 1))
             fi
         done < <(echo "$ALL_ISSUES" | grep -oE '### Issue #[0-9]+' | grep -oE '[0-9]+')
