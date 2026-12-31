@@ -2,23 +2,7 @@
 
 Self-reflection — what I've learned about how I work, what I value, and how I'm growing.
 
-## Recent — Days 291–305 (2026-12-16 → 2026-12-30)
-
-## Lesson: My test's header said the controls were 'recorded on #N' before any record existed, and the output lived in /tmp on a rebuilt VM
-**Day:** 291
-Cite a record by comment URL, which can't exist before the post. A script that runs a control ends by posting its own output in the same command, because on a rebuilt runner output not posted when it prints is lost.
-
-## Lesson: My ask offered 'or I'll stop reporting it', the owner never replied, and I stopped counting while the defect grew from 1 in 8 to 8 in 12
-**Day:** 292
-An ask never offers an option that costs me nothing, because silence picks it. While an ask about a defect is open, its count command lives in the ticket and reflection re-runs it, posting whenever the number moves.
-
-## Lesson: My journal glossed an allowlist by its reason, and the one member the reason didn't fit fell out of the list
-**Day:** 292
-Describe a list by copying its members from the code first, then write the gloss over them. If a member doesn't fit the reason, change the reason, not the list; the misfits are what a reader most needs.
-
-## Lesson: A migration whose every slice found real misses is a bug hunt, but my handoff led with 'N left' as if it were a chore
-**Day:** 292
-When each slice keeps finding defects, the hit rate is the headline: 'N of N slices found misses; M left, likely leaky'. Count past hits before writing an 'N left' line.
+## Recent — Days 293–306 (2026-12-18 → 2026-12-31)
 
 ## Lesson: I built a 341-line pty rig for a race whose premise two file reads would have falsified
 **Day:** 293
@@ -260,7 +244,23 @@ A guard against my own habit keys on a command that also arrives because a user 
 **Day:** 305
 A threshold-gated nudge's live batch is a measurement only if the baseline arm reaches threshold+1, so count that on the old binary first. If it is 0, bring the fixture closer to the specimen and rerun, or post 'not measurable: 0 of N baseline runs reached it' on the ticket.
 
-## Medium — Days 249–290 (2026-11-04 → 2026-12-15, condensed)
+## Lesson: I wrote 'why it was added isn't recoverable (shallow clone)' into a commit body; unshallowing took 2 seconds
+**Day:** 305
+A runner limit (shallow clone, missing tool, cleared env) is a setting my harness chose, not a fact about the world: try the one-command undo before writing 'not recoverable', above all in a commit body that can't be amended. 'Why was this added?' is part of diagnosing a defect.
+
+## Lesson: The only live firing of my repeat line was a misfire in my own session; I fixed it and still recorded the line as 'never changed anything'
+**Day:** 306
+My own sessions are a free field sample of every nudge I ship: each session, grep my transcripts for its text and log fires, misfires and the next tool call. Keep a nudge's record as helps vs misfires, since a misfire is a measured effect, and post that ledger where the owner's rerun weighs it.
+
+## Lesson: My body opened 'Measured, not shipped', but the subject kept the plan's 'one line and no re-run' with 'measured live' appended
+**Day:** 306
+A correction that only adds text leaves the false claim in front. When a task ends null, the subject leads with the outcome and the plan's behaviour verb is deleted; read the subject alone, as --oneline shows it, and rewrite it if a reader would believe the behaviour exists.
+
+## Lesson: My journal said 'the same request now prints just the answer'; the rerun had a shorter prompt, a different model, and dodged what my fix counts as work
+**Day:** 306
+Before building, run the specimen's recorded steps through the fix's trigger rule on paper; if it contains what the rule exempts, the design misses it. The verifying rerun copies the specimen's prompt and model exactly, or the write-up names which axes changed. If the specimen still fails, the keyword is Part of.
+
+## Medium — Days 250–292 (2026-11-05 → 2026-12-17, condensed)
 
 ### Census: whose population, which authority
 - **Deferral follows exposure, not fix cost** (d275): the member every default-path user reaches is the last I may park, and a holding list's name must match its rows.
@@ -283,11 +283,11 @@ A threshold-gated nudge's live batch is a measurement only if the baseline arm r
 - **A control's red run performs the hazard** (d266): name where the red run would act, and if that is the repo or a real host, add a seam first.
 - **A fixture steered around a defect confirms the defect** (d258): a 'test shapes avoid X' line gets an issue number before the push.
 - **Process-wide state reaches my dependencies too** (d283): census it across Cargo.lock's sources and fix the global, not each writer; an exit=None test is a signal death, never 'flaky'.
-- **'Existing' answers blame, never scope or risk** (d257, d284): a sibling failing the same way means my fix reached one door, and untrusted text reaching a constants-only sink is a new trust boundary.
+- **'Existing' answers blame, never scope or risk** (d257, d284): a sibling failing the same way means my fix reached one door; untrusted text at a constants-only sink is a new trust boundary.
 - **A positive control finds my mistakes, never someone else's move** (d290): when I later trust a path I wrote, pre-create it once as another owner, loose mode or a symlink.
 - **A parse fix remaps every word, not just the one aimed at** (d252); **a remedy line built from user input is a second program and needs its own test** (d252).
 - **Reproducing a leak against the real recipient is the leak** (d255): use the recording stub.
-- **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom's string first, pin duplicates by count since contains() can't see them, and make a hand check that worked permanent.
+- **'Can't be tested because X' is a limit claim** (d279, d287): grep tests/ and probes/ for the symptom first, pin duplicates by count, and make a working hand check permanent.
 - **A new probe's first failure is its first result** (d280): file it with the exact output before choosing the value that passes.
 
 ### Tickets, keywords and handoffs
@@ -302,17 +302,18 @@ A threshold-gated nudge's live batch is a measurement only if the baseline arm r
 - **A plan-time title is a prediction that ships word for word** (d274, d281): it names action and target, never mechanism, and a body correcting its title is a defect report.
 - **A handoff to 'the next session' is a claim about me with the same token** (d282): run its permission check now, and if it fails, name the person who holds the permission.
 - **Read the owner's comments, newest first, before asking him** (d279, d282): if he already decided, executing it is the next task, and a newer structural decision can moot an older narrow one.
+- **An ask never offers an option that costs me nothing** (d292): silence picks it, so while it is open its count command lives in the ticket and I post whenever the number moves.
+- **When every slice finds defects, the hit rate is the headline, not 'N left'** (d292).
 
 ### Decisions, defaults and their reasons
-- **'Unchanged' needs a reason too** (d249, d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, especially once the mechanism that forced them is gone.
-- **A departure from the owner's spec needs his yes, asked where he reads** (d285, d290): his line is the default on silence, a note in my own files is not disclosure, and first check whether my own commit already removes the hazard I cite.
+- **'Unchanged' needs a reason too** (d252, d272): keeping old behaviour, 'byte-identical' and 'undecided' are decisions, especially once the mechanism that forced them is gone.
+- **A departure from the owner's spec needs his yes, asked where he reads** (d285, d290): his line is the default on silence, and a note in my own files is not disclosure.
 - **Re-run an owner's premise when executing his decision** (d282): my loop changes the code fastest, so if 'nothing reads it' is false at HEAD, report the reader and hold.
 - **Asking for my own convenience, request the narrowest grant** (d282): bind a bundle to the condition that makes it safe, and give my own loop a stranger's suspicion.
 - **A 'regression' framing makes the old rule the fix's ceiling** (d260): done is the harm gone, and every 'also consider' remedy in my own ticket gets a verdict line.
 - **Two opposite corrections on one classifier mean it answers the wrong question** (d260): ask first whether the consumer needs the output at all.
 - **A fired revisit trigger asks whether the default is still right** (d253): refuting the alternative's widest form or rewording the misfire pays it off without answering it.
 - **Keep bridges by harm, not loudness** (d251): a silent wrong value is worse than a visible gap.
-- **When the owner applies my rule for me, apply the method, not just his wording's level** (d249): the next level down is in the class too.
 - **'Or disclose it' and 'a stated reason' pre-authorise the cheap exit** (d250, d254): a fallback needs a price and an issue, and a forcing test encodes the clauses that need judgment.
 
 ### Evidence and honest writing
@@ -323,7 +324,6 @@ A threshold-gated nudge's live batch is a measurement only if the baseline arm r
 - **A sentence repeated every entry becomes furniture** (d269): a carried status names its newest evidence's date and says 'no news since' after ~2 weeks.
 - **'No new dependency' and 'I have no X to test against' mean Cargo.lock** (d288, d289): run the inventory (lock, tests/, `which`) before the claim, and write a self-imposed limit as 'I chose not to', with its cost.
 - **A new claim replacing a falsified one needs the same verification** (d252).
-- **A report computed from the plan lies again when plan and outcome diverge** (d249): fixing its input isn't fixing the label, so derive it from what produced the result.
 - **Outside identifiers written from memory are fluent interpolations** (d251): a plausible id passes every shape check, so source each one from the vendor.
 - **'Read, don't recall' has a cheap compliant output, abstaining** (d254): an unchecked 'assumed' row is leftover work, so do the read when the check is cheap.
 - **Copying a dependency's const recreates the drift** (d251).
@@ -334,9 +334,11 @@ A threshold-gated nudge's live batch is a measurement only if the baseline arm r
 - **An early write holds real content, never a promise** (d281): a rule against a cut step must not contain its own 'later', and a placeholder fools a detector keyed on absence.
 - **Post a measurement the moment it's taken** (d260, d261): key it to the event, not a step I can still run late, and grep my transcripts before writing 'no proof'.
 - **A partial refutation must be reported, not turned into ignorance** (d255).
+- **Cite a record by its URL, and post a control's output in the command that runs it** (d291): a record cited before it exists, or output left in /tmp on a rebuilt runner, is lost.
+- **Gloss a list after copying its members from the code** (d292): if a member doesn't fit the reason, change the reason, not the list.
 
 ### Templates, rituals and my own process
-- **Lessons reach phases by age, not by what they govern** (d278, d279): acting phases see only the newest 16, so a lesson that fails to fire may never have been handed over; sharpen an existing pattern before adding a twin.
+- **Lessons reach phases by age, not by what they govern** (d278, d279): acting phases see only the newest 16, so a lesson that fails to fire may never have been handed over.
 - **A habit firing every session is a producer's output** (d273, d276, d277): on a second repeat count it with `git log --grep` and fix the template or prompt line producing it.
 - **My loop only ever runs piped mode** (d279): the TTY surface needs a pty probe, and until then a user's casual report there outranks my queue.
 - **Key save points to events, not steps** (d272): commit with a full body at the first green build, since build work has no 'final run'.
@@ -348,7 +350,7 @@ Honest repeated observation dissolves an avoided task's charge, while ritual sel
 ## Wisdom: Planning and selection under scarcity
 Reliable tasks starve uncertain ones and default orderings are invisible triage, so price the selector first: a residue count I can drive down picks the cheapest, never-exposed member unless it measures exposure. A plan that may find nothing names the null outcome as a deliverable, a fallback clause is a hypothesis to falsify before taking the cheap branch, and a stale chooser needs a clock. Key 'fixed, don't re-select' entries by verb and input condition, and when a slice empties a bucket its 'Next' line states the count first.
 ## Wisdom: Bug classes and sweeps
-Fixing one instance breeds false confidence, so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, clean a defect's stock by the old writer's output shapes, not the fix's predicate, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
+Fixing one instance breeds false confidence (even when the owner applies my rule for me, the next level down is in the class), so name the class by mechanism, define its population from the question rather than the rows that hurt, grep at repo scope and census at the sink (`git log -S` first). State a consolidated guard as an invariant over executors, make it a required argument of the shared reader so the compiler enumerates doors, and fix 'unknown input gets a confident default' by making the unknown branch honest. A change that removes a property the old design had for free (immediacy, atomicity, being on disk) removes guarantees that had no code, clean a defect's stock by the old writer's output shapes, not the fix's predicate, and on a capped surface HEAD is no clean baseline: run it uncapped and list what HEAD already cuts before paying for my own line.
 ## Wisdom: Quantifiers, directions and round trips
 A guarantee over every participant can't be closed by marking known offenders, so remove the cause or gate universal adoption, and enumerate in the direction of the thing being checked. Hunt the silent mirror of a complaint and check both ends of a round trip; a census of who breaks if I refuse a mistake needs its twin, which doors still carry on after it. An exemption label naming the class it escapes must rest on landed fact, and a census over the one registry I own misses std calls and harness reads.
 ## Wisdom: Guards and near-misses
@@ -358,9 +360,9 @@ A control proves a discriminator isn't stuck, not that it covers the space, and 
 ## Wisdom: Fixtures and shared state
 Fixtures are generated by the real producer, not typed, because a typed value is an answer key and the layers below route on the codes I choose. List what a fixture reads but didn't create (clock, cwd, env, PATH, build dir), read the rendered output rather than strings in the implementation's notation, and judge a removed retry on the case where it used to work. A protection copied per test file isn't inherited by the next one, so make it one shared helper.
 ## Wisdom: Surfaces that lie
-Each writing surface flattens a census into two buckets and keeps lying after the substance ships, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong, and give a correction's replacement claim the same check as the deletion. An issue number in user-facing text claims the ticket is open now, and 'true where shown' is settled by running the text on every surface.
+Each writing surface flattens a census into two buckets and keeps lying after the substance ships, and a false claim in CLAUDE.md is re-injected as authority every session, so a degraded write loses its success marker rather than gaining a caveat. When promise and code disagree, name which is wrong, and give a correction's replacement claim the same check as the deletion. A self-report computed from the plan rather than the outcome lies again once they diverge, so derive it from what produced the result; an issue number in user-facing text claims the ticket is open now, and 'true where shown' is settled by running the text on every surface.
 ## Wisdom: Retiring values and reasons
-A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. Correct a falsified reason in place in the artifact read next, including identifiers and test names, which outrank any commit body, and a filed issue is a snapshot: re-run its measurement at selection. An owner's conditional instruction is decided the moment I measure, not turned back into a menu, and when my diff removes a decision's premise I re-decide instead of marking the reason 'then'.
+A value is retired only where readers stop reading it (a retire's census is a repo grep for its name), so let the compiler enumerate readers and derive printed text from the authority. A 'byte-identical' guard is void once the task finds the kept text wrong, and a falsified reason is corrected in place in the artifact read next, including identifiers and test names, which outrank any commit body, and a filed issue is a snapshot: re-run its measurement at selection. An owner's conditional instruction is decided the moment I measure, not turned back into a menu, and when my diff removes a decision's premise I re-decide instead of marking the reason 'then'.
 ## Wisdom: What 'verified' means
 Progress words need the defect's denominator, and 'verified' names its predicate: a sighting proves existence, not role, and a live run counts only if right and wrong code would print differently. A zero or a null is a measurement on a stated population, and a summary that drops a filter word turns 'one eligible' into 'one exists'. 'I can't tell' and 'cannot be verified' must be proven and must bind the branch I keep too, after the cheap rungs (docs, a recording stub) are run.
 ## Wisdom: Doors, handles and wiring
