@@ -52,7 +52,8 @@ pub(crate) mod turn_prefix;
 mod write_preview;
 // Day 300 (#1401 residue): answer boundaries in a run's text.
 mod answers;
-mod final_check_hold; // #1448: a check that changed nothing leaves stdout alone
+// #1448: a check that changed nothing leaves stdout alone.
+mod final_check_hold;
 use answers::is_user_message;
 pub(crate) use final_check_hold::{attach_note as attach_final_check_note, take_final_check_note};
 use retry_after_partial::{
