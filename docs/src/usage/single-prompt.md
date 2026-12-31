@@ -97,7 +97,8 @@ yoyo -p "summarize this repo" --output-format json | jq -r .response
 ```
 
 `response` is the run's final answer. If the run gave an earlier one too (see
-[the final check](#a-final-check-before-done)), it is in `earlier_responses`.
+[the final check](#a-final-check-before-done)), it is in `earlier_responses`. A final
+check that changed nothing is not an answer: its text is in `final_check` instead.
 
 If the run is interrupted with Ctrl+C (SIGINT), yoyo exits with code **130**, writes
 `(interrupted)` to stderr, and leaves whatever text was already streamed on stdout
@@ -237,7 +238,27 @@ answered by reading a log), that answer gets no final check.
 ### Where the second answer goes
 
 A run that gets the check can end with two answers: the one before it and the one
-after. They are never run together:
+after. What happens to the second depends on whether the check changed anything.
+
+**The check changed nothing** (its turn wrote and edited no file and ran no
+shell command the read guard would refuse; reading, searching and `cat` are
+fine). The usual case: the model re-reads and says "everything was already
+checked". That reply is not a second answer, so it stays off stdout:
+
+- plain `-p` and `--print` print only the first answer on stdout; the check's
+  text goes to **stderr**, after a dim `final check: ` prefix, together with
+  the check's own tool lines. `-o <file>` gets the first answer;
+- `--output-format json` keeps the first answer in `response`, has no
+  `earlier_responses`, and puts the check's text in a `final_check` key. That
+  key is present only when this happened.
+
+The price: a check that finds a problem and only *says* so, without fixing
+it, is on stderr (or in `final_check`), not on stdout.
+
+**The check changed something** (it edited a file or ran a command that
+writes, including re-running a program such as `python3 hello.py`, which the
+read guard counts as able to write). Then its text is real work and both
+answers are kept, never run together:
 
 - plain `-p` and `--print` print both, in order, with a blank line between them;
   `-o <file>` gets the same text;
@@ -254,6 +275,9 @@ The same applies to any later prompt that enters the run, such as the
 auto-continue re-prompt (on by default; `auto_continue = false` turns it off):
 `response` is the last answer and the rest are in `earlier_responses`. This is the shape of Claude Code's headless
 `result` / `earlier_results`.
+
+`--output-format stream-json` is an event transcript, not an answer: the
+check's events are on it like every other event, unchanged.
 
 ## An independent review before "done" (opt-in)
 

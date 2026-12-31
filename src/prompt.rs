@@ -52,7 +52,9 @@ pub(crate) mod turn_prefix;
 mod write_preview;
 // Day 300 (#1401 residue): answer boundaries in a run's text.
 mod answers;
-use answers::{is_user_message, note_answer_boundary};
+mod final_check_hold; // #1448: a check that changed nothing leaves stdout alone
+use answers::is_user_message;
+pub(crate) use final_check_hold::{attach_note as attach_final_check_note, take_final_check_note};
 use retry_after_partial::{
     drop_dying_attempt, retry_blocked_by_streamed_partial, RETRY_SKIPPED_AFTER_PARTIAL_NOTE,
 };
@@ -160,7 +162,7 @@ fn write_stream_text(s: &str) {
 /// `print!`/`println!` — but stderr while `--print` / `--output-format json`
 /// reserve stdout for the payload, so a pipe gets only the answer.
 fn write_chrome(s: &str) {
-    if stdout_reserved() {
+    if stdout_reserved() || final_check_hold::chrome_held() {
         let _ = io::stderr().write_all(s.as_bytes());
     } else {
         let s = crate::stream_leading_blank::filter_stdout(s);
@@ -582,6 +584,8 @@ struct PromptEventState {
     /// stay bare; any other start or end ends an open line first, so parallel
     /// calls get one line each instead of `▶ a  ▶ b  ▶ c ✓` plus bare marks.
     last_tool_block: Option<(String, bool)>,
+    /// #1448: the final check's text, held off stdout until it changes something.
+    hold: final_check_hold::CheckHold,
 }
 
 impl PromptEventState {
@@ -614,6 +618,7 @@ impl PromptEventState {
             turn_number: 0,
             had_text: false,
             last_tool_block: None,
+            hold: Default::default(),
         }
     }
 
@@ -891,7 +896,7 @@ impl PromptEventState {
             self.print_batch_summary();
         }
 
-        if !self.in_text {
+        if !self.in_text && !self.hold.holding() {
             write_stream_text("\n");
             self.in_text = true;
             self.had_text = true;
@@ -906,6 +911,9 @@ impl PromptEventState {
             // Inside a think block — nothing to render yet
             io::stdout().flush().ok();
             return;
+        }
+        if self.hold_text(&filtered) {
+            return; // #1448
         }
         // Render and display BEFORE collecting — minimizes time-to-screen.
         // collected_text is only used after the stream ends, so ordering
@@ -929,7 +937,7 @@ impl PromptEventState {
 
         // Flush think block filter — emit any partial non-think text
         let remaining = self.think_filter.flush();
-        if !remaining.is_empty() {
+        if !remaining.is_empty() && !self.hold_text(&remaining) {
             let rendered = self.md_renderer.render_delta(&remaining);
             if !rendered.is_empty() {
                 write_stream_text(&rendered);
@@ -943,6 +951,7 @@ impl PromptEventState {
         if self.batch_count > 0 {
             self.print_batch_summary();
         }
+        self.settle_check_hold(); // #1448: the check ended without a change
 
         for msg in &messages {
             if let AgentMessage::Llm(Message::Assistant {
@@ -1173,6 +1182,7 @@ async fn handle_prompt_events(
                             _ = tokio::signal::ctrl_c() => return interrupt::finish_interrupted_turn(state, &mut gate, agent),
                             _ = crate::time_budget::self_stop(interrupt::is_single_shot()) => return interrupt::finish_interrupted_turn(state, &mut gate, agent),
                         }
+                        state.check_hold_tool_start(&tool_name, &args); // #1448
                         state.handle_tool_execution_start(tool_call_id, tool_name, args, changes);
                     }
                     AgentEvent::ToolExecutionEnd { tool_call_id, is_error, result, tool_name, .. } => {
@@ -1230,7 +1240,7 @@ async fn handle_prompt_events(
                         // Day 300: a follow-up (yoagent's `inject_pending`, e.g. the
                         // final check's `on_stop` continue) starts a new answer.
                         if is_user_message(&message) {
-                            note_answer_boundary(&mut state.answer_starts, &state.collected_text);
+                            state.user_message_entered(&message); // and #1448's hold
                         }
                     }
                     // #989: yoagent 0.24 retries RateLimited/Network INSIDE its
@@ -2084,6 +2094,7 @@ async fn handle_stream_json_events(
     // #1221: SIGTERM/SIGHUP/SIGQUIT or Ctrl+C aborts, then drains to yoagent's `agentEnd`.
     let mut drain = sigterm::Drain::for_stream_json();
     let mut aborted_text = stream_aborted_text::AbortedTextFill::default(); // #1228
+    let mut hold = final_check_hold::CheckHold::default(); // #1448: `-o` gets the first answer
     loop {
         tokio::select! {
             event = rx.recv() => {
@@ -2099,6 +2110,7 @@ async fn handle_stream_json_events(
                         // helper the display path uses — never a second match on
                         // the same tool names.
                         record_tool_arg_writes(tool_name, args, changes);
+                        let _ = hold.on_tool_start(tool_name, args); // #1448
                         // #794 half (a): the other half of the pair — count
                         // every tool call, write-class or not.
                         changes.record_tool_call();
@@ -2166,8 +2178,8 @@ async fn handle_stream_json_events(
                     AgentEvent::MessageStart { message } => {
                         attempt_text_start = collected_text.len();
                         // Day 300: same answer boundary as the text door; read by `-o`.
-                        if is_user_message(message) {
-                            note_answer_boundary(&mut answer_starts, &collected_text);
+                        if is_user_message(message) { // #1448: a diverted check is already on the wire
+                            let _ = hold.on_user_message(message, &mut collected_text, &mut answer_starts, &mut text_since_last_tool);
                         }
                     }
                     // Both attempts already went out on the NDJSON wire, `providerRetry`
@@ -2189,6 +2201,7 @@ async fn handle_stream_json_events(
                     }
                     AgentEvent::AgentEnd { messages, .. } => {
                         incomplete = output_limit::final_incomplete(messages, agent.max_tokens);
+                        let _ = hold.settle(&mut collected_text, &mut answer_starts, &mut text_since_last_tool);
                         // #1026 item 1: the human signal the text path prints,
                         // same wording, stderr only (stdout stays JSON lines).
                         match incomplete {

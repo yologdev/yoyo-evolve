@@ -487,6 +487,8 @@ fn emit_output(
             num_turns,
             &sub_agents,
         );
+        // #1448: a final check that changed nothing rides in its own key.
+        let envelope = prompt::attach_final_check_note(envelope, prompt::take_final_check_note());
         stdout_write::write_str(&format!("{envelope}\n"));
     }
     // `--output` is honored in *every* mode, not just the default one. It and

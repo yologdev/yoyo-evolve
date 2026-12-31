@@ -3049,8 +3049,12 @@ const CHECKED_ANSWER: &str = "I checked everything against the request again: 5 
 
 /// An assistant turn whose only call is `bash` running `command`.
 fn sse_bash_body(command: &str) -> String {
-    let partial =
-        serde_json::to_string(&serde_json::json!({ "command": command }).to_string()).unwrap();
+    sse_tool_body("bash", serde_json::json!({ "command": command }))
+}
+
+/// An assistant turn whose only call is `name` with `input`.
+fn sse_tool_body(name: &str, input: serde_json::Value) -> String {
+    let partial = serde_json::to_string(&input.to_string()).unwrap();
     sse_events(vec![
         (
             "message_start",
@@ -3058,7 +3062,7 @@ fn sse_bash_body(command: &str) -> String {
         ),
         (
             "content_block_start",
-            r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_bash_1","name":"bash","input":{}}}"#.to_string(),
+            format!(r#"{{"type":"content_block_start","index":0,"content_block":{{"type":"tool_use","id":"toolu_bash_1","name":"{name}","input":{{}}}}}}"#),
         ),
         (
             "content_block_delta",
@@ -3090,6 +3094,34 @@ fn run_final_check(extra: &[&str], check_off: bool) -> Run {
 }
 
 fn run_final_check_with(extra: &[&str], check_off: bool, command: &str) -> Run {
+    run_final_check_bodies(
+        extra,
+        check_off,
+        vec![
+            sse_bash_body(command),
+            sse_text_body(FIRST_ANSWER),
+            sse_text_body(CHECKED_ANSWER),
+        ],
+    )
+}
+
+/// #1448: the check turn itself calls `bash` with `check_command`, then
+/// answers. A changing command makes the check real work (its answer stays
+/// on stdout); a read-only one does not.
+fn run_final_check_turn(extra: &[&str], check_command: &str) -> Run {
+    run_final_check_bodies(
+        extra,
+        false,
+        vec![
+            sse_bash_body("touch f"),
+            sse_text_body(FIRST_ANSWER),
+            sse_bash_body(check_command),
+            sse_text_body(CHECKED_ANSWER),
+        ],
+    )
+}
+
+fn run_final_check_bodies(extra: &[&str], check_off: bool, bodies: Vec<String>) -> Run {
     let envs: &[(&str, &str)] = if check_off {
         &[("YOYO_NO_FINAL_CHECK", "1"), ("YOYO_NO_REVIEW", "1")]
     } else {
@@ -3103,11 +3135,7 @@ fn run_final_check_with(extra: &[&str], check_off: bool, command: &str) -> Run {
         &["--max-turns", "6"],
         &args,
         None,
-        vec![
-            sse_bash_body(command),
-            sse_text_body(FIRST_ANSWER),
-            sse_text_body(CHECKED_ANSWER),
-        ],
+        bodies,
         Duration::from_secs(20),
     )
 }
@@ -3142,10 +3170,11 @@ fn json_of(run: &Run) -> serde_json::Value {
     })
 }
 
-/// (a) `response` is the final answer alone; the earlier one is kept, in order,
-/// in `earlier_responses` (Claude Code's `result` / `earlier_results` shape).
+/// (a) #1448: a check that changed nothing (its turn calls no tool) leaves
+/// `response` as the first answer, with no `earlier_responses`; the check's
+/// text rides in its own `final_check` key and on stderr.
 #[test]
-fn json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed() {
+fn json_unchanged_check_keeps_the_first_answer_and_names_the_check() {
     let run = run_final_check(
         &["--output-format", "json", "-p", "find the middle value"],
         false,
@@ -3154,6 +3183,32 @@ fn json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed() {
     assert_eq!(
         run.requests, 3,
         "anti-vacuous: the final check must have run; stderr={}",
+        run.stderr
+    );
+    let v = json_of(&run);
+    assert_eq!(v["response"], FIRST_ANSWER, "json={v}");
+    assert!(v.get("earlier_responses").is_none(), "json={v}");
+    assert_eq!(v["final_check"], CHECKED_ANSWER, "json={v}");
+    assert!(
+        run.stderr
+            .contains(&format!("final check: {CHECKED_ANSWER}")),
+        "stderr={}",
+        run.stderr
+    );
+}
+
+/// (a') A check that changed something: `response` is its answer and the
+/// first one is in `earlier_responses`, as before #1448; no `final_check` key.
+#[test]
+fn json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed() {
+    let run = run_final_check_turn(
+        &["--output-format", "json", "-p", "find the middle value"],
+        "touch g",
+    );
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 4,
+        "anti-vacuous: the check must have run and worked; stderr={}",
         run.stderr
     );
     let v = json_of(&run);
@@ -3166,6 +3221,7 @@ fn json_final_check_response_is_the_last_answer_and_earlier_ones_are_listed() {
         serde_json::json!([FIRST_ANSWER]),
         "earlier answers go in earlier_responses, oldest first; json={v}"
     );
+    assert!(v.get("final_check").is_none(), "json={v}");
 }
 
 /// (b) Near-miss: no final-check pass, one answer, and no `earlier_responses`
@@ -3213,14 +3269,14 @@ fn assert_both_answers_separated(stdout: &str, run: &Run) {
     );
 }
 
-/// (c) `--print`: stdout is both answers, separated by one blank line.
+/// (c) `--print`, check changed something: both answers, one blank line between.
 #[test]
 fn print_mode_final_check_prints_both_answers_separated() {
-    let run = run_final_check(&["--print", "-p", "find the middle value"], false);
+    let run = run_final_check_turn(&["--print", "-p", "find the middle value"], "touch g");
     assert_reached_stub(&run);
     assert_eq!(
-        run.requests, 3,
-        "anti-vacuous: the final check must have run; stderr={}",
+        run.requests, 4,
+        "anti-vacuous: the check must have run and worked; stderr={}",
         run.stderr
     );
     let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
@@ -3233,9 +3289,51 @@ fn print_mode_final_check_prints_both_answers_separated() {
     assert_both_answers_separated(&stdout, &run);
 }
 
-/// (c') plain `-p` streams: both answers once each, separated.
+/// (c') plain `-p` streams, check changed something: both answers once each, separated.
 #[test]
 fn plain_prompt_mode_final_check_streams_both_answers_separated() {
+    let run = run_final_check_turn(&["-p", "find the middle value"], "touch g");
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 4,
+        "anti-vacuous: the check must have run and worked; stderr={}",
+        run.stderr
+    );
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert_both_answers_separated(&stdout, &run);
+    assert!(
+        !run.stderr.contains("final check: "),
+        "stderr={}",
+        run.stderr
+    );
+}
+
+/// #1448: stdout holds the first answer exactly once and not the check's;
+/// stderr holds the check's text behind `final check: `.
+fn assert_one_answer_and_check_on_stderr(run: &Run) {
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert_eq!(
+        occurrences(&stdout, FIRST_ANSWER),
+        1,
+        "stdout={stdout:?} stderr={}",
+        run.stderr
+    );
+    assert_eq!(
+        occurrences(&stdout, CHECKED_ANSWER),
+        0,
+        "the unchanged check's text must not be on stdout: {stdout:?}"
+    );
+    assert!(
+        run.stderr
+            .contains(&format!("final check: {CHECKED_ANSWER}")),
+        "stderr={}",
+        run.stderr
+    );
+}
+
+/// (d) #1448, the specimen's shape: plain `-p`, the check only answers.
+#[test]
+fn plain_prompt_mode_unchanged_check_goes_to_stderr() {
     let run = run_final_check(&["-p", "find the middle value"], false);
     assert_reached_stub(&run);
     assert_eq!(
@@ -3243,6 +3341,69 @@ fn plain_prompt_mode_final_check_streams_both_answers_separated() {
         "anti-vacuous: the final check must have run; stderr={}",
         run.stderr
     );
+    assert_one_answer_and_check_on_stderr(&run);
+}
+
+/// (d') `--print`: stdout is exactly the first answer.
+#[test]
+fn print_mode_unchanged_check_goes_to_stderr() {
+    let run = run_final_check(&["--print", "-p", "find the middle value"], false);
+    assert_reached_stub(&run);
+    assert_eq!(run.requests, 3, "stderr={}", run.stderr);
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert_eq!(
+        stdout.trim_end_matches('\n'),
+        FIRST_ANSWER,
+        "stderr={}",
+        run.stderr
+    );
+    assert_one_answer_and_check_on_stderr(&run);
+}
+
+/// (e) #1448: a check whose only tool call is read-only (`cat f`) changed
+/// nothing either; its `▶ $ cat f` line goes to stderr with its text.
+#[test]
+fn plain_prompt_mode_read_only_check_goes_to_stderr() {
+    let run = run_final_check_turn(&["-p", "find the middle value"], "cat f");
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 4,
+        "anti-vacuous: the check must have called its tool; stderr={}",
+        run.stderr
+    );
+    assert_one_answer_and_check_on_stderr(&run);
+    let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
+    assert!(!stdout.contains("cat f"), "stdout={stdout:?}");
+}
+
+/// (f) #1448: a check turn that calls `edit_file` changed the work, so its
+/// answer stays on stdout after the first one, and nothing goes to stderr.
+#[test]
+fn plain_prompt_mode_check_that_edits_keeps_its_answer_on_stdout() {
+    let run = run_final_check_bodies(
+        &["-p", "find the middle value"],
+        false,
+        vec![
+            sse_bash_body("printf a > f"),
+            sse_text_body(FIRST_ANSWER),
+            sse_tool_body(
+                "edit_file",
+                serde_json::json!({ "path": "f", "old_text": "a", "new_text": "b" }),
+            ),
+            sse_text_body(CHECKED_ANSWER),
+        ],
+    );
+    assert_reached_stub(&run);
+    assert_eq!(
+        run.requests, 4,
+        "anti-vacuous: the check must have run and edited; stderr={}",
+        run.stderr
+    );
     let stdout = String::from_utf8(run.stdout.clone()).expect("utf-8 stdout");
     assert_both_answers_separated(&stdout, &run);
+    assert!(
+        !run.stderr.contains("final check: "),
+        "stderr={}",
+        run.stderr
+    );
 }

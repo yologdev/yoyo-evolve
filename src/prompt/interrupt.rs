@@ -171,6 +171,7 @@ pub(super) fn finish_interrupted_turn(
     if state.in_text {
         super::write_stream_text("\n");
     }
+    state.settle_check_hold(); // #1448: a cut-short check changed nothing yet
     let _ = std::io::stdout().flush();
     // #993: single-shot runs get a stderr note; REPL bytes unchanged.
     INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);

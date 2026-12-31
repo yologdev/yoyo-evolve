@@ -87,12 +87,34 @@ pub(crate) fn did_real_work(messages: &[AgentMessage]) -> bool {
         AgentMessage::Llm(Message::Assistant { content, .. }) => content.iter().any(|c| match c {
             Content::ToolCall {
                 name, arguments, ..
-            } if name == "bash" => bash_call_is_work(arguments),
-            Content::ToolCall { name, .. } => WORK_TOOLS.contains(&name.as_str()),
+            } => is_work_call(name, arguments),
             _ => false,
         }),
         _ => false,
     })
+}
+
+/// One tool call's verdict: does it change the work? The single rule behind
+/// [`did_real_work`] and the `-p` output hold (`prompt/final_check_hold.rs`,
+/// #1448), so "worth a check" and "the check changed something" cannot drift.
+pub(crate) fn is_work_call(name: &str, arguments: &serde_json::Value) -> bool {
+    if name == "bash" {
+        return bash_call_is_work(arguments);
+    }
+    WORK_TOOLS.contains(&name)
+}
+
+/// Is this the user-role message yoagent appends for this extension's
+/// `Continue` (`[Extension message: final-check] …`, one line per extension)?
+/// Read by the `-p` output hold (#1448) to know the check has started.
+pub(crate) fn is_check_message(message: &AgentMessage) -> bool {
+    let marker = format!("{EXTENSION_MESSAGE_PREFIX}{EXTENSION_NAME}] ");
+    match message {
+        AgentMessage::Llm(Message::User { content, .. }) => content.iter().any(
+            |c| matches!(c, Content::Text { text } if text.lines().any(|l| l.starts_with(&marker))),
+        ),
+        _ => false,
+    }
 }
 
 /// Day 305: a `bash` call is work unless read mode's whole verdict

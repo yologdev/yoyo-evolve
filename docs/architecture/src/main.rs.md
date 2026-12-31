@@ -22,3 +22,5 @@ from the original argv memory) returns `[hidden]***` in place of the prompt word
 is an owned copy taken before, so `parse_args` and `time_budget::init_from_args` are unaffected.
 Do not add a later `std::env::args()` reader that needs the prompt: read `config.prompt_arg`.
 Details, test, gaps and rejected candidates: `docs/architecture/src/argv_scrub.rs.md`.
+
+**Day 306 (11:58), #1448:** `emit_output`'s json branch attaches `prompt::take_final_check_note()` as a `final_check` key (absent with no note). See `docs/architecture/src/agent_builder.rs.md` (Day 306 11:58).
