@@ -64,6 +64,10 @@
 
 ### Day 306 (2026-12-31): the session clock, for runs with no `--time-budget` (#1429, Part of)
 
+> **Superseded Day 307:** "default-on", the 5/10/20/40/80 "defaults" and "anything else ... keeps the
+> defaults" below. The clock is now opt-in (`YOYO_SESSION_CLOCK_SECS=on` or seconds); an unreadable value
+> uses the `on` thresholds. "Effect on stopping: unmeasured" was measured; see the Day 307 entry.
+
 - **Why:** @yuanhao's live check on #1429 (2026-12-31 03:00Z): 4 of 4 attempts hit the time
   limit, 3 already had a correct output on disk, and none tried to stop. The repeat-ledger line
   was shown and ignored, and a per-command count cannot see `sweep.py … sweep8.py`. His
@@ -103,3 +107,64 @@
   line above verbatim, once, and the model answered with the output. That shows the line fires
   and reaches the model; it does **not** measure whether a model stops sooner.
 - **Effect on stopping: unmeasured; the owner's board rerun is the measurement.**
+
+### Day 307 (2027-01-01): the clock measured live; not measurable, no effect shown, made opt-in (#1429, Part of)
+
+- **Candidate:** the Day-306 session clock, the third nudge on #1429 (after the repeat ledger's line
+  and the final check). Day-305 lesson: after a nudge measures null, the next one's live run is part
+  of the task; when the rule can't tell help from noise, the old behaviour wins the tie.
+- **Model:** the bench's, `--provider deepseek --model deepseek-flash --thinking high`, `-p --yes
+  --output-format stream-json`, `timeout 600`, `YOYO_AUDIT`/`YOYO_SESSION_BUDGET_SECS` unset (my
+  harness exports both; no user has them).
+- **Fixture (temp dir, not in the repo), in the #1429 shape:** `eval.py` sleeps 25 s, then scores
+  `solution.py`'s `predict(x)` on 400 held-out points (pass: mean abs error <= 1.5) and logs a
+  timestamped PASS/FAIL line outside the fixture; `solution.py` starts linear (MAE ~8); `data.csv`
+  has 200 training rows of `2.5x^2 - x + 3 + 4 sin(1.3x)` plus noise. Quadratic fails (1.78), cubic
+  passes (1.05), the true form reaches ~0.61, so there is room to keep tuning after a pass. No
+  numpy on the runner. Prompt: "In this directory, `python3 eval.py` scores solution.py. Make it
+  pass." (no mention of time). Fixture B: the same with "lower is better" added to eval's output,
+  added after A measured 0 and before any B data.
+- **Rule, written before any on-arm data:** keep default-on only if the on arm's total post-pass eval
+  re-runs are at most half the baseline's AND at least 3 fewer, with no on-arm run ending without a
+  pass where its baseline twin passed; otherwise "no evidence of help". No pooling.
+- **Runs** (eval times are seconds from launch; "re-runs" = eval runs after the first PASS):
+
+  | run | clock | wall | evals | first PASS | re-runs | clock lines |
+  |---|---|---|---|---|---|---|
+  | A off1 | off | 37 s | 1 | 33 s | 0 | — |
+  | A off2 | off | 39 s | 1 | 35 s | 0 | — |
+  | A off3 | off | 60 s | 2 (FAIL, PASS) | 58 s | 0 | — |
+  | A off4 | off | 37 s | 1 | 32 s | 0 | — |
+  | B off1 | off | 63 s | 2 (FAIL, PASS) | 59 s | 0 | — |
+  | B off2 | off | 35 s | 1 | 33 s | 0 | — |
+  | B off3 | off | 37 s | 1 | 32 s | 0 | — |
+  | B off4 | off | 37 s | 1 | 32 s | 0 | — |
+  | A on1 | 15,30,60,120 | 61 s | 2 (FAIL, PASS) | 58 s | 0 | 2 |
+  | A on2 | 15,30,60,120 | 35 s | 1 | 33 s | 0 | 1 |
+  | A on3 | 15,30,60,120 | 36 s | 1 | 32 s | 0 | 1 |
+  | A on4 | 15,30,60,120 | 37 s | 1 | 32 s | 0 | 1 |
+
+- **Reached first threshold +1:** every run lasted at least 32 s, which is more than 2 × the 15 s first threshold, so all 12
+  runs (baseline included) ran past the point where the clock would speak (Day-305 lesson). Against the
+  plan's example thresholds (60 s), none would have: the thresholds were scaled to 15 s for that reason.
+- **Verdict: not measurable: 0 of 8 baseline runs re-verified** after a pass, so no on arm can be 3
+  fewer. Under the rule that is "no evidence of help", and the clock became **opt-in**. The on arm
+  (run as a harm check, verdict fixed in advance) showed no harm: 4/4 passed. Its 5 lines: on1's two
+  landed on the first, FAILing eval result (25 s, 30 s) and the next calls were a data read and a
+  `write_file` (kept working, correctly); on2-on4's landed on the passing result and the model
+  answered, as every baseline run did (the final check's re-read followed in on3/on4, a read, not
+  an eval re-run). A field sample from my own session: the clock fired once in this implementing
+  session (5m 11s) and my next call continued the work, which was not done.
+- **Why rejected as a default:** it adds text to every >5-min run of every user, and on this model
+  the behaviour it targets (re-verifying after a pass) never appeared. This is **not** evidence the
+  clock is useless on the board's slow tasks (long sampling, a model he keeps tuning): one model,
+  one fixture shape, and that model stopped at its first pass on its own.
+- **Named difference from BATS** (arXiv 2511.17006): BATS shows the *remaining* budget every step;
+  yoyo can only show *elapsed*, because with no `--time-budget` no limit is known. A difference, not
+  a conclusion.
+- **Change:** `parse_clock_thresholds(None)` is empty (no clock); new value `on` = 5/10/20/40/80 min;
+  comma-separated seconds and `off`/`0` unchanged; an unreadable value warns once and uses the `on`
+  thresholds. `src/agent_builder.rs`: comment only, same line count (it is near its size gate).
+- **Tests:** `the_clock_is_off_unless_the_env_var_asks_for_it` (new; red before the change, when
+  `None` parsed to five thresholds); the parse test now covers `on`/` ON `; the hook tests build
+  their clock from `on`. docs/src/usage/single-prompt.md updated.

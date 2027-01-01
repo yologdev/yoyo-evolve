@@ -1870,8 +1870,8 @@ impl AgentConfig {
             agent =
                 agent.with_extension(yoagent::extension::ClonedHooks::new("time-budget", hooks));
         }
-        // #1429: without a budget, a sparse session clock (5/10/20/40/80 min
-        // per run, `YOYO_SESSION_CLOCK_SECS` overrides or turns it off)
+        // #1429: without a budget, an opt-in session clock (off unless
+        // `YOYO_SESSION_CLOCK_SECS` is set: `on` = 5/10/20/40/80 min per run)
         // appended to the tool result after each crossing.
         if let Some(clock) = crate::time_budget::SessionClock::from_env() {
             agent = agent.with_extension(clock);

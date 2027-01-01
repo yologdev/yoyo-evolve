@@ -197,14 +197,16 @@ near it, and it is **not** shown to the model.
 
 ### Without `--time-budget`: the session clock
 
-With no budget set, the model still gets a sparse clock: when a run (one `-p`
+With no budget set, there is no clock unless you ask for one.
+`YOYO_SESSION_CLOCK_SECS=on` turns on a sparse clock: when a run (one `-p`
 prompt, or one REPL turn) has been going 5, 10, 20, 40 and 80 minutes, one line is
 appended to the next tool result, once per threshold, for example
 `[session clock] This run has been going 10m, 8m 40s of it inside tool calls. When
 everything the request asked for is already in place, the work is done.` It only
-informs; nothing is stopped. `YOYO_SESSION_CLOCK_SECS` sets other thresholds
-(comma-separated seconds, e.g. `300,900`), and `YOYO_SESSION_CLOCK_SECS=off` (or `0`)
-turns it off. With `--time-budget` set, only the budget's reminders are shown.
+informs; nothing is stopped. Comma-separated seconds (e.g. `300,900`) set other
+thresholds; unset, `off` or `0` means no clock. With `--time-budget` set, only the
+budget's reminders are shown. (It was on by default for one day; a live measurement
+showed no effect on when the model stopped, so it became opt-in.)
 
 ## A final check before "done"
 

@@ -287,24 +287,30 @@ impl RunHooks for TimeBudgetHooks {
 // Session clock: the no-budget case (#1429, Day 306)
 // ---------------------------------------------------------------------------
 
-/// The env var that overrides the session-clock thresholds: comma-separated
-/// seconds (`20` or `300,600`), or `0` / `off` to turn the clock off.
+/// The env var that turns the session clock on: `on` for the documented
+/// thresholds, or comma-separated seconds (`20` or `300,600`). Unset, `0`
+/// or `off`: no clock (opt-in since Day 307, when a live measurement on the
+/// bench model showed no effect; docs/architecture/src/time_budget.rs.md).
 pub(crate) const CLOCK_ENV: &str = "YOYO_SESSION_CLOCK_SECS";
 
-/// Default thresholds, in seconds since the run started: 5, 10, 20, 40 and
-/// 80 minutes. Sparse on purpose: each line changes a tool result (cache
+/// The thresholds `on` asks for, in seconds since the run started: 5, 10,
+/// 20, 40 and 80 minutes. Sparse on purpose: each line changes a tool result (cache
 /// cost) and is one more thing for the model to read, so it speaks rarely.
 const CLOCK_DEFAULT_SECS: [u64; 5] = [300, 600, 1200, 2400, 4800];
 
-/// The thresholds `raw` (the env var's value, if set) asks for: the
-/// defaults when unset, empty (the clock is off) for `0` or `off`, sorted
-/// and deduplicated otherwise. An unreadable value is an `Err` naming it.
+/// The thresholds `raw` (the env var's value, if set) asks for: empty (the
+/// clock is off) when unset or for `0` / `off`, the documented ones for
+/// `on`, sorted and deduplicated otherwise. An unreadable value is an `Err`
+/// naming it.
 pub(crate) fn parse_clock_thresholds(raw: Option<&str>) -> Result<Vec<Duration>, String> {
     let Some(raw) = raw.map(str::trim) else {
-        return Ok(CLOCK_DEFAULT_SECS.map(Duration::from_secs).to_vec());
+        return Ok(Vec::new());
     };
     if raw.eq_ignore_ascii_case("off") || raw == "0" {
         return Ok(Vec::new());
+    }
+    if raw.eq_ignore_ascii_case("on") {
+        return Ok(CLOCK_DEFAULT_SECS.map(Duration::from_secs).to_vec());
     }
     let mut secs = Vec::new();
     for part in raw.split(',') {
@@ -313,7 +319,7 @@ pub(crate) fn parse_clock_thresholds(raw: Option<&str>) -> Result<Vec<Duration>,
             _ => {
                 return Err(format!(
                     "{CLOCK_ENV}={raw:?}: expected whole seconds above 0, comma-separated, \
-or `off`; using the default thresholds (5, 10, 20, 40, 80 min)"
+`on` or `off`; using the `on` thresholds (5, 10, 20, 40, 80 min)"
                 ))
             }
         }
@@ -324,7 +330,8 @@ or `off`; using the default thresholds (5, 10, 20, 40, 80 min)"
 }
 
 /// The thresholds from the environment, read once per process; an
-/// unreadable value is reported once on stderr and the defaults are used.
+/// unreadable value is reported once on stderr and the `on` thresholds are
+/// used (the user set the variable, so they asked for a clock).
 fn clock_thresholds_from_env() -> Vec<Duration> {
     static CACHED: OnceLock<Vec<Duration>> = OnceLock::new();
     CACHED
@@ -630,15 +637,22 @@ mod tests {
     }
 
     fn defaults() -> Vec<Duration> {
-        parse_clock_thresholds(None).unwrap()
+        parse_clock_thresholds(Some("on")).unwrap()
     }
 
     #[test]
-    fn clock_thresholds_parse_default_off_list_and_garbage() {
-        assert_eq!(
-            defaults(),
-            vec![mins(5), mins(10), mins(20), mins(40), mins(80)]
-        );
+    fn the_clock_is_off_unless_the_env_var_asks_for_it() {
+        // Day 307: measured live, no effect shown (docs/architecture entry),
+        // so a user who sets nothing gets no clock line at all.
+        assert_eq!(parse_clock_thresholds(None).unwrap(), vec![]);
+        assert!(SessionClock::unless_budget(None, parse_clock_thresholds(None).unwrap()).is_none());
+    }
+
+    #[test]
+    fn clock_thresholds_parse_on_off_list_and_garbage() {
+        let documented = vec![mins(5), mins(10), mins(20), mins(40), mins(80)];
+        assert_eq!(defaults(), documented);
+        assert_eq!(parse_clock_thresholds(Some(" ON ")).unwrap(), documented);
         assert_eq!(parse_clock_thresholds(Some("off")).unwrap(), vec![]);
         assert_eq!(parse_clock_thresholds(Some(" OFF ")).unwrap(), vec![]);
         assert_eq!(parse_clock_thresholds(Some("0")).unwrap(), vec![]);
