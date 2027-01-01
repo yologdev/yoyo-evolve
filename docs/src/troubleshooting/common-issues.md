@@ -245,6 +245,16 @@ When a bash command finishes, yoyo keeps reading its output for up to 2 more sec
 
 If such a job writes to that output after those 2 seconds, the write fails and the job will usually die of `SIGPIPE`. So to keep a server running, send its output somewhere else: `npm run dev >dev.log 2>&1 &`.
 
+## "note: bash is not installed (not on PATH); this ran under /bin/sh"
+
+**Cause:** the machine has no `bash` (slim images such as `python:3.12-alpine` or `alpine` ship only busybox `sh`). Before, every bash tool call failed with `Failed to spawn: No such file or directory (os error 2)` and a hint to check the command, which pointed at your command rather than at the missing shell.
+
+Now, when `bash` cannot be found, the bash tool runs the command under `sh -c` (the first `sh` on `PATH`, else `/bin/sh`) and every result starts with this note, so the model knows bash-only syntax (`[[ ]]`, arrays, `<(...)`, brace expansion) will not work. `pipefail` is kept when that `sh` accepts it (busybox and dash 0.5.12+ do) and dropped when it does not. Permission and safety checks are the same as under bash. When bash is installed nothing changes.
+
+If there is no `sh` either, the tool returns `Cannot run shell commands: neither bash nor sh was found on PATH (PATH=...)` and is not retried; `read_file`, `write_file` and `edit_file` still work.
+
+**Fix:** to get bash semantics, install bash (`apk add bash` on Alpine). Background jobs (`run_in_background`), hooks, `/run` and `/bg` do not fall back yet (#1457).
+
 ## Session file errors
 
 ```

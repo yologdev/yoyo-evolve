@@ -492,38 +492,42 @@ impl AgentTool for StreamingBashTool {
         // Consequence: the group no longer receives the terminal's SIGINT;
         // Ctrl+C reaches it through the agent's cancel token instead, which
         // fires the `cancel.cancelled()` arm below and kills the group.
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut std_cmd = std::process::Command::new("bash");
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
-        // ...and paired with null stdin, as yoagent 0.25.2 does: a background
-        // group reading the terminal gets SIGTTIN and freezes silently until
-        // the timeout (`read`, sudo, ssh prompts). EOF at once is the fix.
-        #[cfg(unix)]
-        std_cmd.stdin(std::process::Stdio::null());
-        let mut cmd = tokio::process::Command::from(std_cmd);
-        cmd.arg("-o")
-            .arg("pipefail")
-            .arg("-c")
-            .arg(&effective_command);
+        // #1456: built by a closure so a missing `bash` can be retried under `sh`.
+        let build = |program: &std::path::Path, pipefail: bool| {
+            #[cfg_attr(not(unix), allow(unused_mut))]
+            let mut std_cmd = std::process::Command::new(program);
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
+            // ...and paired with null stdin, as yoagent 0.25.2 does: a background
+            // group reading the terminal gets SIGTTIN and freezes silently until
+            // the timeout (`read`, sudo, ssh prompts). EOF at once is the fix.
+            #[cfg(unix)]
+            std_cmd.stdin(std::process::Stdio::null());
+            let mut cmd = tokio::process::Command::from(std_cmd);
+            if pipefail {
+                cmd.arg("-o").arg("pipefail");
+            }
+            cmd.arg("-c").arg(&effective_command);
 
-        if let Some(ref cwd) = self.cwd {
-            cmd.current_dir(cwd);
-        }
-        crate::subprocess_env::apply_scrub(&mut cmd, &self.scrub_vars);
-        // #1277: this bash asks a person, so a yoyo started under it must not
-        // approve via --yes what we would have asked about. Only here, as
-        // Claude Code marks only what it launches per command: MCP servers,
-        // hooks and `/run` are long-lived or user-initiated and stay unmarked.
-        if self.confirm_fn.is_some() {
-            cmd.env(crate::warned_policy::PARENT_CONFIRMS_ENV, "1");
-        }
+            if let Some(ref cwd) = self.cwd {
+                cmd.current_dir(cwd);
+            }
+            crate::subprocess_env::apply_scrub(&mut cmd, &self.scrub_vars);
+            // #1277: this bash asks a person, so a yoyo started under it must not
+            // approve via --yes what we would have asked about. Only here, as
+            // Claude Code marks only what it launches per command: MCP servers,
+            // hooks and `/run` are long-lived or user-initiated and stay unmarked.
+            if self.confirm_fn.is_some() {
+                cmd.env(crate::warned_policy::PARENT_CONFIRMS_ENV, "1");
+            }
 
-        // Pipe stdout/stderr for line-by-line reading
-        cmd.stdout(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::piped());
-        // If this future is dropped mid-run, don't leave `bash` behind either.
-        cmd.kill_on_drop(true);
+            // Pipe stdout/stderr for line-by-line reading
+            cmd.stdout(std::process::Stdio::piped());
+            cmd.stderr(std::process::Stdio::piped());
+            // If this future is dropped mid-run, don't leave `bash` behind either.
+            cmd.kill_on_drop(true);
+            cmd
+        };
 
         let asked = params.get("timeout").and_then(|v| v.as_u64());
         let timeout = match asked {
@@ -538,9 +542,22 @@ impl AgentTool for StreamingBashTool {
 
         // #1429: the model's clock for this command (spawn to exit).
         let started = std::time::Instant::now();
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| ToolError::Failed(format!("Failed to spawn: {e}")))?;
+        let (mut child, sh_note) = match build(std::path::Path::new("bash"), true).spawn() {
+            Ok(child) => (child, None),
+            Err(e) => {
+                let path = std::env::var_os("PATH");
+                let sh = crate::shell_resolve::after_bash_spawn_error(
+                    &e,
+                    path.as_deref(),
+                    std::path::Path::new(crate::shell_resolve::SH_FALLBACK),
+                )
+                .map_err(ToolError::Failed)?;
+                let child = build(&sh.sh, sh.pipefail).spawn().map_err(|e| {
+                    ToolError::Failed(format!("Failed to spawn {}: {e}", sh.sh.display()))
+                })?;
+                (child, Some(sh.note()))
+            }
+        };
         // Declared after `child`, so on a dropped future it is dropped first:
         // the group is killed while `bash` is not yet reaped, so its id
         // cannot have been reused.
@@ -663,6 +680,10 @@ impl AgentTool for StreamingBashTool {
                     Some(note) => format!("{msg}\n{note}"),
                     None => msg,
                 };
+                let msg = match &sh_note {
+                    Some(note) => format!("{msg}\n{note}"),
+                    None => msg,
+                };
                 return Err(ToolError::Failed(msg));
             }
             status = child.wait() => {
@@ -729,6 +750,11 @@ impl AgentTool for StreamingBashTool {
             None => format!("{exit_line}\n{output}"),
         };
         let formatted = own_output_guard::with_note(formatted, kept_note.as_deref());
+        // #1456: every result under `sh` says so, first, so it is not forgotten.
+        let formatted = match &sh_note {
+            Some(note) => format!("{note}\n{formatted}"),
+            None => formatted,
+        };
 
         Ok(TR {
             content: vec![Content::Text { text: formatted }],

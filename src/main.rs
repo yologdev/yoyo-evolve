@@ -235,6 +235,7 @@ mod server_window_probe;
 mod session;
 mod session_store;
 mod setup;
+mod shell_resolve;
 mod sigpipe_safe_write;
 mod skill_fence;
 mod smart_edit;

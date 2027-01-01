@@ -41,7 +41,8 @@ pub const REFUSAL_STEM_PATH_DENIED: &str = "User denied ";
 /// hard deny (`hard_deny.rs`); user/`/cd` deny incl. #1010/#1011 (`tools.rs`,
 /// `safety/indirect_command.rs`); child confirm (`tools.rs`); pinned-cwd git
 /// redirection (`safety.rs`); the user declining a bash confirm (`tools.rs`);
-/// a blind long `sleep` (`tools/blind_sleep.rs`, #1429).
+/// a blind long `sleep` (`tools/blind_sleep.rs`, #1429), no shell at all
+/// (`shell_resolve.rs`, #1456: a fact of the machine, so a retry is the same).
 pub const BASH_REFUSAL_STEMS: &[&str] = &[
     "Command blocked by safety policy: ",
     "Command blocked by your permission rules: ",
@@ -49,6 +50,7 @@ pub const BASH_REFUSAL_STEMS: &[&str] = &[
     "git may not be redirected outside it.",
     "Command was not confirmed by the user.",
     crate::tools::BLIND_SLEEP_REFUSAL_STEM,
+    crate::shell_resolve::NO_SHELL_STEM,
 ];
 
 /// True when an error message is one of yoyo's deliberate refusals rather than
