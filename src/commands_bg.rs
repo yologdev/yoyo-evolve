@@ -84,6 +84,7 @@ impl BackgroundJobTracker {
             scrub,
             cwd: None,
             bash: false,
+            sh_fallback: crate::shell_resolve::SH_FALLBACK,
         })
     }
 
@@ -103,6 +104,7 @@ impl BackgroundJobTracker {
             scrub,
             cwd,
             bash: true,
+            sh_fallback: crate::shell_resolve::SH_FALLBACK,
         })
     }
 
@@ -424,6 +426,9 @@ struct BgSpawn {
     cwd: Option<String>,
     /// `bash -o pipefail -c` (the model's door) rather than `sh -c` (`/bg run`).
     bash: bool,
+    /// Last-resort `sh` when `bash` is missing and PATH has no `sh` either
+    /// (`shell_resolve::SH_FALLBACK`; a test passes a path that is absent).
+    sh_fallback: &'static str,
 }
 
 async fn run_background_command(
@@ -442,34 +447,71 @@ async fn run_background_command(
     // background group that reads the terminal is stopped by SIGTTIN and
     // would sit "running" forever, so stdin is null on unix, the same pairing
     // as `StreamingBashTool` and yoagent.
-    let mut std_cmd = std::process::Command::new(if spawn.bash { "bash" } else { "sh" });
-    if spawn.bash {
-        std_cmd.arg("-o").arg("pipefail");
-    }
-    if let Some(dir) = &spawn.cwd {
-        std_cmd.current_dir(dir);
-    }
-    #[cfg(unix)]
-    {
-        std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
-        std_cmd.stdin(std::process::Stdio::null());
-    }
-    std_cmd.envs(spawn.extra_env.iter().map(|(k, v)| (k, v)));
-    crate::subprocess_env::apply_scrub_std(&mut std_cmd, &spawn.scrub);
-    let child = tokio::process::Command::from(std_cmd)
-        .arg("-c")
-        .arg(&spawn.command)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        // Backstop: an aborted job task drops the `Child`; kill `sh` then too.
-        .kill_on_drop(true)
-        .spawn();
+    let build = |program: &std::path::Path, pipefail: bool| {
+        let mut std_cmd = std::process::Command::new(program);
+        if pipefail {
+            std_cmd.arg("-o").arg("pipefail");
+        }
+        if let Some(dir) = &spawn.cwd {
+            std_cmd.current_dir(dir);
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::process::CommandExt::process_group(&mut std_cmd, 0);
+            std_cmd.stdin(std::process::Stdio::null());
+        }
+        std_cmd.envs(spawn.extra_env.iter().map(|(k, v)| (k, v)));
+        crate::subprocess_env::apply_scrub_std(&mut std_cmd, &spawn.scrub);
+        let mut cmd = tokio::process::Command::from(std_cmd);
+        cmd.arg("-c")
+            .arg(&spawn.command)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            // Backstop: an aborted job task drops the `Child`; kill `sh` then too.
+            .kill_on_drop(true);
+        cmd
+    };
+    let program = std::path::Path::new(if spawn.bash { "bash" } else { "sh" });
+    // `Err` is the whole line the job's output gets.
+    let child = match build(program, spawn.bash).spawn() {
+        Ok(c) => Ok(c),
+        Err(e) if !spawn.bash => Err(format!("Failed to spawn: {e}")),
+        // #1457 row 1: the model's door on a machine with no bash retries
+        // under sh, as the foreground bash tool does (#1456). The job's PATH
+        // (the one the spawn searched) decides, not necessarily the process's.
+        Err(e) => {
+            let path = spawn
+                .extra_env
+                .iter()
+                .rev()
+                .find(|(k, _)| k == "PATH")
+                .map(|(_, v)| std::ffi::OsString::from(v))
+                .or_else(|| std::env::var_os("PATH"));
+            match crate::shell_resolve::after_bash_spawn_error(
+                &e,
+                path.as_deref(),
+                std::path::Path::new(spawn.sh_fallback),
+            ) {
+                Ok(sh) => {
+                    let mut out = output.lock().await;
+                    out.push_str(&sh.note());
+                    out.push('\n');
+                    drop(out);
+                    build(&sh.sh, sh.pipefail)
+                        .spawn()
+                        .map_err(|e| format!("Failed to spawn {}: {e}", sh.sh.display()))
+                }
+                Err(msg) => Err(msg),
+            }
+        }
+    };
 
     let mut child = match child {
         Ok(c) => c,
-        Err(e) => {
+        Err(msg) => {
             let mut out = output.lock().await;
-            out.push_str(&format!("Failed to spawn: {e}\n"));
+            out.push_str(&msg);
+            out.push('\n');
             stamp_runtime(&runtime, started_at);
             finished.store(true, Ordering::Relaxed);
             let mut code = lock_or_recover(&exit_code);
@@ -1525,3 +1567,7 @@ mod tests {
 #[cfg(test)]
 #[path = "commands_bg_kill_tests.rs"]
 mod commands_bg_kill_tests;
+
+#[cfg(test)]
+#[path = "commands_bg_shell_tests.rs"]
+mod commands_bg_shell_tests;
