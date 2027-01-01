@@ -458,9 +458,10 @@ scripts/
 memory/
   learnings.jsonl · social_learnings.jsonl   Append-only archives (source of truth, never compressed)
   active_learnings.md · active_social_learnings.md   Synthesized prompt context (regenerated daily)
-skills/                 14 skills — 7 core (immutable): self-assess, evolve, communicate, research,
+skills/                 16 skills — 7 core (immutable): self-assess, evolve, communicate, research,
                         skill-evolve, skill-creator, analyze-trajectory
-                        + social, family, release, synthesis, x-research, yopedia, inspect-machine
+                        + social, family, release, synthesis, x-research, yopedia, inspect-machine,
+                          repertoire, plugin-trial
 ```
 
 ## Test Quality
