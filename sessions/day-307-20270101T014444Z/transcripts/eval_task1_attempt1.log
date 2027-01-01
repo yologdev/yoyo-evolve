@@ -1,0 +1,34 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 235,262p src/agent_builde… ✓ (12ms)
+  ▶ write session_plan/eval_task_1.md (6 lines) ✓ (3ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 15.4s (2 ✓)
+
+I wrote a PASS verdict to session_plan/eval_task_1.md, with all four checks answered. The harness had already passed the build and tests, so I didn't re-run them.
+
+• Intent: the fix follows the task's simplest rule. When any step of a line contains a shell expansion, the ledger counts only the exact whole line. Its other steps, such as the python3 -c filter fed by curl "$q", are no longer counted separately, so the two different fetches in the specimen no longer trigger the repeat note. I read note_for directly: the exact-line check still runs first, so sending the identical line twice still gets the note.
+• Tests: a new test uses the two specimen lines verbatim. Two near-misses are pinned and still fire: a pipeline with no expansion where only a number changes, and an identical expanded line sent twice. I didn't confirm the new test failed on HEAD; the docs entry says it did.
+• Forgotten touchpoints: nothing new was defined, so nothing lacks a consumer.
+• Docs: the Day-307 entry is appended at the end of docs/architecture/src/agent_builder/repeat_ledger.rs.md. It covers the specimen, the mechanism, the rule change and the ledger (helps 0, misfires 2, the second fixed here).
+• Product surface: not applicable. This is a product task, and the only change is to the repeat-note logic; no defaults, flags or startup behaviour changed.
+• Cleanup: the diff also includes an auto-appended row in .yoyo/risk_validations.jsonl. It's harmless, and I noted it in the verdict.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_1.md … ✓ (7ms)
+
+────────────────────────────────────────────────────────────────────────────────
+final check: I re-read the original request and checked each requirement against the file on disk.
+
+- **Output location:** the verdict is in `session_plan/eval_task_1.md`. I checked this against the request by reading the file back.
+- **Format:** the file has a `Verdict: PASS` line, a `Reason:` line and the four `Checked:` lines in the order the request gives. There are no code fences and no leftover placeholders. I checked this against the request by reading the file back.
+- **Allowed verdicts:** N/A is used only for `product_surface`, which the rules permit. `intent_alignment` and `forgotten_touchpoints` are PASS. Every reason is longer than ten characters and says what I verified. I checked this against the request.
+- **Evidence behind the verdict:** I judged the diff and read `note_for` at lines 241–262 for the one uncertainty I had. I did not re-run the full suite, as instructed. I did not confirm the new test failed on HEAD; the Reason says so.
+- **No code changes:** `git status` showed no changes I made to the code.
+
+Everything was already checked this way; I added nothing beyond what the request asked.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
