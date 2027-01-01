@@ -1702,7 +1702,18 @@ async fn async_main() {
 
     // Connect to external servers (MCP + OpenAPI) — skip when --no-tools is active
     // since external servers only add more tools which won't be used.
+    let plugin_cmds = if crate::cli_config::is_safe_mode() {
+        vec![]
+    } else {
+        config.plugins
+    };
     let (mcp_count, openapi_count) = if config.no_tools {
+        if !plugin_cmds.is_empty() {
+            eprintln!(
+                "{}",
+                agent_builder::plugins::no_tools_skip_note(plugin_cmds.len())
+            );
+        }
         (0, 0)
     } else {
         let (updated_agent, mc, oa) = connect_external_servers(
@@ -1711,6 +1722,7 @@ async fn async_main() {
             &mcp_servers,
             &mcp_server_configs,
             &openapi_specs,
+            &plugin_cmds,
         )
         .await;
         agent = updated_agent;

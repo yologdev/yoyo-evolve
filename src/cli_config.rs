@@ -252,6 +252,8 @@ pub struct Config {
     pub mcp_servers: Vec<String>,
     pub mcp_server_configs: Vec<McpServerConfig>,
     pub openapi_specs: Vec<String>,
+    /// `--plugin <cmd>` (#1453): yoagent-plugins child-process plugins, in flag order.
+    pub plugins: Vec<String>,
     pub auto_approve: bool,
     /// `--yes`/`-y` was given (not implied by `--print` or a missing terminal).
     pub explicit_yes: bool,

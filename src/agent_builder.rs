@@ -15,6 +15,7 @@ use yoagent::provider::{
 use yoagent::tools::SharedStateTool;
 
 pub(crate) mod final_check;
+pub(crate) mod plugins;
 pub(crate) mod repeat_ledger;
 pub(crate) mod review;
 pub(crate) mod transient_5xx;
@@ -514,6 +515,7 @@ pub(crate) async fn connect_external_servers(
     mcp_servers: &[String],
     mcp_server_configs: &[config::McpServerConfig],
     openapi_specs: &[String],
+    plugin_cmds: &[String],
 ) -> (Agent, u32, u32) {
     let mut mcp_count = 0u32;
     // Tool names earlier servers registered, so a later server that reuses
@@ -732,6 +734,8 @@ pub(crate) async fn connect_external_servers(
         }
     }
 
+    // #1453: after OpenAPI, whose failure rebuilds the agent (and reinstalls loaded plugins).
+    let agent = plugins::load_plugins(agent, plugin_cmds, &mut registered).await;
     record_external_connected(mcp_count, openapi_count);
     (agent, mcp_count, openapi_count)
 }
@@ -1895,6 +1899,8 @@ impl AgentConfig {
             crate::tools::build_review_agent_tool(&review_config, &Default::default(), bound)
         };
         agent = agent.with_extension(review::ReviewExtension::new(child));
+        // #1453: loaded `--plugin`s, so a rebuild keeps them.
+        agent = plugins::install_loaded(agent);
         // #1354: the stop note and exit code need WHO set the limit, which the
         // built limits cannot say (a user's 200 equals the default 200).
         crate::prompt::note_max_turns_source(self.max_turns.is_some());

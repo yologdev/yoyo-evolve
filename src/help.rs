@@ -138,6 +138,10 @@ pub fn cli_help_text() -> String {
     );
     let _ = writeln!(
         s,
+        "  --plugin <cmd>    Load a yoagent-plugins child-process plugin (repeatable)"
+    );
+    let _ = writeln!(
+        s,
         "  --openapi <spec>  Load OpenAPI spec file and register API tools (repeatable)"
     );
     let _ = writeln!(

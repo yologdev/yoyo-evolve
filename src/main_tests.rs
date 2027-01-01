@@ -790,6 +790,7 @@ fn test_config() -> Config {
         mcp_servers: vec![],
         mcp_server_configs: vec![],
         openapi_specs: vec![],
+        plugins: vec![],
         auto_approve: false,
         explicit_yes: false,
         auto_edit: false,

@@ -831,7 +831,7 @@ The boundary is deliberately narrow:
 
 | Source | Started / applied by default? |
 |---|---|
-| `--mcp <command>`, `--allow`, `--deny` typed on the command line | Yes — you typed it |
+| `--mcp <command>`, `--plugin <command>`, `--allow`, `--deny` typed on the command line | Yes — you typed it |
 | `~/.yoyo.toml` or the XDG config | Yes — you authored it |
 | `./.yoyo.toml` in the working directory — MCP servers, `[permissions] allow`, shell hooks, `notify_command`, `auto_watch = true`, `auto_edit = true` and `auto_commit = true` | **No** — needs `--trust-project`, or this exact directory recorded by `--trust-project-always` |
 | `./.yoyo.toml` — `[permissions] deny` and `[directories]` | Yes — they only reduce access |

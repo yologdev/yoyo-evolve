@@ -151,6 +151,21 @@ yoyo's builtin tools (`bash`, `bash_job`, `read_file`, `write_file`, `edit_file`
 
 Note: `@modelcontextprotocol/server-filesystem` exposes `read_file` and `write_file`, so it is connected under a prefix rather than skipped. Configured as `[mcp_servers.fs]`, its tools reach the model as `fs__read_file`, `fs__write_file`, `fs__list_directory`, `fs__search_files` and so on (or `mcp1__read_file`, ... when it is the first server given with `--mcp`), while yoyo's own `read_file` and `write_file` keep their names. Servers with distinct tool names, such as `@modelcontextprotocol/server-fetch` or `@modelcontextprotocol/server-memory`, keep their tools' original names.
 
+## Plugins
+
+`--plugin "<cmd>"` starts a [yoagent-plugins](https://crates.io/crates/yoagent-plugins) child-process plugin and installs it on the agent. Unlike a shell hook (block or add feedback) or an MCP server (add tools), a plugin can rewrite or deny a tool call, replace a tool's output, add a note before a model turn, or send the model back when it stops. The flag is repeatable, and the command is split on whitespace the same way as `--mcp`:
+
+```bash
+yoyo --plugin "python3 my_plugin.py" -p "..."
+```
+
+- **Advisory.** A plugin that fails to start prints a red `✗ plugin: <cmd>: <error>` line on stderr, and the run goes on without it. The model's first turn is told that the plugin was configured but failed to connect.
+- **Names are checked.** A plugin that offers a tool whose name is one of yoyo's builtins, or a name an MCP server or an earlier plugin already registered, is refused out loud (a red line plus the same first-turn note) and not installed. It is never prefixed and never allowed to shadow a builtin.
+- **Environment.** The plugin runs in its own process group, and its environment has the same credential variables removed as a shell hook's.
+- **`--no-tools` and `--safe-mode`** do not start any plugin. `--no-tools` prints one line saying how many `--plugin` commands were not started.
+
+Plugins exist only as a command-line flag for now. There is no config-file key yet, so a project's `.yoyo.toml` cannot start one.
+
 ## OpenAPI specs
 
 You can give yoyo access to any HTTP API by pointing it at an OpenAPI specification file. yoyo parses the spec and registers each endpoint as a callable tool:
