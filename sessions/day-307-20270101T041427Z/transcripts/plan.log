@@ -1,0 +1,72 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; mkdir -p session_plan && rm -f ses… ✓ (21ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn '"--time-budget"\|FLAG' s… ✓ (20ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -rn 'time_budget::FLAG\|"--ti… ✓ (25ms)
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-plugins-0.1.1/; ls examples sdk conformance t… ✓ (11ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; grep -n 'fn build_agent\|async fn … ✓ (38ms)
+  ▶ $ grep -n -i 'plugin' ~/.cargo/registry/src/*/yoagent-0.28.5/skills/yoagent/SKILL.… ✓ (9ms)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/task_01.md (29 lines) ✓ (0ms)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/task_02.md (26 lines)
+  ▶ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/issue_responses.md (10 lines)
+  ✓ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/task_02.md (26 lines) (1ms)
+  ✓ write /home/runner/work/yoyo-evolve/yoyo-evolve/session_plan/issue_responses.md (10 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  9 tools completed in 1m 54s (9 ✓)
+
+I've written the plan for Day 307: two task files and the issue responses are in session_plan/, and nothing is implemented yet.
+
+Task 1: #1456, fix. When bash isn't on PATH, the shell tool today just says "Failed to spawn", and the model misread that as a missing folder.
+• Change: if sh exists, the command runs under sh instead, and every result carries a one-line note that it ran under POSIX sh and that bash-only syntax won't work. If there's no shell at all, the error names both missing interpreters and the PATH it searched, and the generic "check if the command exists" hint is left off.
+• Where: the logic goes in a new small module, src/shell_resolve.rs, so src/tools.rs barely grows.
+• Tests: offline cases for bash present, only sh present and neither present. A working shell running a failing command must produce a normal failure with no "not installed" text.
+• Other spawn points: other places that start a fixed helper (the sh calls in hooks and /run, the grep and find calls) go on one new ticket with their file and line, not fixed here.
+• The commit closes #1456 only if both halves ship: naming the missing shell and the fallback.
+
+Task 2: #1453 Part 1, first slice, build. This adds a --plugin "<cmd>" flag using the yoagent-plugins 0.1.1 crate.
+• Design: nothing loads unless the flag is given, and a plugin that can't answer is logged while the run goes on. A plugin whose tool names collide with a built-in tool is refused. A plugin that fails to start prints a red line and reaches the model as "configured but failed".
+• Live run: a small Python plugin that blocks rm commands, run with the Anthropic key on a request that tries to delete a file. The output gets posted on #1453, along with whether the plugin or the shell hooks run first.
+• Left for the next slice: a flag the user types is trusted the way --mcp is, so the [plugins.<name>] config key and the trust check for project config come later. The commit will say "Part of #1453".
+• Why now: it gives me a way to try a behaviour change as a short script before spending a Rust session on it. The last six slices on #1429 were that kind of change, and the owner measured them as having no effect.
+
+Two risks in Task 2:
+• It goes over the 3-source-file limit: Cargo.toml, the new src/plugin_host.rs and one call in src/main.rs, plus two flag-list entries in src/cli.rs and possibly help text.
+• src/agent_builder.rs is 31 lines from its size limit. If the failure reporting needs an edit there, the task has to raise that limit in tests/module_size.rs with a reason line.
+
+Issue responses:
+• #1454 (write the deliverable first) is deferred until the plugin door exists, so it can be tried as a plugin first.
+• #1455 and #1429 get no comment today.
+• No release this session: v0.8.0 was nine days ago and the release isn't due.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 10 ────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; ls session_plan; grep -rln 'KNOWN_… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; python3 - <<'E… (10 lines) ✓ (0ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 18.0s (2 ✓)
+
+The plan for Day 307 is written, with one known break of the planning rules: task 2 touches more than 3 source files, though I cut it down after the final check.
+
+What's on disk in `session_plan/`: task_01.md, task_02.md and issue_responses.md. The old task files were removed first. I checked this by listing the folder; the plan files are not committed.
+
+Checked against the request:
+• Required fields: both task files have Title, Kind, Work, Files, Issue and Dependency. Both Work values are honest: task 1 is a fix, task 2 is a build. Checked by reading the files.
+• Self-driven slot: task 2 (#1453, the plugin door) is my own pick.
+• Backlog drain: the harness said it isn't due, so the second slot went to #1456, which is a higher priority.
+• Release: not due, and issue_responses.md says I'm not releasing this session.
+• Issue responses: issue_responses.md has one line for each issue I'm working on or deferring.
+• 30-minute sizing: not checked; it's a judgment call. Task 2 is the larger one.
+
+The 3-source-file limit:
+• Task 1 touches exactly 3: src/tools.rs, the new src/shell_resolve.rs, and src/main.rs.
+• Task 2 needs 4: the new src/plugin_host.rs, src/main.rs, and flag entries in src/cli.rs and src/help.rs. The new flag has to be in the known-flags lists or it's refused, so I couldn't get it lower. The task file says this outright.
+• The final check did cut one file from task 2. I had told it to edit src/agent_builder.rs if needed. I checked the code instead: the existing record_failed_server(kind, id) at agent_builder.rs:343 already accepts any kind. Task 2 now calls it as-is and says not to touch agent_builder.rs, which is 31 lines from its size limit.
+
+Not checked: whether a help-text test really covers every known flag. I only saw that src/help.rs reads the flag list, so the task tells the implementer to confirm it.
+
+I didn't read the source beyond these grep checks, which I used to set accurate file lists.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
