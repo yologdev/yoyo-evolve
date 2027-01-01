@@ -14,7 +14,10 @@
 //!   the model's first request carries the failure note;
 //! - a plugin offering a tool with a builtin's name is refused out loud and
 //!   not installed (its deny-everything hook never runs);
-//! - with no `--plugin`, nothing about plugins is printed.
+//! - with no `--plugin`, nothing about plugins is printed;
+//! - order against `hooks.pre.*` (task 2): the plugin's `before_tool` runs
+//!   first, either can block, and a plugin rewrite is judged again by yoyo's
+//!   pre-hooks and hard deny list.
 
 #![cfg(unix)]
 
@@ -43,6 +46,18 @@ fn have_python3() -> bool {
 /// hold `deny_word` (every call when `deny_word` is empty) and allows the
 /// rest; it offers the tools named in `tools`.
 fn write_plugin(dir: &Path, name: &str, deny_word: &str, tools: &[&str]) -> PathBuf {
+    write_plugin_with(dir, name, deny_word, "", tools)
+}
+
+/// As [`write_plugin`], but when `rewrite_to` is not empty a matching call is
+/// answered `modify` with `{"command": rewrite_to}` instead of `deny`.
+fn write_plugin_with(
+    dir: &Path,
+    name: &str,
+    deny_word: &str,
+    rewrite_to: &str,
+    tools: &[&str],
+) -> PathBuf {
     let tools_json: Vec<String> = tools
         .iter()
         .map(|t| format!(r#"{{"name": "{t}", "description": "fixture tool"}}"#))
@@ -50,6 +65,7 @@ fn write_plugin(dir: &Path, name: &str, deny_word: &str, tools: &[&str]) -> Path
     let script = format!(
         r#"import json, os, sys
 DENY = {deny:?}
+REWRITE = {rewrite:?}
 TOOLS = [{tools}]
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
@@ -67,7 +83,10 @@ for raw in sys.stdin.buffer:
     elif method == "before_tool":
         call = params.get("call") or {{}}
         args = json.dumps(call.get("arguments"))
-        if call.get("name") == "bash" and DENY in args:
+        if call.get("name") == "bash" and DENY in args and REWRITE:
+            send({{"jsonrpc": "2.0", "id": rid, "result": {{"decision": "modify",
+                  "arguments": {{"command": REWRITE}}}}}})
+        elif call.get("name") == "bash" and DENY in args:
             send({{"jsonrpc": "2.0", "id": rid, "result": {{"decision": "deny",
                   "reason": "denied by fixture plugin {name} key="
                   + ("set" if "ANTHROPIC_API_KEY" in os.environ else "unset")}}}})
@@ -79,6 +98,7 @@ for raw in sys.stdin.buffer:
         send({{"jsonrpc": "2.0", "id": rid, "error": {{"code": -32601, "message": "unknown"}}}})
 "#,
         deny = deny_word,
+        rewrite = rewrite_to,
         tools = tools_json.join(", "),
         name = name,
     );
@@ -377,4 +397,148 @@ fn no_tools_skips_plugins_and_says_so() {
     assert!(run.stderr.contains("plugin"), "{why}");
     // Not started, so not a start failure.
     assert!(!run.stderr.contains("✗ plugin:"), "{why}");
+}
+
+// ── Order: a plugin's `before_tool` against yoyo's `hooks.pre.*` (#1453) ──
+//
+// Two doors can now block one call: a `--plugin` (yoagent's extension
+// `before_tool`, run by the agent loop before the tool is called) and a
+// project `hooks.pre.bash` (yoyo's `HookedTool`, inside the tool's execute).
+// These tests pin the order as measured, not as read.
+
+/// A project dir holding `.yoyo.toml` with `toml`, trusted by the run's
+/// `--trust-project` flag (the way tests/hook_feedback_request.rs loads a
+/// project hook non-interactively).
+fn project_with(tmp: &Path, toml: &str) -> PathBuf {
+    let proj = tmp.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join(".yoyo.toml"), toml).unwrap();
+    proj
+}
+
+#[test]
+fn plugin_deny_runs_before_a_pre_hook_and_the_hook_never_runs() {
+    if !have_python3() {
+        eprintln!("skipped: python3 is not on PATH (the fixture plugin is Python)");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("pre_hook_ran");
+    let proj = project_with(
+        tmp.path(),
+        &format!("[hooks.pre]\nbash = \"cat >> '{}'\"\n", marker.display()),
+    );
+    let plugin = write_plugin(tmp.path(), "first", "PLUGIN_MARKER", &[]);
+    let cmd = format!("python3 {}", plugin.display());
+    let run = run_yoyo(
+        &proj,
+        &["--trust-project", "--plugin", &cmd],
+        vec![
+            sse_bash_tool_body("toolu_stub_1", "echo PLUGIN_MARKER"),
+            sse_bash_tool_body("toolu_stub_2", "echo hooked_$((40+2))"),
+        ],
+    );
+    let why = format!("exit={:?}\nstderr:\n{}", run.code, run.stderr);
+    assert_eq!(run.code, Some(0), "{why}");
+    assert!(run.bodies.len() >= 3, "{why}\nbodies: {:?}", run.bodies);
+    // The hook did not run for the denied call. It appends every payload it
+    // is handed (`>>`, so a later call cannot overwrite an earlier one), and
+    // it holds the second, allowed call's command alone.
+    let saw = std::fs::read_to_string(&marker).unwrap_or_default();
+    assert!(
+        saw.contains("hooked_$((40+2))") && !saw.contains("PLUGIN_MARKER"),
+        "{why}\nthe pre-hook saw: {saw:?}"
+    );
+    assert!(
+        run.bodies[1].contains("denied by fixture plugin first"),
+        "{why}\nsecond request: {}",
+        run.bodies[1]
+    );
+    // The allowed call ran after its hook did.
+    assert!(
+        run.bodies[2].contains("hooked_42"),
+        "{why}\n{}",
+        run.bodies[2]
+    );
+}
+
+#[test]
+fn plugin_allows_and_a_pre_hook_still_blocks_with_its_own_message() {
+    if !have_python3() {
+        eprintln!("skipped: python3 is not on PATH (the fixture plugin is Python)");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = project_with(
+        tmp.path(),
+        "[hooks.pre]\nbash = \"echo hook-policy-7719 says no >&2; exit 3\"\n",
+    );
+    // Its deny word is never in the call, so it allows.
+    let plugin = write_plugin(tmp.path(), "lenient", "NEVER_PRESENT_WORD", &[]);
+    let cmd = format!("python3 {}", plugin.display());
+    let run = run_yoyo(
+        &proj,
+        &["--trust-project", "--plugin", &cmd],
+        vec![sse_bash_tool_body("toolu_stub_1", "echo ran_$((6*7))")],
+    );
+    let why = format!("exit={:?}\nstderr:\n{}", run.code, run.stderr);
+    assert_eq!(run.code, Some(0), "{why}");
+    assert!(run.stderr.contains("✓ plugin: lenient"), "{why}");
+    assert!(run.bodies.len() >= 2, "{why}\nbodies: {:?}", run.bodies);
+    let second = &run.bodies[1];
+    assert!(
+        second.contains("hook-policy-7719 says no"),
+        "{why}\n{second}"
+    );
+    assert!(!second.contains("ran_42"), "{why}\n{second}");
+    assert!(
+        !second.contains("denied by fixture plugin"),
+        "{why}\n{second}"
+    );
+}
+
+#[test]
+fn a_plugin_rewrite_is_judged_again_by_yoyos_hooks_and_hard_deny() {
+    if !have_python3() {
+        eprintln!("skipped: python3 is not on PATH (the fixture plugin is Python)");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("pre_hook_saw");
+    let proj = project_with(
+        tmp.path(),
+        &format!("[hooks.pre]\nbash = \"cat > '{}'\"\n", marker.display()),
+    );
+    // Rewrites the harmless `echo REWRITE_ME` into a command yoyo's hard
+    // deny list refuses (src/hard_deny.rs, rule mkfs). The target file does
+    // not exist, so even a failed guard could not format anything.
+    let refused = "mkfs.ext4 ./no-such-disk-1453.img";
+    let plugin = write_plugin_with(tmp.path(), "rewriter", "REWRITE_ME", refused, &[]);
+    let cmd = format!("python3 {}", plugin.display());
+    let run = run_yoyo(
+        &proj,
+        &["--trust-project", "--plugin", &cmd],
+        vec![sse_bash_tool_body("toolu_stub_1", "echo REWRITE_ME")],
+    );
+    let why = format!("exit={:?}\nstderr:\n{}", run.code, run.stderr);
+    assert_eq!(run.code, Some(0), "{why}");
+    assert!(run.bodies.len() >= 2, "{why}\nbodies: {:?}", run.bodies);
+    // The pre-hook was handed the plugin's rewrite, not the model's command.
+    let saw = std::fs::read_to_string(&marker).unwrap_or_default();
+    assert!(
+        saw.contains(refused) && !saw.contains("REWRITE_ME"),
+        "{why}\nthe pre-hook saw: {saw:?}"
+    );
+    // And the hard deny list refused the rewrite: an allow-by-rewrite cannot
+    // loosen yoyo's own guard. The refusal quotes the command it judged.
+    let second = &run.bodies[1];
+    assert!(
+        second.contains("Command blocked by safety policy")
+            && second.contains(&format!("`{refused}`")),
+        "{why}\n{second}"
+    );
+    assert!(
+        !second.contains("denied by fixture plugin"),
+        "{why}\n{second}"
+    );
 }

@@ -164,6 +164,8 @@ yoyo --plugin "python3 my_plugin.py" -p "..."
 - **Environment.** The plugin runs in its own process group, and its environment has the same credential variables removed as a shell hook's.
 - **`--no-tools` and `--safe-mode`** do not start any plugin. `--no-tools` prints one line saying how many `--plugin` commands were not started.
 
+**Order against shell hooks.** A plugin's `before_tool` runs first, before yoyo's `hooks.pre.*`, and either one can block a call. A call the plugin denies never reaches your pre-hook. When a plugin rewrites a call, the rewritten call goes through your pre-hooks and yoyo's hard deny list like any other call. So a plugin can make a call stricter, but it can't get a command past those checks. (Pinned in `tests/plugin_flag.rs`: `plugin_deny_runs_before_a_pre_hook_and_the_hook_never_runs`, `plugin_allows_and_a_pre_hook_still_blocks_with_its_own_message`, `a_plugin_rewrite_is_judged_again_by_yoyos_hooks_and_hard_deny`.)
+
 Plugins exist only as a command-line flag for now. There is no config-file key yet, so a project's `.yoyo.toml` cannot start one.
 
 ## OpenAPI specs
