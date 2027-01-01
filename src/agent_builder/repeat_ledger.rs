@@ -96,7 +96,8 @@ const PREFIX_WORDS: &[&str] = &["time", "nohup"];
 /// same whatever the expansion yields, so two loops over different lists read
 /// as one step (Day 306's own `for q in …; do curl "…?q=$q"; done`). Such a
 /// line is counted under its exact key only, where the identical text re-sent
-/// is the identical work.
+/// is the identical work: its other steps are not counted as units either
+/// (Day 307: a `python3 -c` filter piped from that curl was).
 pub(crate) fn work_units(command: &str) -> Steps {
     let mut steps = Steps::default();
     let Ok(units) = crate::bash_parse::extract_simple_commands(command) else {
@@ -212,11 +213,18 @@ impl Ledger {
     fn add(&mut self, key: &str, runs: u32, secs: f64) {
         bump(&mut self.lines, key.to_string(), runs, secs);
         let steps = work_units(key);
+        // A line with an expanded step counts under its exact key only.
         // `for s in 1 2 3` and `for s in 4 5 6` differ only in numbers but
-        // not in work when a step expands them: exact key only.
-        if !steps.expanded {
-            bump(&mut self.line_variants, variant_key(key), runs, secs);
+        // not in work when a step expands them. And the line's other steps
+        // are not units either (Day 307): a filter piped from
+        // `curl "…?q=$q"` is fed whatever the expansion fetched, and the
+        // line's one wall time, which may be all the expanded step's, cannot
+        // be split among its steps. Line scope rather than pipeline scope,
+        // because the time is measured per line, not per pipeline.
+        if steps.expanded {
+            return;
         }
+        bump(&mut self.line_variants, variant_key(key), runs, secs);
         let mut variants: Vec<String> = Vec::new();
         for unit in steps.units {
             let v = variant_key(&unit);
@@ -247,8 +255,13 @@ impl Ledger {
         if own_secs.is_some_and(|s| s < MIN_OWN_SECS) {
             return None;
         }
+        let steps = work_units(key);
+        // Counted under its exact key only (see `add`): no unit speaks.
+        if steps.expanded {
+            return None;
+        }
         let floor = group.runs.max(line.runs);
-        let units = work_units(key).units;
+        let units = steps.units;
         // The unit with the most runs speaks; ties go to the first in the line.
         let mut best: Option<(Tally, Scope, &str)> = None;
         for unit in &units {
@@ -561,6 +574,52 @@ mod tests {
         let num = |list: &str| format!("for s in {list}; do ./train.sh --seed $s; done");
         assert_eq!(l.record_run(&num("1 2 3"), 20.0), None);
         assert_eq!(l.record_run(&num("4 5 6"), 20.0), None, "other seeds");
+    }
+
+    /// Day 307's own assessment session, verbatim: the curl step is dropped
+    /// for its `$q`, but the `python3 -c` filter it feeds was a unit of its
+    /// own, differed only in numbers, and was charged the curl's 43 s.
+    #[test]
+    fn a_step_fed_by_an_expanded_step_is_not_the_same_work_twice() {
+        let mut l = Ledger::default();
+        let first = r#"for q in budget deadline; do curl -s "$B/api/wiki/search?q=$q&limit=5" | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(x["title"][:200]) for x in d[:4]]'; done"#;
+        let second = r#"for q in clock timeout;   do curl -s "$B/api/wiki/search?q=$q&limit=5" | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(x["title"][:400]) for x in d[:2]]'; done"#;
+        assert_eq!(l.record_run(first, 21.0), None);
+        assert_eq!(l.record_run(second, 22.0), None, "different fetches");
+        // The same filter word for word is still fed different data.
+        let mut l = Ledger::default();
+        let filter =
+            |list: &str| format!("for q in {list}; do curl -s \"$B?q=$q\" | jq .title; done");
+        assert_eq!(l.record_run(&filter("a b"), 21.0), None);
+        assert_eq!(l.record_run(&filter("c d"), 22.0), None, "same filter");
+        // Nor does a plain step beside an expanded one in the line earn the
+        // expanded step's time: the line's wall time cannot be split.
+        let mut l = Ledger::default();
+        assert_eq!(l.record_run("./prep.sh && ./fetch.sh \"$A\"", 30.0), None);
+        assert_eq!(l.record_run("./prep.sh && ./fetch.sh \"$C\"", 30.0), None);
+    }
+
+    /// The near-misses Day 307's rule must leave firing: with no expansion
+    /// anywhere, a filter in a pipeline still groups by number variant, and
+    /// the identical expanded line re-sent still counts as a line.
+    #[test]
+    fn with_no_expansion_a_piped_step_still_groups_by_numbers() {
+        let mut l = Ledger::default();
+        assert_eq!(
+            l.record_run("python3 eval.py --seeds 200 | tail -5", 20.0),
+            None
+        );
+        assert_eq!(
+            l.record_run("python3 eval.py --seeds 100 | tail -5", 20.0),
+            Some(repeat_note(2, 40.0, Scope::LineVariants, ""))
+        );
+        let mut l = Ledger::default();
+        let first = r#"for q in budget deadline; do curl -s "$B/api/wiki/search?q=$q&limit=5" | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(x["title"][:200]) for x in d[:4]]'; done"#;
+        assert_eq!(l.record_run(first, 21.0), None);
+        assert_eq!(
+            l.record_run(first, 22.0),
+            Some(repeat_note(2, 43.0, Scope::Line, ""))
+        );
     }
 
     #[test]
