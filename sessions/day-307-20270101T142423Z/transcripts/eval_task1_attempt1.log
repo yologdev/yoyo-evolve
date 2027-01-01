@@ -1,0 +1,41 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd ~/.cargo/registry/src/*/yoagent-plugins-0.1.1/ && grep -rn "offered_as\|__" s… ✓ (171ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -n 1120,1135p ~/.cargo/regis… ✓ (15.9s)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && mkdir -p ses… (9 lines) ✓ (12ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 35.0s (3 ✓)
+
+Verdict: PASS. I wrote it to session_plan/eval_task_1.md.
+
+What I checked:
+• Uses the library: the diff starts plugins with the yoagent-plugins crate's own Plugin::spawn_with and installs each one as an extension. It doesn't rebuild the protocol. cargo tree -d shows only one yoagent version, 0.28.5.
+• Tool names: the task expected plugin tools to arrive as <name>__<tool>, but the diff says a plain plugin keeps each tool's own name. The crate source agrees: plugin.rs sets offered_as to the plain name, and only reload.rs adds the prefix. So checking the plain names against the builtin list and the MCP registered list is correct.
+• Tests: all 5 in tests/plugin_flag.rs pass. python3 is installed, so none of them were skipped, and the deny/allow test really ran.
+• Flag and help: yoyo --help lists --plugin <cmd>.
+• Loose ends: every new definition has its consumer in the diff. The new connect_external_servers parameter is passed at its one call site, and the tests/module_size.rs count is updated to 5624 with a reason.
+• Docs: there's a Day-307 section at the end of docs/architecture/src/agent_builder.rs.md, a new Plugins section in docs/src/configuration/skills.md, and a --plugin row in the trust table in permissions.md.
+• Product safety: the flag is opt-in. Without --plugin, nothing loads and nothing is printed (a test pins this), and --no-tools and --safe-mode skip plugins.
+
+I didn't re-run the full suite, since the harness already had it passing.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_1.md;… ✓ (10ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && sed -i 's/`<name>__` prefix/plug… ✓ (6ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.8s (2 ✓)
+
+The verdict is still PASS, and I re-checked session_plan/eval_task_1.md against the format the request sets out. I made one fix to the file:
+
+• Fixed: the intent_alignment line contained the literal text <name>__. The harness counts a line that still has angle-bracket placeholders as unanswered, so that line risked being treated as one. I reworded it to "plugin-name__ prefix", and the file now has no angle brackets.
+• Format, checked against the request: the file has no code fences. It has one Verdict: line and a two-sentence Reason:. All four Checked: lines match the pattern Checked: <item>: PASS|FAIL|N/A: <reason>, each reason is longer than ten characters, and N/A isn't used on any line.
+• Verdict, checked against the request: I didn't re-run the full suite, as instructed. I did try the feature: yoyo --help lists --plugin, and all 5 tests in tests/plugin_flag.rs pass with python3 installed. I also read the diff for missing consumers and for the doc updates.
+• Cross-checked my own way: the diff says a plain plugin's tools keep their own names, while the task expected <name>__<tool>. I read the crate source to settle it: plugin.rs uses the plain name, and only reload.rs adds the prefix. cargo tree -d shows one yoagent version, 0.28.5.
+
+I didn't change any code. Besides the evaluation file, the only other thing I did was the one-time test run above.
+  watch: no files changed this turn — skipping

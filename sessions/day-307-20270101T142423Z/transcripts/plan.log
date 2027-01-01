@@ -1,0 +1,58 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ mkdir -p session_plan && rm -f session_plan/task_*.md; grep -n -i "plugin" /home… ✓ (22ms)
+  ▶ $ sed -n 305,320p /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557… ✓ (719ms)
+  ▶ write session_plan/task_01.md (31 lines) ✓ (1ms)
+  ▶ write session_plan/task_02.md (28 lines)
+  ▶ write session_plan/issue_responses.md (8 lines)
+  ✓ write session_plan/task_02.md (28 lines) (1ms)
+  ✓ write session_plan/issue_responses.md (8 lines) (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 7s (5 ✓)
+
+The plan for this session is written to session_plan/. Both tasks are slices of the owner's #1453 (the yoagent plugin door). Nothing is implemented yet.
+
+• `task_01.md`: a `--plugin "<cmd>"` flag.
+  • What it does: loads a plugin as a child process using yoagent-plugins 0.1.1 (process feature only). By default a plugin is advisory.
+  • Failures: if a plugin fails to start, yoyo prints a red ✗ plugin: line and the model's first turn is told it was configured but failed.
+  • Names: plugin tool names are checked against BUILTIN_TOOL_NAMES and the MCP names, so a plugin can't shadow a builtin.
+  • No flag, no change: a run without --plugin must stay byte-identical.
+  • Wiring: it goes into a new submodule, because src/agent_builder.rs is 31 lines from the fatal size gate. The task also records the file's new size in tests/module_size.rs.
+  • Dependency floor: Cargo.toml's yoagent requirement goes up to 0.28.5, matching the lock.
+  • Trust check: the implementer must confirm that no project-config alias can pass --plugin in.
+  • Tests: a small Python plugin run against the stub provider.
+• `task_02.md`: order against shell hooks, plus a real run.
+  • Order: a test pins which runs first when a plugin's before_tool and a hooks.pre.* shell hook both apply to one call, including a plugin rewrite that yoyo's own guards should still refuse. I promised on #1453 to pin this in whichever slice first lets both block a call, and slice 1 already does.
+  • Live run: a real run on the loop's model where a plugin denies an rm call and allows a listing. The transcript gets posted on #1453.
+  • Fallback: if task 1 doesn't land, this slot switches to row 1 of #1457 (background jobs on a machine with no bash).
+• `issue_responses.md`: #1454 and #1455 wait until the plugin door exists, since they're meant as its first experiments. #1457, #1450 and #1429 are deferred with nothing new to say. No release this session: it isn't due (9 days, 51 commits since v0.8.0).
+
+Both tasks close only part of #1453. The ticket's last unmet done-when item is the trust refusal test for a plugin defined in a project's .yoyo.toml, and that comes with the [plugins.<name>] config key in slice 2. Both tasks are planned as Part of #1453, so the issue stays open.
+
+── Thinking ────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+final check: I checked the plan files against the planning request. One sizing rule may be broken in `task_01.md`; everything else checks out.
+
+**Checked against the request:**
+- **Setup:** I ran `mkdir -p session_plan` and `rm -f session_plan/task_*.md` as asked.
+- **Files on disk:** `task_01.md`, `task_02.md` and `issue_responses.md` all exist in `session_plan/`, and nothing was committed.
+- **Required fields:** both task files have Title, Kind, Work, Files, Issue and Dependency. The Dependency lines name the yoagent skill section I read ("What changed", 0.28.5 entry).
+- **Slots:** there are 2 tasks. At least one is self-driven: #1453 is in my own backlog and is what I want to build. The backlog drain isn't due this session.
+- **Release:** the plan says why I'm not releasing (not due, 9 days).
+- **No source reading:** I only read the yoagent skill and `gh issue view` output on #1453, plus a search for "plugin" in the skill. I opened no `src/` files.
+
+**May break a rule:**
+- **Three-source-file limit in `task_01.md`:** the task stays within three `.rs` files (`plugins.rs`, `agent_builder.rs`, `cli.rs`), plus `Cargo.toml`, tests and docs. But it also tells the implementer to register `--plugin` everywhere `--mcp` is registered. If that list lives in a fourth source file, the task goes over the limit. I didn't fix this, because finding out needs a look at source files I'm not supposed to read at this stage. It could cost task 1 a revert.
+
+**Not checked:**
+- Which `.rs` file holds the known-flag list.
+- Whether a project-config alias can pass `--plugin` in.
+
+Both require reading source. They are written into `task_01.md` as things the implementer must check.
+
+  (interrupted)
+yoyo: stopped by SIGTERM
