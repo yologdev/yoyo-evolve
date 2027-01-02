@@ -1013,6 +1013,38 @@ mod tests {
         assert_eq!(run_scrub_canary(&[]), "sk-run-canary plain-value");
     }
 
+    /// #1457 row 3: a real spawn on a PATH with no `sh` (set on the child's
+    /// `Command` only, never `set_var`) names `sh` and the PATH in the stored
+    /// stderr, instead of "No such file or directory".
+    #[cfg(unix)]
+    #[test]
+    fn run_without_sh_on_path_names_sh_and_the_path() {
+        let empty = tempfile::tempdir().unwrap();
+        let path = empty.path().to_str().unwrap();
+        let result = run_shell_command_with("true", &[("PATH", path)], &[]);
+        assert!(!result.success);
+        assert_eq!(result.exit_code, crate::tools::EXIT_CODE_UNDETERMINED);
+        assert!(result.stdout.is_empty());
+        let err = &result.stderr;
+        assert!(
+            err.starts_with("error running command: cannot run this command"),
+            "{err}"
+        );
+        assert!(err.contains("`sh` was not found on PATH"), "{err}");
+        assert!(err.contains(&format!("PATH={path}")), "{err}");
+        assert!(!err.contains("No such file or directory"), "{err}");
+    }
+
+    /// The near-miss for the test above: through the same seam, an ordinary
+    /// failing command keeps its exit code and its own stderr.
+    #[test]
+    fn run_with_sh_an_ordinary_failure_keeps_its_old_output() {
+        let result = run_shell_command_with("echo nope >&2; exit 3", &[], &[]);
+        assert!(!result.success);
+        assert_eq!(result.exit_code, 3);
+        assert_eq!(result.stderr, "nope");
+    }
+
     #[test]
     fn test_last_failed_run_initially_none() {
         let _guard = FAILED_RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
