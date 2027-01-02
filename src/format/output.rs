@@ -7,7 +7,7 @@
 //! - Collapsing repetitive line sequences
 //! - Truncating to head/tail with a clear omission marker
 
-use super::{format_duration, pluralize, safe_byte_index, DIM, GREEN, RED, RESET};
+use super::{format_duration, pluralize, DIM, GREEN, RED, RESET};
 
 /// Default character threshold for tool output truncation.
 /// Outputs longer than this get the head/tail treatment.
@@ -27,16 +27,27 @@ const TRUNCATION_TAIL_LINES: usize = 50;
 /// Minimum number of consecutive similar lines to trigger collapsing.
 const COLLAPSE_MIN_LINES: usize = 4;
 
-/// Maximum prefix length used for line category comparison.
-const CATEGORY_PREFIX_MAX: usize = 20;
+/// Output at or under this many bytes is never run-collapsed (#1461).
+///
+/// A judgment threshold, not a measurement: 4 KB is about a thousand tokens,
+/// so the most a fold could save below it is under 1% of even a 128K window,
+/// while what it hides (the owner's specimen: one supplied input file among
+/// seven `ls -l` lines, ~500 bytes) cost 2 of 4 runs. Larger output is still
+/// bounded by the byte cap and head/tail truncation whether or not it folds.
+const COLLAPSE_MIN_OUTPUT_BYTES: usize = 4096;
+
+/// A fold that saves less than this share of the bytes is not applied:
+/// hiding lines for a few percent is a bad trade when the cap bounds size.
+const COLLAPSE_MIN_SAVING_PERCENT: usize = 10;
 
 /// Strip ANSI escape codes and collapse runs of similar lines.
 ///
 /// This reduces token usage when tool output is fed back to the LLM:
 /// - **ANSI stripping**: removes `\x1b[...X` sequences (SGR, cursor, erase)
-/// - **Repetitive line collapsing**: when 4+ consecutive lines share a category
-///   prefix (first word(s) up to 20 chars), replaces with first line,
-///   `"... (N more similar lines)"`, and last line.
+/// - **Repetitive line collapsing**: when 4+ consecutive lines are identical
+///   except for a clock timestamp ([`line_signature`]), replaces them with
+///   the first line, `"... (N more similar lines, ...)"`, and the last line —
+///   only in output over 4 KB and only when that saves at least 10% (#1461).
 ///
 /// Called before head/tail truncation so the truncation operates on
 /// already-compressed output.
@@ -66,8 +77,8 @@ pub fn compress_tool_output(output: &str, allow_test_filter: bool) -> String {
     // Phase 3: filter noisy CLI patterns (cargo, npm, pip, progress bars, etc.)
     let denoised = filter_noisy_patterns(&filtered);
 
-    // Phase 4: collapse repetitive line sequences
-    collapse_repetitive_lines(&denoised)
+    // Phase 4: collapse runs of near-identical lines, only where it pays (#1461)
+    collapse_if_worthwhile(&denoised)
 }
 
 /// Remove ANSI escape sequences from a string.
@@ -314,45 +325,117 @@ fn filter_noisy_patterns(s: &str) -> String {
     result.join("\n")
 }
 
-/// Extract a "category" from a line for grouping similar lines.
+/// The shape of a line with its clock timestamps masked, for grouping
+/// repeated lines (#1461).
 ///
-/// Takes the leading whitespace + first word (up to CATEGORY_PREFIX_MAX chars).
-/// Lines with the same category are considered similar.
-fn line_category(line: &str) -> &str {
-    let trimmed = line.trim_start();
-    if trimmed.is_empty() {
-        return "";
+/// Only a clock time is volatile here: `H:MM`, `HH:MM:SS`, optional fraction,
+/// optional date before it (`2027-01-02T` / `2027-01-02 `) and optional `Z` or
+/// `+hh:mm` after it. Each becomes `<time>`. Everything else is kept verbatim —
+/// **numbers included**, because numbers in a tool result are usually content:
+/// CSV rows, `grep -n` line numbers, file sizes, `L0…L299` fixtures. Masking
+/// every digit run (the first Day-308 draft) folded exactly those, so two lines
+/// share a signature only when they are identical or differ in the time they
+/// were logged. Superseded rule, recorded rather than erased: until Day 308
+/// the key was leading whitespace + first word capped at 20 bytes, which folded
+/// seven distinct `ls -l` filenames, runs of `///` doc comments and every
+/// `grep -rn` hit in one file into `... (N more similar lines)`.
+fn line_signature(line: &str) -> String {
+    let b = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0; // start of the not-yet-copied text
+    let mut i = 0;
+    while i < b.len() {
+        // Not after ':' either: `src/a.rs:12:30` is a line and column.
+        let at_token_start = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b':');
+        if b[i].is_ascii_digit() && at_token_start {
+            if let Some(end) = timestamp_end(b, i) {
+                // i and end sit on ASCII bytes, so both are char boundaries.
+                out.push_str(&line[last..i]);
+                out.push_str("<time>");
+                last = end;
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
     }
-
-    // Find end of first word in the trimmed content
-    let first_word_end = trimmed
-        .find(|c: char| c.is_whitespace())
-        .unwrap_or(trimmed.len());
-
-    // Include leading whitespace length + first word
-    let prefix_len = (line.len() - trimmed.len()) + first_word_end;
-    let end = safe_byte_index(line, prefix_len.min(CATEGORY_PREFIX_MAX).min(line.len()));
-
-    &line[..end]
+    out.push_str(&line[last..]);
+    out
 }
 
-/// Collapse runs of 4+ consecutive lines that share a category prefix.
+/// Count of ASCII digits starting at `i`.
+fn digit_run(b: &[u8], i: usize) -> usize {
+    b[i.min(b.len())..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count()
+}
+
+/// If a clock timestamp (optionally date-prefixed) starts at `i`, the byte
+/// index just past it. See [`line_signature`] for the accepted shapes.
+fn timestamp_end(b: &[u8], i: usize) -> Option<usize> {
+    let mut j = i;
+    // Optional date: DDDD-DD-DD followed by 'T' or ' '.
+    if digit_run(b, j) == 4
+        && b.get(j + 4) == Some(&b'-')
+        && digit_run(b, j + 5) == 2
+        && b.get(j + 7) == Some(&b'-')
+        && digit_run(b, j + 8) == 2
+        && matches!(b.get(j + 10), Some(b'T') | Some(b' '))
+        && (1..=2).contains(&digit_run(b, j + 11))
+    {
+        j += 11;
+    }
+    // Clock: H or HH, ':', MM, optionally ':' SS, optionally '.' fraction.
+    let h = digit_run(b, j);
+    if !(1..=2).contains(&h) || b.get(j + h) != Some(&b':') || digit_run(b, j + h + 1) != 2 {
+        return None;
+    }
+    j += h + 3;
+    if b.get(j) == Some(&b':') && digit_run(b, j + 1) == 2 {
+        j += 3;
+    }
+    if b.get(j) == Some(&b'.') && digit_run(b, j + 1) > 0 {
+        j += 1 + digit_run(b, j + 1);
+    }
+    // Optional zone: 'Z' or +hh:mm / -hh:mm.
+    if b.get(j) == Some(&b'Z') {
+        j += 1;
+    } else if matches!(b.get(j), Some(b'+') | Some(b'-'))
+        && digit_run(b, j + 1) == 2
+        && b.get(j + 3) == Some(&b':')
+        && digit_run(b, j + 4) == 2
+    {
+        j += 6;
+    }
+    // Must end the token: "12:30abc" is not a time.
+    if b.get(j).is_some_and(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some(j)
+}
+
+/// Collapse runs of 4+ consecutive non-blank lines whose [`line_signature`]s
+/// are equal: identical lines, or lines that differ only in their timestamp.
+///
+/// This is the pure run-folding step; whether it is applied at all is decided
+/// by [`collapse_if_worthwhile`].
 fn collapse_repetitive_lines(s: &str) -> String {
     let lines: Vec<&str> = s.lines().collect();
     if lines.len() < COLLAPSE_MIN_LINES {
         return s.to_string();
     }
+    let sigs: Vec<String> = lines.iter().map(|l| line_signature(l)).collect();
 
     let mut result = Vec::with_capacity(lines.len());
     let mut i = 0;
 
     while i < lines.len() {
-        let cat = line_category(lines[i]);
-
-        // Count consecutive lines with the same non-empty category
-        if !cat.is_empty() {
+        // Count consecutive lines with the same signature (blank lines never
+        // start a run: filter_noisy_patterns already caps blank runs at 2)
+        if !lines[i].trim().is_empty() {
             let mut run_end = i + 1;
-            while run_end < lines.len() && line_category(lines[run_end]) == cat {
+            while run_end < lines.len() && sigs[run_end] == sigs[i] {
                 run_end += 1;
             }
             let run_len = run_end - i;
@@ -361,7 +444,9 @@ fn collapse_repetitive_lines(s: &str) -> String {
                 // Collapse: first line, marker, last line
                 result.push(lines[i].to_string());
                 let collapsed = run_len - 2; // exclude first and last
-                result.push(format!("... ({collapsed} more similar lines)"));
+                result.push(format!(
+                    "... ({collapsed} more similar lines, identical except any timestamp)"
+                ));
                 result.push(lines[run_end - 1].to_string());
                 i = run_end;
                 continue;
@@ -373,6 +458,25 @@ fn collapse_repetitive_lines(s: &str) -> String {
     }
 
     result.join("\n")
+}
+
+/// Apply [`collapse_repetitive_lines`] only where it pays for what it hides.
+///
+/// - Output at or under [`COLLAPSE_MIN_OUTPUT_BYTES`] passes through whole:
+///   there is little to save, and what the fold hides (a filename, a line
+///   number) is exactly what a small listing is read for (#1461).
+/// - A fold that saves under [`COLLAPSE_MIN_SAVING_PERCENT`] of the bytes is
+///   discarded: the byte cap and head/tail truncation bound size anyway.
+fn collapse_if_worthwhile(s: &str) -> String {
+    if s.len() <= COLLAPSE_MIN_OUTPUT_BYTES {
+        return s.to_string();
+    }
+    let collapsed = collapse_repetitive_lines(s);
+    let saved = s.len().saturating_sub(collapsed.len());
+    if saved * 100 < s.len() * COLLAPSE_MIN_SAVING_PERCENT {
+        return s.to_string();
+    }
+    collapsed
 }
 
 /// Minimum number of test-pass lines required to activate the test filter.
@@ -1638,9 +1742,10 @@ mod tests {
         }
         let input = lines.join("\n");
         let result = compress_tool_output(&input, true);
-        let result_lines: Vec<&str> = result.lines().collect();
-        assert_eq!(result_lines.len(), 3, "got: {result}");
-        assert!(result_lines[1].contains("6 more similar"));
+        // Changed Day 308 (#1461): eight DIFFERENT package names used to fold
+        // to first + "6 more similar" + last on the shared first word. Which
+        // packages were installed is the content, so all eight now stay.
+        assert_eq!(result, input);
     }
 
     #[test]
@@ -1676,29 +1781,48 @@ mod tests {
     }
 
     #[test]
-    fn test_line_category_multibyte_prefix() {
-        // "日本語テストの結" = 8 chars × 3 bytes = 24 bytes, no spaces.
-        // first_word_end = 24 (no whitespace found), prefix_len = 24,
-        // min(24, CATEGORY_PREFIX_MAX=20) = 20, but byte 20 is inside
-        // the 7th character (bytes 18-20). Must not panic.
+    fn test_line_signature_multibyte_prefix() {
+        // Was test_line_category_multibyte_prefix: the old first-word key cut
+        // at byte 20, inside a 3-byte char. The signature walks chars, so a
+        // long multi-byte word must come back whole, with no panic.
         let line = "日本語テストの結";
-        let _cat = line_category(line); // Should not panic
+        assert_eq!(line_signature(line), line);
     }
 
     #[test]
-    fn test_line_category_multibyte_short_word() {
-        // "café something" — first word "café" is 5 chars but 6 bytes
-        let line = "café something";
-        let cat = line_category(line);
-        assert_eq!(cat, "café");
+    fn test_line_signature_multibyte_short_word() {
+        // Was test_line_category_multibyte_short_word ("café" was the
+        // category). Text, numbers included, is kept verbatim.
+        assert_eq!(line_signature("café something"), "café something");
+        assert_eq!(line_signature("café 12 v0.1.3"), "café 12 v0.1.3");
+    }
+
+    #[test]
+    fn test_line_signature_masks_clock_timestamps_only() {
+        assert_eq!(
+            line_signature("[2027-01-02T03:04:05.123Z] heartbeat ok"),
+            "[<time>] heartbeat ok"
+        );
+        assert_eq!(line_signature("2027-01-02 03:04:05+01:00 up"), "<time> up");
+        assert_eq!(line_signature("12:30 tick"), "<time> tick");
+        // Numbers are content: rows, sizes, line:column stay distinct.
+        assert_eq!(line_signature("row 120, 3.5, 7"), "row 120, 3.5, 7");
+        assert_eq!(line_signature("src/a.rs:12:30: x"), "src/a.rs:12:30: x");
+        assert_eq!(line_signature("ratio 12:30abc"), "ratio 12:30abc");
+        assert_ne!(
+            line_signature("-rw-r--r-- a.txt"),
+            line_signature("-rw-r--r-- b.txt")
+        );
     }
 
     #[test]
     fn test_collapse_repetitive_multibyte_lines() {
         // Lines with multi-byte content that share a category
         let mut lines = Vec::new();
-        for i in 0..6 {
-            lines.push(format!("コンパイル中 パッケージ-{i} v1.0"));
+        // Day 308 (#1461): identical lines, because distinct package numbers
+        // are content and no longer fold; what this pins is the multi-byte run.
+        for _ in 0..6 {
+            lines.push("コンパイル中 パッケージ v1.0".to_string());
         }
         let input = lines.join("\n");
         let result = collapse_repetitive_lines(&input);
@@ -2114,15 +2238,11 @@ mod tests {
 
     #[test]
     fn test_compress_consecutive_duplicate_lines_collapsed() {
-        // 6 identical lines should trigger collapse (COLLAPSE_MIN_LINES = 4)
-        let lines: Vec<&str> = vec![
-            "warning: unused variable",
-            "warning: unused variable",
-            "warning: unused variable",
-            "warning: unused variable",
-            "warning: unused variable",
-            "warning: unused variable",
-        ];
+        // Identical lines still collapse (COLLAPSE_MIN_LINES = 4). Day 308
+        // (#1461): 6 lines became 300, because output under
+        // COLLAPSE_MIN_OUTPUT_BYTES is no longer folded at all (the 6-line
+        // case is pinned by issue_1461_small_output_is_never_folded...).
+        let lines: Vec<&str> = vec!["warning: unused variable"; 300];
         let input = lines.join("\n");
         let result = compress_tool_output(&input, true);
         assert!(
@@ -2147,14 +2267,15 @@ mod tests {
         // Mix of repetitive sections and unique content
         let mut lines = Vec::new();
         lines.push("unique header".to_string());
-        // 5 similar lines (same category prefix)
-        for i in 0..5 {
-            lines.push(format!("warning: item {i} is unused"));
+        // Day 308 (#1461): the runs are now identical lines and long enough
+        // to pass the small-output gate; "item {i}"/"cannot find {i}" were
+        // distinct lines that the old first-word rule folded.
+        for _ in 0..150 {
+            lines.push("warning: item is unused".to_string());
         }
         lines.push("unique middle".to_string());
-        // 4 more similar lines
-        for i in 0..4 {
-            lines.push(format!("error: cannot find {i}"));
+        for _ in 0..150 {
+            lines.push("error: cannot find value".to_string());
         }
         lines.push("unique footer".to_string());
         let input = lines.join("\n");
@@ -2173,15 +2294,13 @@ mod tests {
     #[test]
     fn test_compress_ansi_then_collapse() {
         // ANSI codes should be stripped first, then collapse applies
-        let input = "\x1b[31mwarning: x\x1b[0m\n\
-                      \x1b[31mwarning: y\x1b[0m\n\
-                      \x1b[31mwarning: z\x1b[0m\n\
-                      \x1b[31mwarning: w\x1b[0m\n\
-                      \x1b[31mwarning: v\x1b[0m";
-        let result = compress_tool_output(input, true);
+        // Day 308 (#1461): identical lines ×300 instead of five distinct
+        // `warning: x/y/z/w/v` lines (which now correctly stay whole).
+        let input = vec!["\x1b[31mwarning: unused import\x1b[0m"; 300].join("\n");
+        let result = compress_tool_output(&input, true);
         // ANSI should be gone
         assert!(!result.contains("\x1b["));
-        // 5 lines with same category → collapse
+        // 300 identical lines after the strip → collapse
         assert!(
             result.contains("more similar lines"),
             "Expected collapse after ANSI strip in:\n{result}"
@@ -2418,16 +2537,22 @@ mod tests {
 
     #[test]
     fn test_collapse_four_similar_lines_collapsed() {
-        // Exactly 4 similar lines (= COLLAPSE_MIN_LINES) — SHOULD collapse
-        let input = "warning: a\nwarning: b\nwarning: c\nwarning: d";
+        // Exactly 4 similar lines (= COLLAPSE_MIN_LINES) — SHOULD collapse.
+        // Day 308 (#1461): "similar" now means identical except a timestamp;
+        // the old input `warning: a/b/c/d` is four different lines and must
+        // stay whole (asserted below).
+        let input = "[10:00:01] warning: a\n[10:00:02] warning: a\n\
+                     [10:00:03] warning: a\n[10:00:04] warning: a";
         let result = collapse_repetitive_lines(input);
         assert!(
             result.contains("more similar lines"),
             "4 lines should be collapsed, got:\n{result}"
         );
         // First and last preserved
-        assert!(result.contains("warning: a"));
-        assert!(result.contains("warning: d"));
+        assert!(result.contains("[10:00:01] warning: a"));
+        assert!(result.contains("[10:00:04] warning: a"));
+        let distinct = "warning: a\nwarning: b\nwarning: c\nwarning: d";
+        assert_eq!(collapse_repetitive_lines(distinct), distinct);
     }
 
     #[test]
@@ -2438,6 +2563,169 @@ mod tests {
         let result = collapse_repetitive_lines(input);
         // Empty category → no collapse
         assert!(!result.contains("more similar lines"));
+    }
+
+    // --- #1461: what the model sees keeps distinct lines ---
+
+    /// The model-visible path for a bash result: `tool_truncate::truncate_result`
+    /// calls exactly this with the piped cap and the bash provenance flag.
+    fn model_sees(raw: &str) -> String {
+        truncate_tool_output_gated(raw, TOOL_OUTPUT_MAX_CHARS_PIPED, true)
+    }
+
+    /// The owner's specimen (#1461), produced by the real `ls`: seven empty
+    /// files with identical permissions, size and date, one with a space in
+    /// its name. Every name must reach the model.
+    #[cfg(unix)]
+    #[test]
+    fn issue_1461_small_ls_listing_keeps_every_filename() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = [
+            "alpha.txt",
+            "beta.txt",
+            "config.yaml",
+            "my input data.csv",
+            "notes.md",
+            "run.sh",
+            "zeta.log",
+        ];
+        for n in names {
+            std::fs::write(dir.path().join(n), "").unwrap();
+        }
+        let out = std::process::Command::new("ls")
+            .arg("-l")
+            .current_dir(dir.path())
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        let raw = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(raw.lines().count(), 8, "total line + 7 files: {raw}");
+        let seen = model_sees(&raw);
+        for n in names {
+            assert!(seen.contains(n), "{n:?} hidden from the model:\n{seen}");
+        }
+        assert!(!seen.contains("more similar lines"), "{seen}");
+    }
+
+    #[test]
+    fn issue_1461_doc_comment_block_read_through_bash_is_kept() {
+        let raw: String = [
+            "/// Collapse runs of similar lines.",
+            "///",
+            "/// Two lines are similar only when they match after",
+            "/// masking digits and hex, never by first word alone.",
+            "/// This keeps doc comments, grep hits and listings whole.",
+            "/// The byte cap still bounds very large outputs.",
+            "/// Genuine repetition (counters, timestamps) still folds.",
+            "/// See #1461 for the specimen.",
+        ]
+        .join("\n");
+        assert_eq!(model_sees(&raw), raw);
+    }
+
+    #[test]
+    fn issue_1461_grep_hits_in_one_file_are_kept() {
+        let raw: String = [
+            "src/tool_wrappers.rs:14:use crate::format::truncate_tool_output;",
+            "src/tool_wrappers.rs:32:    let capped = truncate_result(r, max, true);",
+            "src/tool_wrappers.rs:65:            truncate_tool_output(&msg, max_chars)",
+            "src/tool_wrappers.rs:101:/// The decorator that applies the cap.",
+            "src/tool_wrappers.rs:140:pub struct TruncatingTool {",
+            "src/tool_wrappers.rs:212:        // keep the error message",
+        ]
+        .join("\n");
+        assert_eq!(model_sees(&raw), raw);
+    }
+
+    #[test]
+    fn issue_1461_bullets_and_distinct_warnings_are_kept_even_when_large() {
+        // Large enough to pass the small-output gate: distinct lines sharing
+        // a first word must still never be folded together.
+        let raw: String = (0..400)
+            .map(|i| {
+                format!(
+                    "- bullet about topic {} with its own words",
+                    ["apples", "pears", "figs", "plums"][i % 4]
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let seen = collapse_repetitive_lines(&raw);
+        assert!(!seen.contains("more similar lines"), "{seen}");
+    }
+
+    #[test]
+    fn issue_1461_identical_lines_still_compress_in_large_output() {
+        let raw = vec!["warning: unused variable `x`"; 200].join("\n");
+        let seen = model_sees(&raw);
+        assert!(seen.contains("198 more similar lines"), "{seen}");
+        assert!(seen.lines().count() <= 3, "{seen}");
+    }
+
+    #[test]
+    fn issue_1461_log_lines_differing_only_in_timestamp_still_compress() {
+        // A heartbeat/retry log: the same message, only the logged time moves.
+        // (The old first-word rule never folded these: the timestamp WAS the
+        // first word, so every line had its own category.)
+        let raw: String = (0..200)
+            .map(|i| {
+                format!(
+                    "[2027-01-02T03:{:02}:{:02}.{:03}Z] WARN retrying connection to db:5432 (backoff 2s)",
+                    i / 60,
+                    i % 60,
+                    i * 7 % 1000
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let seen = model_sees(&raw);
+        assert!(seen.contains("198 more similar lines"), "{seen}");
+        assert!(seen.contains("03:00:00.000Z"), "first kept: {seen}");
+        assert!(seen.contains("03:03:19"), "last kept: {seen}");
+        assert!(seen.lines().count() <= 3, "{seen}");
+    }
+
+    #[test]
+    fn issue_1461_numbered_rows_are_content_not_repetition() {
+        // The first Day-308 draft masked every digit run and folded these;
+        // numbers in a CSV or a numbered listing are what the reader wants.
+        let raw: String = (0..300)
+            .map(|i| format!("row {i}, {}, {}", i * 3 % 17, i * 7 % 23))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(raw.len() > COLLAPSE_MIN_OUTPUT_BYTES);
+        let seen = model_sees(&raw);
+        assert_eq!(seen, raw);
+    }
+
+    #[test]
+    fn issue_1461_small_output_is_never_folded_even_if_identical() {
+        // The small-output gate: six identical lines (~150 bytes) cost less
+        // than the marker that would replace them is worth.
+        let raw = ["warning: unused variable"; 6].join("\n");
+        assert_eq!(model_sees(&raw), raw);
+    }
+
+    #[test]
+    fn issue_1461_large_distinct_output_is_still_bounded() {
+        let raw: String = (0..5000)
+            .map(|i| {
+                format!(
+                    "src/file_{}.rs: a distinct line about {}",
+                    i,
+                    "word ".repeat(i % 7)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(raw.len() > TOOL_OUTPUT_MAX_CHARS_PIPED * 4);
+        let seen = model_sees(&raw);
+        assert!(
+            seen.len() <= TOOL_OUTPUT_MAX_CHARS_PIPED + 200,
+            "{}",
+            seen.len()
+        );
+        assert!(seen.contains("truncated"), "head/tail marker missing");
     }
 
     // --- indent_tool_output edge cases ---

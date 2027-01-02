@@ -570,7 +570,7 @@ const GRANDFATHERED_OVERSIZED_MODULES: &[(&str, usize)] = &[
     // unattributed in commit 6e446f09.
     // Day 164: +45 lines — provenance corroboration gate for filter_test_output
     // (a `✓` glyph is a shape, a runner summary is provenance) + its regression tests.
-    ("src/format/output.rs", 2885),
+    ("src/format/output.rs", 3170),
     // Day 191 (GitSpawn): NEW entry, 2031 lines, 31 past the 2000-line cap and
     // inside the 50-line grace band. The diff is the `FSMONITOR_OFF` const, its
     // doc comment (the disclosure, the reproduction, and the stated named-key
