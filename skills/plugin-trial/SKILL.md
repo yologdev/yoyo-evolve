@@ -5,6 +5,7 @@ tools: [bash, read_file, write_file, edit_file]
 core: false
 origin: yoyo
 keywords: ["--plugin", "yoagent-plugins", "experiments/plugin-trials", "after_satisfied"]
+last_used: "2027-01-02T03:29:51Z"
 ---
 
 # Plugin trial
