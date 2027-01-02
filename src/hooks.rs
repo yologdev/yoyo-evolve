@@ -777,7 +777,14 @@ impl ShellHook {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Failed to spawn hook command: {e}"))?;
+            .map_err(|e| {
+                // The PATH the child searched: the hook's own, else ours.
+                let path = crate::shell_resolve::child_path_var(env_vars);
+                match crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref()) {
+                    Some(msg) => format!("Failed to spawn hook command: {msg}"),
+                    None => format!("Failed to spawn hook command: {e}"),
+                }
+            })?;
 
         // Hand over the payload and **drop the handle**, which closes the pipe
         // and sends EOF — a hook that never reads stdin is unaffected, and one
@@ -1453,6 +1460,10 @@ mod hooks_scrub_tests;
 #[cfg(all(test, unix))]
 #[path = "hooks_stderr_drain_tests.rs"]
 mod hooks_stderr_drain_tests;
+
+#[cfg(all(test, unix))]
+#[path = "hooks_no_sh_tests.rs"]
+mod hooks_no_sh_tests;
 
 #[cfg(test)]
 mod tests {

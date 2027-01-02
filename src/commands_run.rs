@@ -293,11 +293,15 @@ fn run_shell_command_with(cmd: &str, extra_env: &[(&str, &str)], scrub: &[&str])
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("{RED}  error running command: {e}{RESET}\n");
+            // The PATH the shell was searched on: the override, else ours.
+            let path = crate::shell_resolve::child_path_var(extra_env);
+            let why = crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref())
+                .unwrap_or_else(|| e.to_string());
+            eprintln!("{RED}  error running command: {why}{RESET}\n");
             return RunResult {
                 exit_code: crate::tools::EXIT_CODE_UNDETERMINED,
                 stdout: String::new(),
-                stderr: format!("error running command: {e}"),
+                stderr: format!("error running command: {why}"),
                 elapsed: start.elapsed(),
                 success: false,
             };

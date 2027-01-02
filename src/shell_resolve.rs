@@ -102,6 +102,41 @@ pub(crate) fn no_shell_message(path_var: Option<&OsStr>) -> String {
     )
 }
 
+/// What to say when spawning `program` (a hook's or `/run`'s `sh -c`) failed
+/// with `err`: `Some` names the missing interpreter and the PATH that was
+/// searched when the error is NotFound, `None` keeps the caller's old wording
+/// for every other error (#1457 rows 2-3). Without this a missing `sh` read
+/// as "No such file or directory", as if the user's command or file were gone.
+pub(crate) fn missing_program_message(
+    err: &std::io::Error,
+    program: &str,
+    path_var: Option<&OsStr>,
+) -> Option<String> {
+    if err.kind() != std::io::ErrorKind::NotFound {
+        return None;
+    }
+    let path = match path_var {
+        Some(p) => p.to_string_lossy().into_owned(),
+        None => "(unset)".to_string(),
+    };
+    Some(format!(
+        "cannot run this command: `{program}` was not found on PATH (PATH={path}); \
+         yoyo runs it with `{program} -c`, so install a POSIX {program} or add its \
+         directory to PATH"
+    ))
+}
+
+/// The PATH a child spawned with these extra env pairs searches: the last
+/// `PATH` among them, else this process's.
+pub(crate) fn child_path_var(extra_env: &[(&str, &str)]) -> Option<std::ffi::OsString> {
+    extra_env
+        .iter()
+        .rev()
+        .find(|(k, _)| *k == "PATH")
+        .map(|(_, v)| std::ffi::OsString::from(v))
+        .or_else(|| std::env::var_os("PATH"))
+}
+
 /// The line every result of a command run under `sh` carries.
 pub(crate) fn sh_note(sh: &Path) -> String {
     format!(
@@ -255,6 +290,27 @@ mod tests {
             resolve_shell(Some(dir.path().as_os_str()), Path::new("/nonexistent/sh")),
             ShellChoice::None
         );
+    }
+
+    #[test]
+    fn missing_program_names_sh_and_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let msg = missing_program_message(&not_found(), "sh", Some(dir.path().as_os_str()))
+            .expect("NotFound gets a message");
+        assert!(msg.contains("`sh` was not found on PATH"), "{msg}");
+        assert!(
+            msg.contains(&format!("PATH={}", dir.path().display())),
+            "{msg}"
+        );
+        assert!(!msg.contains("No such file or directory"), "{msg}");
+        let unset = missing_program_message(&not_found(), "sh", None).unwrap();
+        assert!(unset.contains("PATH=(unset)"), "{unset}");
+    }
+
+    #[test]
+    fn missing_program_leaves_other_errors_alone() {
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(missing_program_message(&e, "sh", None), None);
     }
 
     #[test]
