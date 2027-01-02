@@ -80,9 +80,13 @@ a plugin cannot touch those.
 plugin that runs a fixture's hidden checker after every tool call and
 records output tokens before and after the request was first satisfied,
 and how many of the "after" tokens were yoyo's final-check turns.
-`run_trial.sh <fixture> <base|plugin> <n>` runs one trial,
+`run_trial.sh <fixture> <base|plugin|nofc> <n> [outdir]` runs one trial
+(`nofc` = `plugin` with yoyo's final check off, `YOYO_NO_FINAL_CHECK=1`),
 `summarize.py [dir] [--texts]` tabulates and prints what the model did
-after satisfaction. First batch: `experiments/plugin-trials/results/`.
+after satisfaction. Batches: `experiments/plugin-trials/results/`. Trial 2
+(2027-01-02) is a warning for trap fixtures: a requirement stated in the
+prompt is one the model tests before it stops (0 of 18 first stops wrong), so
+count wrong first stops on the baseline before running any with/without arm.
 
 Do not add a trial plugin to `.yoyo.toml`: the loop's config stays as the
 owner set it, and a trial is a run-time flag.

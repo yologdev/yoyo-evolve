@@ -30,14 +30,20 @@ yoyo=${YOYO:-$repo/target/debug/yoyo}
 
 args=(--provider "$provider" --model "$model" --thinking "$thinking" --yes
       --output-format stream-json -p "$(cat "$fx/prompt.txt")")
-if [ "$arm" = plugin ]; then
-  args+=(--plugin "python3 $here/after_satisfied.py")
-fi
+# Arms: base (no plugin), plugin (the recorder), nofc (the recorder with
+# yoyo's final check turned off, src/agent_builder/final_check.rs DISABLE_ENV).
+nofc=
+case $arm in
+  base) ;;
+  plugin) args+=(--plugin "python3 $here/after_satisfied.py") ;;
+  nofc) args+=(--plugin "python3 $here/after_satisfied.py"); nofc=1 ;;
+  *) echo "unknown arm $arm (base, plugin, nofc)" >&2; exit 2 ;;
+esac
 start=$(date +%s)
 (
   cd "$run/work" || exit 2
   TRIAL_CHECK="sh $fx/check.sh" TRIAL_WORKDIR="$run/work" TRIAL_LOG="$run/plugin.jsonl" \
-    "$yoyo" "${args[@]}" > "$run/events.jsonl" 2> "$run/stderr.txt"
+    YOYO_NO_FINAL_CHECK=$nofc "$yoyo" "${args[@]}" > "$run/events.jsonl" 2> "$run/stderr.txt"
   echo $? > "$run/exit"
 )
 end=$(date +%s)
