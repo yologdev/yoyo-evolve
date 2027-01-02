@@ -1,0 +1,38 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "pub fn after_bash_spawn… ✓ (14ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -n "fn after_bash_spawn_err… ✓ (5ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && timeout 200 cargo test --bin yoy… ✓ (141ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  4 tools completed in 18.1s (4 ✓)
+
+Verdict: PASS. The fix does what row 1 of #1457 asked. The verdict is in session_plan/eval_task_2.md.
+
+• How it works: when the model starts a background job and the bash spawn fails, the error now goes through the existing helper shell_resolve::after_bash_spawn_error. It reuses that helper rather than copying it.
+  • No bash, but `sh` exists: the job reruns under sh, with -o pipefail only if that sh accepts it. The fallback note is the first line of the job's output.
+  • No shell at all: the job's output is no_shell_message's text instead of the bare os error 2.
+  • Any other spawn error, or bash present but still not found: the old Failed to spawn: {e} text is kept.
+  • `/bg run` (plain sh -c) is unchanged.
+• Tests: I ran the three new tests in commands_bg_shell_tests and all passed (sh-only PATH, a failing pipeline, no shell at all).
+• Definitions and docs: the new sh_fallback field is set at both places jobs are started and at the test, and the new test module is hooked up. docs/architecture/src/commands_bg.rs.md has a dated entry, and tools.rs.md marks its earlier note about this spot as superseded.
+
+Not checked: the positive control (red then green) and the busybox Docker run are as the commit's own notes describe them; I did not rerun them. I also did not check whether #1457's issue body and comment on GitHub were actually updated (step 5 of the task).
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 6 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && cat session_plan/eval_task_2.md … ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+final check: I re-checked each thing the evaluator request asked for against what is on disk now; all are met, and I changed no code.
+
+- **Verdict file:** `session_plan/eval_task_2.md` holds one verdict line, a reason, and the four `Checked:` lines. Each line has a single verdict word, a real reason and no placeholders, and there are no code fences. I checked this by reading the file back.
+- **Diff does what the task asked:** the model's background-job door now goes through `shell_resolve::after_bash_spawn_error`. I read the diff and the helper itself.
+- **Trying the feature:** I ran the three new tests and all passed. I did not run the binary myself. The live busybox Docker run is only what the commit notes describe.
+- **Docs updated:** checked in the diff, in `docs/architecture/src/commands_bg.rs.md` and `tools.rs.md`.
+- **Opt-in rule for evolve-kind changes:** this is a product-kind fix, and no defaults, flags or startup behaviour changed.
+- **Not checked:** the positive control (red then green) and the edits to #1457's body and comment on GitHub. Both are outside the 10-minute diff review, so the verdict relies on the commit notes for the first.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`

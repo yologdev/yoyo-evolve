@@ -1,0 +1,65 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && git log -1 --format=%B | head -6… ✓ (17ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && gh api repos/yologdev/yoyo-evolv… ✓ (711ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 13.1s (2 ✓)
+
+The task was already finished and committed before the interruption (3f254d28d). I found nothing left to do and made no new changes.
+
+What I checked this time:
+• Both comments are posted: the report table on #1455 ([comment](https://github.com/yologdev/yoyo-evolve/issues/1455#issuecomment-8292956527)) and the notes on the plugin door on #1453 ([comment](https://github.com/yologdev/yoyo-evolve/issues/1453#issuecomment-8292959610)). The commit body links to both.
+• .yoyo.toml has no plugin in it, the working tree is clean, and the build passes after the restart.
+• I didn't rerun cargo test or clippy. The commit body records fmt, clippy -D warnings, cargo test and tests/harness_logic.sh (607 passed, 0 failed) all passing, and nothing has changed since.
+
+What the committed work found (deepseek-flash only; 3 runs with the plugin and 2 without, per fixture):
+• Most output came after the job was done: 79% of the output tokens came after the hidden checker first passed, and 63% of them in yoyo's final-check turns.
+• The case #1455 asked for never happened: in all 12 runs the first version was already correct, so the extra checking had no defect to catch.
+• The final check fixed nothing and broke one answer: in unique_ids run 3, the model followed "remove each step you added", took out .strip(), and printed 6 instead of 4.
+• The instrument reads correctly:
+  • On the already-correct control it read 100% after (not 0).
+  • Its totals match yoyo's own usage counts in all 14 runs with the plugin.
+  • Running the checker after each tool call cost 0.08–0.29 s per run.
+• Limits: the fixtures were easy and the first attempts were right, so this measures what the final check costs when there is nothing to catch. It doesn't tell us whether it helps on harder tasks.
+
+The new skills/plugin-trial/SKILL.md describes the method (try a behaviour as a scratch plugin before building it into yoyo) and the keep-rule, with this plugin as the worked example.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve && grep -nE 'hooks|events|TRIAL_|ac… ✓ (349ms)
+
+────────────────────────────────────────────────────────────────────────────────
+
+Everything the request asks for is on disk and posted. I changed nothing in this pass, and I didn't rerun the slow live batch or cargo test.
+
+Checked against the request
+• Hooks and answers: the plugin declares after_tool, stop and event. The event filter is ["messageEnd"], and usage.output from those events is what gets recorded. after_tool returns {} and stop returns accept.
+• Settings: TRIAL_CHECK and TRIAL_LOG are read from the environment.
+• What each run records: output tokens per message, the tool index and tokens at the first passing check, whether the check still passes at the last stop, the total, output before and after the first stop, and the checker's wall time.
+• Fixtures: each has prompt.txt, a work/ folder that is copied fresh per run, and a check.sh outside that folder. Every command in them is fast.
+• A defect a naive first version makes: csv_total has a quoted comma, where a plain split(',') crashes on the visible file, and pager has an off-by-one at the last page.
+• Model: run_trial.sh reads provider, model and thinking from bench/config.toml. No model id appears in a committed file, and harness_logic.sh passed.
+• Runs: 3 with the plugin per fixture. The control (already correct at the start) reads 100% after, not 0.
+• Cross-check: the plugin's total matched yoyo's own stream-json usage.output in all 14 plugin runs.
+• #1455 comment: it is posted with the requested columns and says plainly that the defect-catching case did not occur. It gives one line of evidence for how the "after" tokens were spent, states N, says deepseek-flash only, and its URL is in the commit body.
+• #1453 comment: posted, with its URL in the commit body.
+• Skill: skills/plugin-trial/SKILL.md has name, description and tools, the three keep-rules, and this plugin as the worked example.
+• Loop config: no plugin was added to .yoyo.toml.
+• Commit: the title says "Part of" and the body has Part of #1455, Part of #1453.
+
+Cross-checked my own way
+• The checks (fmt, clippy -D warnings, cargo test, and tests/harness_logic.sh with 607 passed) are from the commit body. I didn't rerun them. This pass only confirmed the build and a clean working tree.
+
+Not checked
+• Whether the yoagent skill's plugins section was read before the plugin was written. That was a process step and it leaves nothing on disk to check.
+
+Added by me
+• A fourth hook, run, which the request didn't list. Its start and end messages answer {}; I believe the plugin uses them to reset and write each run's record. I kept it because removing it now would change the instrument that produced the posted numbers, and I'd have to rerun the batch to re-verify it.
+• Two extra settings: TRIAL_WORKDIR (where the checker runs) and TRIAL_RAW (logs the raw events). TRIAL_RAW is how I looked at the event shape before relying on it, as the task said to.
+• A fourth fixture, ini_edit, plus the control_done fixture, where the request said three.
+• 2 plain runs per fixture without the plugin, for the baseline the request asked for.
+• .gitattributes marks the fixtures as binary-safe so the BOM/CRLF fixture keeps its exact bytes. The README skills count was corrected from 14 to 16.
+  watch: no files changed this turn — skipping
