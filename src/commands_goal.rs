@@ -502,7 +502,14 @@ fn run_verify_command_with(cmd: &str, extra_env: &[(&str, &str)], scrub: &[&str]
             }
             (code, cap_verify_output(&combined))
         }
-        Err(e) => (-1, format!("Failed to run verify command: {e}")),
+        Err(e) => {
+            // The PATH the child searched: the override, else ours (#1457 row 5).
+            let path = crate::shell_resolve::child_path_var(extra_env);
+            match crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref()) {
+                Some(msg) => (-1, format!("Failed to run verify command: {msg}")),
+                None => (-1, format!("Failed to run verify command: {e}")),
+            }
+        }
     }
 }
 

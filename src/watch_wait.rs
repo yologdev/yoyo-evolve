@@ -122,7 +122,12 @@ fn run_capture_with_grace(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::subprocess_env::apply_scrub_std(&mut command, scrub);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut child = command.spawn().map_err(|e| {
+        // The PATH the child searched: the override, else ours (#1457 row 4).
+        let path = crate::shell_resolve::child_path_var(extra_env);
+        crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref())
+            .unwrap_or_else(|| e.to_string())
+    })?;
 
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let stdout = child.stdout.take().expect("stdout was piped");
@@ -283,5 +288,42 @@ mod tests {
     #[test]
     fn watch_child_keeps_the_provider_key_with_an_empty_scrub_list() {
         assert_eq!(watch_scrub_canary(&[]), vec!["sk-watch-canary plain-value"]);
+    }
+    /// #1457 row 4: with no `sh` on the child's PATH (set on the `Command`
+    /// only, never `set_var`), the watch spawn names `sh` and the PATH
+    /// searched instead of "No such file or directory".
+    #[cfg(unix)]
+    #[test]
+    fn watch_without_sh_on_path_names_sh_and_the_path() {
+        let empty = tempfile::tempdir().unwrap();
+        let path = empty.path().to_str().unwrap();
+        let err = run_capture_with_grace(
+            "true",
+            Box::new(|_| {}),
+            Duration::ZERO,
+            &[("PATH", path)],
+            &[],
+        )
+        .expect_err("no sh on this PATH");
+        assert!(err.starts_with("cannot run this command"), "{err}");
+        assert!(err.contains("`sh` was not found on PATH"), "{err}");
+        assert!(err.contains(&format!("PATH={path}")), "{err}");
+        assert!(!err.contains("No such file or directory"), "{err}");
+    }
+
+    /// The near-miss: an ordinary failing watch command still spawns and
+    /// reports failure with its own stderr.
+    #[test]
+    fn watch_an_ordinary_failure_keeps_its_old_output() {
+        let cap = run_capture_with_grace(
+            "echo nope >&2; exit 3",
+            Box::new(|_| {}),
+            WATCH_READER_GRACE,
+            &[],
+            &[],
+        )
+        .expect("sh spawns");
+        assert!(!cap.success);
+        assert_eq!(cap.stderr_lines, vec!["nope"]);
     }
 }
