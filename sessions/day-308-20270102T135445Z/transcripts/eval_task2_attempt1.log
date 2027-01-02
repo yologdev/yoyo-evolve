@@ -1,0 +1,40 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; git log -3 --format='%h %s%n%b' | … ✓ (15ms)
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; sed -n 810,818p src/commands_goal.… ✓ (6ms)
+  ▶ write session_plan/eval_task_2.md (6 lines) ✓ (1ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  3 tools completed in 16.9s (3 ✓)
+
+My verdict is PASS, and I've written it to session_plan/eval_task_2.md. I didn't run the binary, because neither door can be reached without a model turn; my evidence is the diff, the commit message and two source checks.
+
+• Code: both places that start sh now say when sh is missing. That is run_capture_with_grace in src/watch_wait.rs (/watch) and run_verify_command_with in src/commands_goal.rs (/goal verify). Both use shell_resolve::missing_program_message with child_path_var(extra_env), the same way hooks and /run do. Any other spawn error keeps its old wording, and /goal verify still returns -1.
+• Tests: the tests without sh are unix-only, and they set PATH on the Command itself rather than with set_var. Each door also has a near-miss test where a command that exits 3 keeps its old output. The /goal tests sit in a module that is only compiled on unix (#[cfg(all(test, unix))], commands_goal.rs:814).
+• Docs: there are new dated Day-308 entries at the end of all four files: hooks.rs.md, commands_run.rs.md, watch_wait.rs.md and commands_goal.rs.md.
+• Commit message (1dd1dd456): it has Part of #1457, lists rows 1–5 as fixed, and copies rows 6–11 from the issue's table as the Remaining list. It mentions #1464 without a "Fixes" keyword and states honestly that the live check was not run.
+• Product impact: only an error message on a failure path changes; no defaults, CLI flags or startup behaviour are touched.
+
+One small nit, not a reason to fail: the /watch near-miss test isn't marked unix-only. It needs sh to run, just like the existing watch tests next to it.
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ╭─ Turn 5 ─────────────────────────────────────────────────────────────╮
+  ▶ $ cd /home/runner/work/yoyo-evolve/yoyo-evolve; cat session_plan/eval_task_2.md; g… ✓ (7ms)
+  ▶ edit session_plan/eval_task_2.md (1 → 1 lines)
+  - the verbatim rows 6-11 Remaining table
+  + a rows 6-11 Remaining table naming all five items the task listed (not diffed against the issue text itself)
+ ✓ (2ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  2 tools completed in 9.9s (2 ✓)
+
+I re-checked the request and the verdict file, and made one fix: the verdict had called the commit's Remaining list "verbatim" from issue #1457, but I never opened the issue, so it now says that comparison wasn't done. The verdict is still PASS, in session_plan/eval_task_2.md.
+
+• The verdict file: checked against the request. It is at session_plan/eval_task_2.md, with a Verdict: line, a Reason: line and the four Checked: lines in the required order. No line still has placeholder brackets, each reason is longer than ten characters, and there are no code fences.
+• Whether the diff matches the task: checked from the diff and the commit message. Both places that start sh now use missing_program_message and child_path_var, the same helpers hooks and /run use. Each has a test that runs with no sh on PATH and a second test where an ordinary failing command keeps its old output. There are four new docs entries, and the commit message has the ledger the task asked for. I also confirmed myself that the /goal tests only compile on unix (commands_goal.rs:814) and that both helpers already exist (shell_resolve.rs:110 and :131).
+• "Remaining" rows copied word for word from issue #1457: not checked against the issue itself. The commit lists all five items the task names, but I didn't compare the wording to the issue.
+• Running the binary: not done. Neither /watch nor /goal verify can be reached without a model turn, and the build and tests had already passed in the harness, so I didn't rerun them.
+• No code changed: confirmed; git status shows nothing besides my verdict file.
+  ✓ Watch passed: `cargo clippy --all-targets -- -D warnings && cargo test`
