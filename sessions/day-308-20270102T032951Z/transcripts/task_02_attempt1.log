@@ -1,0 +1,141 @@
+  yoyo (piped mode) — model: claude-opus-5-5
+  👀 Auto-watch: `cargo clippy --all-targets -- -D warnings && cargo test` (disable with auto_watch = false)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ cat src/shell_resolve.rs | head -150; wc -l src/shell_resolve.rs; grep -n "no_sh…
+  ▶ $ sed -n 700,820p src/hooks.rs; echo ----; sed -n 250,320p src/commands_run.rs ✓ (7ms)
+  ✓ $ cat src/shell_resolve.rs | head -150; wc -l src/shell_resolve.rs; grep -n "no_sh… (13ms)
+  ▶ $ sed -n 150,269p src/shell_resolve.rs; grep -n "run_command(" src/hooks.rs | head… ✓ (11ms)
+  ▶ edit src/shell_resolve.rs (1 → 25 lines)
+  + /// What to say when spawning `program` (a hook's or `/run`'s `sh -c`) failed
+  + /// with `err`: `Some` names the missing interpreter and the PATH that was
+  + /// searched when the error is NotFound, `None` keeps the caller's old wording
+  + /// for every other error (#1457 rows 2-3). Without this a missing `sh` read
+  + /// as "No such file or directory", as if the user's command or file were gone.
+  + pub(crate) fn missing_program_message(
+  +     err: &std::io::Error,
+  +     program: &str,
+  +     path_var: Option<&OsStr>,
+  + ) -> Option<String> {
+  +     if err.kind() != std::io::ErrorKind::NotFound {
+  +         return None;
+  +     }
+  +     let path = match path_var {
+  +         Some(p) => p.to_string_lossy().into_owned(),
+  +         None => "(unset)".to_string(),
+  +     };
+  +     Some(format!(
+  +         "cannot run this command: `{program}` was not found on PATH (PATH={path}); \
+  +          yoyo runs it with `{program} -c`, so install a POSIX {program} or add its \
+  ... (5 more lines)
+  ▶ edit src/shell_resolve.rs (2 → 23 lines)
+  +     #[test]
+  +     fn missing_program_names_sh_and_the_path() {
+  +         let dir = tempfile::tempdir().unwrap();
+  +         let msg = missing_program_message(&not_found(), "sh", Some(dir.path().as_os_str()))
+  +             .expect("NotFound gets a message");
+  +         assert!(msg.contains("`sh` was not found on PATH"), "{msg}");
+  +         assert!(
+  +             msg.contains(&format!("PATH={}", dir.path().display())),
+  +             "{msg}"
+  +         );
+  +         assert!(!msg.contains("No such file or directory"), "{msg}");
+  +         let unset = missing_program_message(&not_found(), "sh", None).unwrap();
+  +         assert!(unset.contains("PATH=(unset)"), "{unset}");
+  +     }
+  + 
+  +     #[test]
+  +     fn missing_program_leaves_other_errors_alone() {
+  +         let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+  +         assert_eq!(missing_program_message(&e, "sh", None), None);
+  +     }
+  ... (3 more lines)
+  ✓ edit src/shell_resolve.rs (1 → 25 lines) (21.3s)
+  ✓ edit src/shell_resolve.rs (2 → 23 lines) (40.9s)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 1m 4s (5 ✓)
+
+Expected; now the two consumers.
+  ╭─ Turn 4 ─────────────────────────────────────────────────────────────╮
+  ▶ edit src/hooks.rs (2 → 14 lines)
+                .spawn()
+  -             .map_err(|e| format!("Failed to spawn hook command: {e}"))?;
+  +             .map_err(|e| {
+  +                 // The PATH the child searched: the hook's own, else ours.
+  +                 let path = env_vars
+  +                     .iter()
+  +                     .rev()
+  +                     .find(|(k, _)| *k == "PATH")
+  +                     .map(|(_, v)| std::ffi::OsString::from(v))
+  +                     .or_else(|| std::env::var_os("PATH"));
+  +                 match crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref()) {
+  +                     Some(msg) => format!("Failed to spawn hook command: {msg}"),
+  +                     None => format!("Failed to spawn hook command: {e}"),
+  +                 }
+  +             })?;
+  ▶ edit src/commands_run.rs (6 → 15 lines)
+            Err(e) => {
+  -             eprintln!("{RED}  error running command: {e}{RESET}\n");
+  +             // The PATH the shell was searched on: the override, else ours.
+  +             let path = extra_env
+  +                 .iter()
+  +                 .rev()
+  +                 .find(|(k, _)| *k == "PATH")
+  +                 .map(|(_, v)| std::ffi::OsString::from(v))
+  +                 .or_else(|| std::env::var_os("PATH"));
+  +             let why = crate::shell_resolve::missing_program_message(&e, "sh", path.as_deref())
+  +                 .unwrap_or_else(|| e.to_string());
+  +             eprintln!("{RED}  error running command: {why}{RESET}\n");
+                return RunResult {
+                    exit_code: crate::tools::EXIT_CODE_UNDETERMINED,
+                    stdout: String::new(),
+  -                 stderr: format!("error running command: {e}"),
+  +                 stderr: format!("error running command: {why}"),
+ ✓ (8m 23s)
+  ✓ edit src/hooks.rs (2 → 14 lines) (15m 41s)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ python3 - <<'EOF' (9 lines)
+  ▶ edit src/shell_resolve.rs (1 → 12 lines)
+  + /// The PATH a child spawned with these extra env pairs searches: the last
+  + /// `PATH` among them, else this process's.
+  + pub(crate) fn child_path_var(extra_env: &[(&str, &str)]) -> Option<std::ffi::OsString> {
+  +     extra_env
+  +         .iter()
+  +         .rev()
+  +         .find(|(k, _)| *k == "PATH")
+  +         .map(|(_, v)| std::ffi::OsString::from(v))
+  +         .or_else(|| std::env::var_os("PATH"))
+  + }
+  + 
+    /// The line every result of a command run under `sh` carries.
+ ✓ (8m 2s)
+  ✗ $ python3 - <<'EOF' (9 lines) (8m 2s)
+    │ Command timed out after 120s. Output so far:
+  ▶ $ git diff src/hooks.rs src/commands_run.rs ✓ (17ms)
+
+────────────────────────────────────────────────────────────────────────────────
+  5 tools completed in 23m 57s (4 ✓, 1 ✗)
+
+Now tests. Let me see existing tests near run_shell_command_with at :991 and a run_command test in hooks.
+  ╭─ Turn 7 ─────────────────────────────────────────────────────────────╮
+  ▶ $ sed -n 985,1010p src/commands_run.rs; grep -n "fn make_hook\|ShellHook {" src/ho… ✓ (9ms)
+
+── Thinking ────────────────────────────────────────────────────────────────
+  ▶ $ sed -n 720,730p src/hooks.rs; grep -n "^mod \|#\[path" src/hooks.rs; ls src/hook… ✓ (11ms)
+  ▶ $ sed -n 1450,1464p src/hooks.rs; head -40 src/hooks_scrub_tests.rs; sed -n 723,72… ✓ (7ms)
+  ▶ $ sed -n 895,945p src/hooks.rs; grep -n "fn pre_execute\|fn post_execute\|trait Ho… ✓ (7ms)
+  ▶ write src/hooks_no_sh_tests.rs (40 lines)
+  ▶ edit src/hooks.rs (3 → 7 lines)
+    #[cfg(all(test, unix))]
+    #[path = "hooks_stderr_drain_tests.rs"]
+    mod hooks_stderr_drain_tests;
+  + 
+  + #[cfg(all(test, unix))]
+  + #[path = "hooks_no_sh_tests.rs"]
+  + mod hooks_no_sh_tests;
+  ✓ write src/hooks_no_sh_tests.rs (40 lines) (3m 12s)
+
+  (interrupted)
+yoyo: stopped by SIGTERM during a edit_file tool call
