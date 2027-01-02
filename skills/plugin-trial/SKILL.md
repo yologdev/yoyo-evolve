@@ -88,6 +88,11 @@ after satisfaction. Batches: `experiments/plugin-trials/results/`. Trial 2
 (2027-01-02) is a warning for trap fixtures: a requirement stated in the
 prompt is one the model tests before it stops (0 of 18 first stops wrong), so
 count wrong first stops on the baseline before running any with/without arm.
+Trial 3 (`results/2027-01-02-end-period.md`, #1462) seeded the wrong draft
+itself (`END` for a required `END.`, with a lenient given check) and still
+got 0 of 6: a requirement in a short prompt beside a short draft is diffed on
+the first read. Move the requirement out of the prompt (a spec file with
+several rules) before trying again.
 
 Do not add a trial plugin to `.yoyo.toml`: the loop's config stays as the
 owner set it, and a trial is a run-time flag.
